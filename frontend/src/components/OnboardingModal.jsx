@@ -91,7 +91,7 @@ export default function OnboardingModal({ open, onComplete }) {
       >
         <div style={{ textAlign: "center" }}>
           <div className="mono" style={{ fontSize: 18, fontWeight: 900, color: "var(--cyan)", letterSpacing: "0.24em" }}>
-            V.E.C.T.O.R. OS
+            V.E.C.T.O.R. OS <span style={{ fontSize: 10, color: "#00f5a0", letterSpacing: "0.08em" }}>v17.3.1 OTA</span>
           </div>
           <div style={{ fontSize: 11.5, color: "#94a3b8", marginTop: 3 }}>
             Ücretsiz, PC'den bağımsız kişisel yapay zekâ çekirdeğin
@@ -174,7 +174,6 @@ export default function OnboardingModal({ open, onComplete }) {
                 setGemKey(e.target.value);
                 setKeyStatus("");
               }}
-              onBlur={() => verifyGeminiKey(gemKey)}
             />
             <button type="button" className="hud-btn" style={{ padding: "6px 9px", fontSize: 10.5 }} onClick={handlePasteKey} title="Panodan Yapıştır & Test Et">
               <ClipboardPaste size={13} /> Yapıştır

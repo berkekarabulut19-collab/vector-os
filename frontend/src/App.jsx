@@ -12,6 +12,7 @@ import {
   getStoredToken,
   getWakeConfig,
   getWsBase,
+  isEmbeddedLocalOrigin,
   isNativeAndroid,
   loginWithPin,
   runStandaloneMobileClash,
@@ -233,13 +234,19 @@ export default function App() {
     if (isNativeAndroid() && !authed && getStoredToken()) {
       setAuthed(true);
     }
+    // Public / Standalone APK with no PC URL configured: NEVER hit local asset server for /api/health (prevents reload loop!)
+    if (isEmbeddedLocalOrigin() && !getServerBase()) {
+      setPcOnline(false);
+      return false;
+    }
     try {
       const ctrl = new AbortController();
       const tid = setTimeout(() => ctrl.abort(), 3000);
       const r = await fetch(getApiUrl("/api/health"), { cache: "no-store", signal: ctrl.signal });
       clearTimeout(tid);
-      if (r.ok) {
-        if (isNativeAndroid() && window.location.hostname === "127.0.0.1" && window.location.port === "18765" && typeof window.AndroidJarvis.reconnectLivePc === "function") {
+      const hJson = r.ok ? await r.json().catch(() => null) : null;
+      if (r.ok && hJson && hJson.ok === true) {
+        if (isNativeAndroid() && isEmbeddedLocalOrigin() && typeof window.AndroidJarvis.reconnectLivePc === "function") {
           window.AndroidJarvis.reconnectLivePc();
           return true;
         }
