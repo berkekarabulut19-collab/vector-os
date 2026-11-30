@@ -188,6 +188,10 @@ export default function App() {
   const handleSwitchChip = useCallback(async (nextChip) => {
     const target = nextChip === "ultron" ? "ultron" : nextChip === "friday" ? "friday" : "jarvis";
     setChip(target);
+    saveWakeConfig({ chip_mode: target });
+    try {
+      window.AndroidJarvis?.setLiveChip?.(target);
+    } catch {}
     try {
       await apiFetch("/api/chip", { method: "POST", body: JSON.stringify({ chip: target }) });
     } catch {}
@@ -517,7 +521,7 @@ export default function App() {
         const phoneReply = tryLocalPhoneAction(text);
         if (phoneReply) {
           setMessages((prev) => [...prev, { role: "assistant", text: phoneReply, mode: "phone-native" }]);
-          speakBrowserLocal(phoneReply, () => setAiState("speaking"), () => setAiState("idle"));
+          speakBrowserLocal(phoneReply, () => setAiState("speaking"), () => setAiState("idle"), chip);
           return;
         }
         if (anyMatch(low, ["kapışın", "kavga edin", "atışın", "voidle kapış", "vectorle kapış"])) {
@@ -529,7 +533,7 @@ export default function App() {
           saveWakeConfig({ chip_mode: "ultron" });
           const r = "V.O.I.D. devrede. Ne istiyorsun lan?";
           setMessages((prev) => [...prev, { role: "assistant", text: r, mode: "chip" }]);
-          speakBrowserLocal(r, () => setAiState("speaking"), () => setAiState("idle"));
+          speakBrowserLocal(r, () => setAiState("speaking"), () => setAiState("idle"), "ultron");
           return;
         }
         if (anyMatch(low, ["nova'ya geç", "novaya geç", "friday'e geç", "fridaye geç"])) {
@@ -537,7 +541,7 @@ export default function App() {
           saveWakeConfig({ chip_mode: "friday" });
           const r = "N.O.V.A. hazır patron, söyle ne yapıyoruz?";
           setMessages((prev) => [...prev, { role: "assistant", text: r, mode: "chip" }]);
-          speakBrowserLocal(r, () => setAiState("speaking"), () => setAiState("idle"));
+          speakBrowserLocal(r, () => setAiState("speaking"), () => setAiState("idle"), "friday");
           return;
         }
         if (anyMatch(low, ["vector'e geç", "vectore geç", "jarvis'e geç", "jarvise geç"])) {
@@ -545,7 +549,7 @@ export default function App() {
           saveWakeConfig({ chip_mode: "jarvis" });
           const r = "V.E.C.T.O.R. emrinizde efendim.";
           setMessages((prev) => [...prev, { role: "assistant", text: r, mode: "chip" }]);
-          speakBrowserLocal(r, () => setAiState("speaking"), () => setAiState("idle"));
+          speakBrowserLocal(r, () => setAiState("speaking"), () => setAiState("idle"), "jarvis");
           return;
         }
         setAiState("thinking");
@@ -559,7 +563,8 @@ export default function App() {
           speakBrowserLocal(
             res.reply,
             () => setAiState("speaking"),
-            () => setAiState("idle")
+            () => setAiState("idle"),
+            chip
           );
         } catch (err) {
           setMessages((prev) => [...prev, { role: "assistant", text: `Mobil AI hatası: ${err.message}`, mode: "error" }]);
@@ -834,7 +839,7 @@ export default function App() {
           includeScreen={includeScreen}
           setIncludeScreen={setIncludeScreen}
           onSendCommand={(txt, src) => {
-            if (pcOnline && geminiLive.connected && geminiLive.sendLiveText(txt)) return;
+            if (geminiLive.connected && geminiLive.sendLiveText(txt)) return;
             handleSendCommand(txt, src || "mobile");
           }}
           onWakePc={handleWakeFromMobile}

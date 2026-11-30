@@ -27,6 +27,7 @@ import android.media.AudioManager;
 import android.media.AudioRecord;
 import android.media.AudioTrack;
 import android.media.MediaRecorder;
+import android.media.PlaybackParams;
 import android.media.audiofx.AcousticEchoCanceler;
 import android.net.Uri;
 import android.net.wifi.WifiManager;
@@ -121,10 +122,17 @@ public class MainActivity extends Activity {
 
     // Hardware 16kHz AudioRecord + 24kHz AudioTrack for zero-distortion Gemini Live over HTTP LAN & 4G!
     private volatile boolean liveAudioActive = false;
+    private volatile String activeLiveChip = "jarvis";
     private AudioRecord liveRecorder;
     private AudioTrack livePlayer;
+    private AudioTrack ttsPlayer;
     private AcousticEchoCanceler liveAec;
     private final Object livePlayLock = new Object();
+    private final Object ttsPlayLock = new Object();
+    // Lightweight stateful Cinema DSP ring buffer for V.O.I.D. titanium cavity + sub-bass warmth
+    private final float[] dspDelay = new float[512];
+    private int dspDelayIdx = 0;
+    private float dspLpState = 0.0f;
 
     // Always-listening Wake-Word ("Hey Vector" / "Hey Void" / "Hey Nova")
     private volatile boolean wakeWordActive = false;
@@ -839,9 +847,70 @@ public class MainActivity extends Activity {
         }
     }
 
+    private void applyChipTrackPitch(AudioTrack track, String chip) {
+        if (track == null || Build.VERSION.SDK_INT < 23) return;
+        try {
+            String ch = chip == null ? "jarvis" : chip.toLowerCase(Locale.US);
+            PlaybackParams pp = track.getPlaybackParams();
+            if (pp == null) pp = new PlaybackParams();
+            if ("ultron".equals(ch)) {
+                pp.setPitch(0.91f);
+                pp.setSpeed(0.96f);
+            } else if ("friday".equals(ch)) {
+                pp.setPitch(1.04f);
+                pp.setSpeed(1.02f);
+            } else {
+                pp.setPitch(1.00f);
+                pp.setSpeed(1.00f);
+            }
+            track.setPlaybackParams(pp);
+        } catch (Exception ignored) {
+        }
+    }
+
+    private byte[] shapePcmForChip(byte[] raw, String chip) {
+        if (raw == null || raw.length < 2) return raw;
+        String ch = chip == null ? "jarvis" : chip.toLowerCase(Locale.US);
+        if (!"ultron".equals(ch)) return raw;
+        byte[] out = new byte[raw.length];
+        int len = raw.length & ~1;
+        for (int i = 0; i < len; i += 2) {
+            short s = (short) ((raw[i] & 0xFF) | (raw[i + 1] << 8));
+            float x = s / 32768.0f;
+            // Sub-bass warmth (~130Hz one-pole lowpass boost) + 8% dual-tap titanium armor cavity resonance
+            dspLpState += 0.036f * (x - dspLpState);
+            float t1 = dspDelay[(dspDelayIdx - 178) & 511];
+            float t2 = dspDelay[(dspDelayIdx - 331) & 511];
+            dspDelay[dspDelayIdx] = x;
+            dspDelayIdx = (dspDelayIdx + 1) & 511;
+            float y = x * 0.92f + dspLpState * 0.48f + (t1 + t2) * 0.045f;
+            if (y > 0.98f) y = 0.98f;
+            else if (y < -0.98f) y = -0.98f;
+            short outS = (short) (y * 32767.0f);
+            out[i] = (byte) (outS & 0xFF);
+            out[i + 1] = (byte) ((outS >> 8) & 0xFF);
+        }
+        return out;
+    }
+
+    private void stopNativeTtsInternal() {
+        synchronized (ttsPlayLock) {
+            try {
+                if (ttsPlayer != null) {
+                    ttsPlayer.pause();
+                    ttsPlayer.flush();
+                    ttsPlayer.release();
+                    ttsPlayer = null;
+                }
+            } catch (Exception ignored) {
+            }
+        }
+    }
+
     @Override
     protected void onDestroy() {
         stopNativeLiveInternal();
+        stopNativeTtsInternal();
         serverRunning = false;
         try {
             if (localServer != null) localServer.close();
@@ -973,19 +1042,78 @@ public class MainActivity extends Activity {
         }
 
         @JavascriptInterface
+        public void setLiveChip(final String chip) {
+            activeLiveChip = chip == null ? "jarvis" : chip.toLowerCase(Locale.US);
+            synchronized (livePlayLock) {
+                applyChipTrackPitch(livePlayer, activeLiveChip);
+            }
+        }
+
+        @JavascriptInterface
         public void playNativeLivePcm(final String b64) {
+            playNativeLivePcmForChip(b64, activeLiveChip);
+        }
+
+        @JavascriptInterface
+        public void playNativeLivePcmForChip(final String b64, final String chip) {
             if (b64 == null || b64.isEmpty()) return;
+            final String ch = chip == null || chip.isEmpty() ? activeLiveChip : chip.toLowerCase(Locale.US);
             synchronized (livePlayLock) {
                 if (livePlayer != null && liveAudioActive) {
                     try {
+                        if (!ch.equals(activeLiveChip)) {
+                            activeLiveChip = ch;
+                            applyChipTrackPitch(livePlayer, ch);
+                        }
                         byte[] raw = Base64.decode(b64, Base64.DEFAULT);
                         if (raw.length > 0) {
-                            livePlayer.write(raw, 0, raw.length);
+                            byte[] shaped = shapePcmForChip(raw, ch);
+                            livePlayer.write(shaped, 0, shaped.length);
                         }
                     } catch (Exception ignored) {
                     }
                 }
             }
+        }
+
+        @JavascriptInterface
+        public void playNativeTtsPcm(final String b64, final String chip) {
+            if (b64 == null || b64.isEmpty()) return;
+            final String ch = chip == null ? "jarvis" : chip.toLowerCase(Locale.US);
+            synchronized (ttsPlayLock) {
+                try {
+                    if (ttsPlayer == null) {
+                        int outMin = AudioTrack.getMinBufferSize(24000, AudioFormat.CHANNEL_OUT_MONO, AudioFormat.ENCODING_PCM_16BIT);
+                        int outBuf = Math.max(outMin * 3, 9600);
+                        ttsPlayer = new AudioTrack.Builder()
+                                .setAudioAttributes(new AudioAttributes.Builder()
+                                        .setUsage(AudioAttributes.USAGE_MEDIA)
+                                        .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                                        .build())
+                                .setAudioFormat(new AudioFormat.Builder()
+                                        .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
+                                        .setSampleRate(24000)
+                                        .setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
+                                        .build())
+                                .setBufferSizeInBytes(outBuf)
+                                .setTransferMode(AudioTrack.MODE_STREAM)
+                                .build();
+                        ttsPlayer.play();
+                    }
+                    applyChipTrackPitch(ttsPlayer, ch);
+                    byte[] raw = Base64.decode(b64, Base64.DEFAULT);
+                    if (raw.length > 0) {
+                        byte[] shaped = shapePcmForChip(raw, ch);
+                        ttsPlayer.write(shaped, 0, shaped.length);
+                    }
+                } catch (Exception ignored) {
+                }
+            }
+        }
+
+        @JavascriptInterface
+        public void stopNativeTtsPcm() {
+            stopNativeTtsInternal();
         }
 
         @JavascriptInterface
@@ -1357,13 +1485,33 @@ public class MainActivity extends Activity {
 
         @JavascriptInterface
         public void speakNative(String text) {
+            speakNativeForChip(text, activeLiveChip);
+        }
+
+        @JavascriptInterface
+        public void speakNativeForChip(String text, String chip) {
             if (tts != null && text != null) {
+                String ch = chip == null ? "jarvis" : chip.toLowerCase(Locale.US);
+                try {
+                    if ("ultron".equals(ch)) {
+                        tts.setPitch(0.66f);
+                        tts.setSpeechRate(0.90f);
+                    } else if ("friday".equals(ch)) {
+                        tts.setPitch(1.18f);
+                        tts.setSpeechRate(1.06f);
+                    } else {
+                        tts.setPitch(0.92f);
+                        tts.setSpeechRate(1.00f);
+                    }
+                } catch (Exception ignored) {
+                }
                 tts.speak(text, TextToSpeech.QUEUE_FLUSH, null, "jarvis_" + System.currentTimeMillis());
             }
         }
 
         @JavascriptInterface
         public void stopSpeaking() {
+            stopNativeTtsInternal();
             if (tts != null) tts.stop();
         }
 

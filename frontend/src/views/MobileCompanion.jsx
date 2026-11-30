@@ -224,7 +224,7 @@ export default function MobileCompanion({
             {customChipNames[chip] || (chip === "ultron" ? "V.O.I.D." : chip === "friday" ? "N.O.V.A." : "V.E.C.T.O.R.")}
           </span>
           <span className="hud-badge" style={{ fontSize: 9, padding: "2px 6px", flexShrink: 0 }}>
-            {pcOnline ? (geminiLive?.connected ? "LIVE" : "PC") : "v17.4"}
+            {pcOnline ? (geminiLive?.connected ? "LIVE" : "PC") : geminiLive?.connected ? "LIVE" : "v17.5"}
           </span>
         </div>
 
@@ -351,9 +351,9 @@ export default function MobileCompanion({
               <JarvisCoreCanvas
                 state={effectiveState}
                 chip={chip}
-                liveActive={Boolean(pcOnline && geminiLive?.connected)}
+                liveActive={Boolean(geminiLive?.connected)}
                 size={235}
-                micLevel={pcOnline && geminiLive?.connected ? geminiLive.liveMicLevel : voice.micLevel}
+                micLevel={geminiLive?.connected ? geminiLive.liveMicLevel : voice.micLevel}
                 onClick={handleMobileVoiceClick}
               />
               <div
@@ -391,7 +391,7 @@ export default function MobileCompanion({
                         geminiLive.stopLive();
                         const w = getWakeConfig();
                         const dk = w.gemini_api_key || window.AndroidJarvis?.getGeminiKey?.() || "";
-                        setTimeout(() => (pcOnline ? geminiLive.startLive() : dk && geminiLive.startLive({ directKey: dk, chip: c.id })), 320);
+                        setTimeout(() => (pcOnline ? geminiLive.startLive() : dk && geminiLive.startLive({ directKey: dk, chip: c.id, announce: true })), 320);
                       }
                     }}
                   >
@@ -414,7 +414,7 @@ export default function MobileCompanion({
               >
                 {isListeningNow ? <MicOff size={15} /> : <Mic size={15} />}
                 <span className="mono" style={{ fontSize: 10.5 }}>
-                  {pcOnline && geminiLive?.connected ? "LIVE" : pcOnline && hasGeminiLive ? "LIVE" : "KONUŞ"}
+                  {geminiLive?.connected ? "LIVE" : pcOnline && hasGeminiLive ? "LIVE" : "KONUŞ"}
                 </span>
               </button>
               <input

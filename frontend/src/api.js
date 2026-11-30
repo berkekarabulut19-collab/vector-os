@@ -226,18 +226,212 @@ export async function fireDirectMobileWake() {
   return { ok: results.some((r) => r.ok), results };
 }
 
-export function speakBrowserLocal(text, onStart, onEnd) {
-  const cleaned = String(text || "")
-    .replace(/```[\s\S]*?```/g, " Kodu ekrana yazdım kral. ")
-    .replace(/\*[^*\n]{1,40}\*/g, " ")
-    .replace(/[\u{10000}-\u{10FFFF}\u2600-\u27BF\u2300-\u23FF\u2B00-\u2BFF\uFE0F\u200D]/gu, " ")
-    .replace(/[*`#_~|<>]/g, " ")
-    .replace(/\s+/g, " ")
-    .trim();
-  if (isNativeAndroid() && typeof window.AndroidJarvis.speakNative === "function") {
+let activeLiveTtsWs = null;
+let activeLiveTtsCtx = null;
+
+export function stopGeminiLiveTts() {
+  if (activeLiveTtsWs) {
+    try { activeLiveTtsWs.close(); } catch {}
+    activeLiveTtsWs = null;
+  }
+  if (activeLiveTtsCtx) {
+    try { activeLiveTtsCtx.close(); } catch {}
+    activeLiveTtsCtx = null;
+  }
+  if (isNativeAndroid() && typeof window.AndroidJarvis?.stopNativeTtsPcm === "function") {
+    try { window.AndroidJarvis.stopNativeTtsPcm(); } catch {}
+  }
+}
+
+export function speakWithGeminiLiveVoice(text, chip = "jarvis", apiKey = "", onStart, onEnd) {
+  const key = String(apiKey || "").trim();
+  const cleanText = String(text || "").trim();
+  if (!key || !cleanText) return false;
+
+  stopGeminiLiveTts();
+  const ch = String(chip || "jarvis").toLowerCase();
+  const voiceName = ch === "ultron" ? "Algenib" : ch === "friday" ? "Aoede" : "Orus";
+  const stylePrompt =
+    ch === "ultron"
+      ? "Sen V.O.I.D.'sun. Verilen Türkçe metni soğuk, derin, sert, kibirli ve sinematik bir tonla AYNEN ve eksiksiz seslendir. Ekstra söz ekleme."
+      : ch === "friday"
+      ? "Sen N.O.V.A.'sın. Verilen Türkçe metni enerjik, sıcak, doğal kadın sesiyle AYNEN ve eksiksiz seslendir. Ekstra söz ekleme."
+      : "Sen V.E.C.T.O.R.'sun. Verilen Türkçe metni rafine, sakin, aristokrat ve keskin bir erkek sesiyle AYNEN ve eksiksiz seslendir. Ekstra söz ekleme.";
+
+  const useNativeTtsTrack = isNativeAndroid() && typeof window.AndroidJarvis?.playNativeTtsPcm === "function";
+  const wsUrl = `wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent?key=${encodeURIComponent(key)}`;
+
+  let finished = false;
+  let started = false;
+  let gotAudio = false;
+  let nextPlayTime = 0;
+  let webCtx = null;
+  let webMaster = null;
+  let fallbackTimer = null;
+
+  const finishOnce = (ok = true) => {
+    if (finished) return;
+    finished = true;
+    if (fallbackTimer) { clearTimeout(fallbackTimer); fallbackTimer = null; }
+    if (activeLiveTtsWs === ws) activeLiveTtsWs = null;
+    try { ws.close(); } catch {}
+    if (!ok && !gotAudio) {
+      speakNativeOrBrowserFallback(cleanText, ch, onStart, onEnd);
+      return;
+    }
+    const tailMs = webCtx ? Math.max(120, Math.round((nextPlayTime - webCtx.currentTime) * 1000) + 120) : 420;
+    setTimeout(() => {
+      if (webCtx && activeLiveTtsCtx === webCtx) {
+        try { webCtx.close(); } catch {}
+        activeLiveTtsCtx = null;
+      }
+      onEnd && onEnd();
+    }, Math.min(8000, tailMs));
+  };
+
+  const ensureWebPlayer = () => {
+    if (webCtx) return;
+    const AudioCtx = window.AudioContext || window.webkitAudioContext;
+    webCtx = new AudioCtx();
+    activeLiveTtsCtx = webCtx;
+    if (webCtx.state === "suspended") webCtx.resume().catch(() => {});
+
+    const lowShelf = webCtx.createBiquadFilter();
+    lowShelf.type = "lowshelf";
+    lowShelf.frequency.value = ch === "ultron" ? 105 : 130;
+    lowShelf.gain.value = ch === "ultron" ? 5.5 : ch === "friday" ? -1.0 : -1.5;
+
+    const presence = webCtx.createBiquadFilter();
+    presence.type = "peaking";
+    presence.frequency.value = ch === "ultron" ? 3200 : 2900;
+    presence.Q.value = 1.1;
+    presence.gain.value = ch === "ultron" ? -2.2 : ch === "friday" ? 2.0 : 2.5;
+
+    const comp = webCtx.createDynamicsCompressor();
+    comp.threshold.value = -14;
+    comp.ratio.value = 3.5;
+
+    lowShelf.connect(presence);
+    presence.connect(comp);
+    comp.connect(webCtx.destination);
+    webMaster = lowShelf;
+    nextPlayTime = webCtx.currentTime + 0.04;
+  };
+
+  const scheduleWebPcm = (b64) => {
+    try {
+      ensureWebPlayer();
+      const bin = atob(b64);
+      const byteLen = bin.length & ~1;
+      const sampleCount = byteLen >> 1;
+      if (sampleCount <= 0) return;
+      const bytes = new Uint8Array(byteLen);
+      for (let i = 0; i < byteLen; i++) bytes[i] = bin.charCodeAt(i);
+      const view = new DataView(bytes.buffer);
+      const buf = webCtx.createBuffer(1, sampleCount, 24000);
+      const chData = buf.getChannelData(0);
+      for (let i = 0; i < sampleCount; i++) {
+        chData[i] = view.getInt16(i * 2, true) / 32768.0;
+      }
+      const src = webCtx.createBufferSource();
+      src.buffer = buf;
+      src.playbackRate.value = ch === "ultron" ? 0.93 : ch === "friday" ? 1.03 : 1.0;
+      src.connect(webMaster);
+      const startAt = Math.max(webCtx.currentTime + 0.02, nextPlayTime);
+      src.start(startAt);
+      nextPlayTime = startAt + buf.duration / src.playbackRate.value;
+    } catch {}
+  };
+
+  let ws;
+  try {
+    ws = new WebSocket(wsUrl);
+    ws.binaryType = "arraybuffer";
+    activeLiveTtsWs = ws;
+  } catch {
+    return false;
+  }
+
+  fallbackTimer = setTimeout(() => {
+    if (!gotAudio) finishOnce(false);
+  }, 6500);
+
+  ws.onopen = () => {
+    try {
+      ws.send(JSON.stringify({
+        setup: {
+          model: "models/gemini-3.8-live",
+          generationConfig: {
+            responseModalities: ["AUDIO"],
+            speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName } } },
+          },
+          systemInstruction: { parts: [{ text: stylePrompt }] },
+        },
+      }));
+    } catch {
+      finishOnce(false);
+    }
+  };
+
+  ws.onmessage = (evt) => {
+    if (finished) return;
+    try {
+      const rawStr =
+        typeof evt.data === "string"
+          ? evt.data
+          : evt.data instanceof ArrayBuffer
+          ? new TextDecoder("utf-8").decode(evt.data)
+          : "";
+      if (!rawStr) return;
+      const msg = JSON.parse(rawStr);
+      if (msg.setupComplete) {
+        ws.send(JSON.stringify({
+          clientContent: {
+            turns: [{ role: "user", parts: [{ text: `Şunu seslendir: ${cleanText.slice(0, 650)}` }] }],
+            turnComplete: true,
+          },
+        }));
+        return;
+      }
+      const sc = msg.serverContent;
+      if (sc?.modelTurn?.parts) {
+        for (const p of sc.modelTurn.parts) {
+          const inl = p.inlineData;
+          if (inl?.data && String(inl.mimeType || "").includes("audio")) {
+            gotAudio = true;
+            if (!started) {
+              started = true;
+              onStart && onStart();
+            }
+            if (useNativeTtsTrack) {
+              window.AndroidJarvis.playNativeTtsPcm(inl.data, ch);
+            } else {
+              scheduleWebPcm(inl.data);
+            }
+          }
+        }
+      }
+      if (sc?.turnComplete) {
+        finishOnce(true);
+      }
+    } catch {}
+  };
+
+  ws.onerror = () => finishOnce(false);
+  ws.onclose = () => finishOnce(gotAudio);
+  return true;
+}
+
+function speakNativeOrBrowserFallback(cleaned, chip = "jarvis", onStart, onEnd) {
+  const ch = String(chip || "jarvis").toLowerCase();
+  if (isNativeAndroid()) {
     try {
       onStart && onStart();
-      window.AndroidJarvis.speakNative(cleaned);
+      if (typeof window.AndroidJarvis.speakNativeForChip === "function") {
+        window.AndroidJarvis.speakNativeForChip(cleaned, ch);
+      } else if (typeof window.AndroidJarvis.speakNative === "function") {
+        window.AndroidJarvis.speakNative(cleaned);
+      }
       setTimeout(() => onEnd && onEnd(), Math.min(8000, Math.max(1500, cleaned.length * 65)));
       return;
     } catch {}
@@ -250,8 +444,8 @@ export function speakBrowserLocal(text, onStart, onEnd) {
     window.speechSynthesis.cancel();
     const u = new SpeechSynthesisUtterance(cleaned);
     u.lang = "tr-TR";
-    u.rate = 1.02;
-    u.pitch = 0.96;
+    u.rate = ch === "ultron" ? 0.90 : ch === "friday" ? 1.07 : 1.01;
+    u.pitch = ch === "ultron" ? 0.65 : ch === "friday" ? 1.18 : 0.94;
     const voices = window.speechSynthesis.getVoices() || [];
     const trVoice =
       voices.find((v) => v.lang?.toLowerCase().startsWith("tr") && /google|emel|ahmet|yelda|tolga|male/i.test(v.name)) ||
@@ -264,6 +458,33 @@ export function speakBrowserLocal(text, onStart, onEnd) {
   } catch {
     onEnd && onEnd();
   }
+}
+
+export function speakBrowserLocal(text, onStart, onEnd, chip = null) {
+  const cleaned = String(text || "")
+    .replace(/```[\s\S]*?```/g, " Kodu ekrana yazdım kral. ")
+    .replace(/\*[^*\n]{1,40}\*/g, " ")
+    .replace(/[\u{10000}-\u{10FFFF}\u2600-\u27BF\u2300-\u23FF\u2B00-\u2BFF\uFE0F\u200D]/gu, " ")
+    .replace(/[*`#_~|<>]/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+  if (!cleaned) {
+    onEnd && onEnd();
+    return;
+  }
+  const w = getWakeConfig();
+  const activeChip = String(chip || w.chip_mode || "jarvis").toLowerCase();
+  const apiKey =
+    w.gemini_api_key ||
+    (isNativeAndroid() && typeof window.AndroidJarvis?.getGeminiKey === "function"
+      ? window.AndroidJarvis.getGeminiKey()
+      : "");
+
+  // When Gemini API key is configured, ALWAYS synthesize real per-chip Gemini 3.8 Live voice (Orus / Aoede / Algenib) — NEVER Google Assistant TTS!
+  if (apiKey && speakWithGeminiLiveVoice(cleaned, activeChip, apiKey, onStart, onEnd)) {
+    return;
+  }
+  speakNativeOrBrowserFallback(cleaned, activeChip, onStart, onEnd);
 }
 
 export function executeClientAction(act) {
@@ -740,7 +961,7 @@ export async function fetchStandaloneHoloRoute(destination, origin = "Istanbul")
   }
 }
 
-export const APP_CLIENT_VERSION = "17.4.0";
+export const APP_CLIENT_VERSION = "17.5.0";
 export const GITHUB_REPO = "berkekarabulut19-collab/vector-os";
 
 export async function checkGitHubUpdate() {
@@ -774,8 +995,8 @@ export async function runStandaloneMobileClash(onEvent, activeChip = "jarvis") {
   for (const item of lines) {
     onEvent?.({ type: "chip_clash_line", speaker: item.speaker, text: item.line });
     await new Promise((resolve) => {
-      speakBrowserLocal(item.line, null, resolve);
-      setTimeout(resolve, Math.max(2400, item.line.length * 68));
+      speakBrowserLocal(item.line, null, resolve, item.speaker);
+      setTimeout(resolve, Math.max(4500, item.line.length * 95));
     });
   }
   onEvent?.({ type: "chip_clash_end", restore_chip: activeChip });
@@ -833,6 +1054,7 @@ class VoiceAudioPlayer {
   }
 
   stop() {
+    stopGeminiLiveTts();
     if (isNativeAndroid() && typeof window.AndroidJarvis.stopSpeaking === "function") {
       try { window.AndroidJarvis.stopSpeaking(); } catch {}
     }

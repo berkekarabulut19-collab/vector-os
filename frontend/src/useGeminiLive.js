@@ -416,6 +416,8 @@ export function useGeminiLive({ onTranscript, onToolEvent, onChipChanged, onOpen
   const mp3AudioRef = useRef(null);
   const toggleCamRef = useRef(null);
   const announceOnReadyRef = useRef(false);
+  const isDirectRef = useRef(false);
+  const directChipRef = useRef("jarvis");
 
   const stopMp3Queue = useCallback(() => {
     mp3QueueRef.current = [];
@@ -594,7 +596,12 @@ export function useGeminiLive({ onTranscript, onToolEvent, onChipChanged, onOpen
         ? `wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent?key=${encodeURIComponent(directKey)}`
         : `${getWsBase()}/ws/live?token=${token}&source=${srcMode}`;
       const ws = new WebSocket(wsUrl);
+      ws.binaryType = "arraybuffer";
       wsRef.current = ws;
+      isDirectRef.current = isDirectGoogle;
+      directChipRef.current = directChip;
+      if (opts?.announce) announceOnReadyRef.current = true;
+      let directReady = false;
 
       const directVoice = directChip === "ultron" ? "Algenib" : directChip === "friday" ? "Aoede" : "Orus";
       const directPersona =
@@ -739,7 +746,11 @@ export function useGeminiLive({ onTranscript, onToolEvent, onChipChanged, onOpen
       const playIncomingPcm = (b64Data) => {
         if (useNativeBridgeRef.current) {
           cbRef.current.onStateChange?.("speaking");
-          window.AndroidJarvis?.playNativeLivePcm?.(b64Data);
+          if (typeof window.AndroidJarvis?.playNativeLivePcmForChip === "function") {
+            window.AndroidJarvis.playNativeLivePcmForChip(b64Data, directChipRef.current);
+          } else {
+            window.AndroidJarvis?.playNativeLivePcm?.(b64Data);
+          }
           if (nativeSpeakingTimerRef.current) clearTimeout(nativeSpeakingTimerRef.current);
           nativeSpeakingTimerRef.current = setTimeout(() => {
             if (activeRef.current) cbRef.current.onStateChange?.("listening");
@@ -754,18 +765,36 @@ export function useGeminiLive({ onTranscript, onToolEvent, onChipChanged, onOpen
       ws.onmessage = async (evt) => {
         if (!activeRef.current) return;
         try {
-          const rawStr = typeof evt.data === "string" ? evt.data : await evt.data.text();
+          const rawStr =
+            typeof evt.data === "string"
+              ? evt.data
+              : evt.data instanceof ArrayBuffer
+              ? new TextDecoder("utf-8").decode(evt.data)
+              : await evt.data.text();
           const msg = JSON.parse(rawStr);
 
           // Direct-to-Google Gemini 3.8 Live protocol (PC OFF standalone mobile voice!)
           if (isDirectGoogle) {
             if (msg.setupComplete) {
+              directReady = true;
               setConnecting(false);
               setConnected(true);
               playerRef.current?.setChip?.(directChip);
+              window.AndroidJarvis?.setLiveChip?.(directChip);
               const disp = directChip === "ultron" ? "V.O.I.D." : directChip === "friday" ? "N.O.V.A." : "V.E.C.T.O.R.";
               setLiveStatus(`CANLI SES AKTİF • ${disp} (${directVoice}) — Direkt konuş!`);
               cbRef.current.onStateChange?.("listening");
+              if (announceOnReadyRef.current) {
+                announceOnReadyRef.current = false;
+                try {
+                  ws.send(JSON.stringify({
+                    clientContent: {
+                      turns: [{ role: "user", parts: [{ text: "Çekirdek yeni yüklendi; kendi karakterinle tek kısa, havalı Türkçe cümleyle hazır olduğunu bildir." }] }],
+                      turnComplete: true,
+                    },
+                  }));
+                } catch {}
+              }
               startMicStreaming();
               return;
             }
@@ -881,12 +910,18 @@ export function useGeminiLive({ onTranscript, onToolEvent, onChipChanged, onOpen
 
       ws.onerror = () => {
         if (activeRef.current) {
-          cbRef.current.onError?.("Gemini Live bağlantısı kesildi.");
+          cbRef.current.onError?.("Gemini Live bağlantısı kesildi — API Key veya interneti kontrol et kral.");
           stopLive();
         }
       };
-      ws.onclose = () => {
-        if (wsRef.current === ws && activeRef.current) stopLive();
+      ws.onclose = (ev) => {
+        if (wsRef.current === ws && activeRef.current) {
+          if (isDirectGoogle && !directReady) {
+            const reason = ev?.reason ? ` (${ev.reason})` : "";
+            cbRef.current.onError?.(`Direct Gemini 3.8 Live kapandı [${ev?.code || 0}]${reason} — API Key'ini kontrol et kral.`);
+          }
+          stopLive();
+        }
       };
     } catch (err) {
       cbRef.current.onError?.(`Mikrofon veya bağlantı hatası: ${err.message}`);
@@ -961,7 +996,18 @@ export function useGeminiLive({ onTranscript, onToolEvent, onChipChanged, onOpen
 
   const sendLiveText = useCallback((text) => {
     if (!wsRef.current || wsRef.current.readyState !== WebSocket.OPEN || !text?.trim()) return false;
-    wsRef.current.send(JSON.stringify({ type: "text", text: text.trim() }));
+    if (isDirectRef.current) {
+      wsRef.current.send(
+        JSON.stringify({
+          clientContent: {
+            turns: [{ role: "user", parts: [{ text: text.trim() }] }],
+            turnComplete: true,
+          },
+        })
+      );
+    } else {
+      wsRef.current.send(JSON.stringify({ type: "text", text: text.trim() }));
+    }
     cbRef.current.onTranscript?.("user", text.trim());
     return true;
   }, []);
