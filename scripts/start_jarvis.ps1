@@ -22,7 +22,7 @@ $needStart = $true
 $health = Get-JarvisHealth
 if ($health -and $health.ok) {
     # Replace backend automatically if it is an older version or running on a non-Default isolated desktop!
-    if (($health.desktop -and ($health.desktop -ne "Default")) -or ($health.version -ne "17.2.0")) {
+    if (($health.desktop -and ($health.desktop -ne "Default")) -or ($health.version -ne "17.3.0")) {
         if ($health.pid) {
             Stop-Process -Id ([int]$health.pid) -Force -ErrorAction SilentlyContinue
             Start-Sleep -Milliseconds 600

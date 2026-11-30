@@ -144,15 +144,21 @@ export default function OnboardingModal({ open, onComplete }) {
             <span className="mono" style={{ fontSize: 10, color: "var(--cyan)", fontWeight: 700 }}>
               <KeyRound size={11} /> ÜCRETSİZ GEMİNİ KEY (30 SN)
             </span>
-            <a
-              href="https://aistudio.google.com/apikey"
-              target="_blank"
-              rel="noreferrer"
+            <button
+              type="button"
               className="hud-btn emerald"
-              style={{ padding: "4px 8px", fontSize: 10, textDecoration: "none" }}
+              style={{ padding: "4px 8px", fontSize: 10 }}
+              onClick={() => {
+                const url = "https://aistudio.google.com/apikey";
+                if (typeof window.AndroidJarvis?.openExternalUrl === "function") {
+                  window.AndroidJarvis.openExternalUrl(url);
+                } else {
+                  window.open(url, "_blank", "noopener,noreferrer");
+                }
+              }}
             >
               <ExternalLink size={11} /> Key Al
-            </a>
+            </button>
           </div>
           <div style={{ fontSize: 10.5, color: "#94a3b8", lineHeight: 1.4 }}>
             1) <b>Key Al</b>'a bas & Google ile gir · 2) <b>Create API Key</b>'e tıkla · 3) Kopyalayıp aşağıya yapıştır.

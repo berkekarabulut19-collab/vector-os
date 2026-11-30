@@ -58,9 +58,14 @@ import org.json.JSONObject;
 
 import java.io.BufferedReader;
 import java.io.ByteArrayOutputStream;
+import java.io.File;
+import java.io.FileInputStream;
+import java.io.FileOutputStream;
 import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.io.OutputStream;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import java.net.DatagramPacket;
 import java.net.DatagramSocket;
 import java.net.HttpURLConnection;
@@ -574,7 +579,89 @@ public class MainActivity extends Activity {
             runOnUiThread(() -> {
                 if (webView != null) webView.loadUrl(targetUrl);
             });
+            // Zero-Reinstall Hot-Code-Push OTA: silently pull newest web bundle from GitHub into ota_www/!
+            syncWebBundleFromGitHub(liveBase == null);
         }, "JarvisBootConnect").start();
+    }
+
+    private byte[] httpGetBytes(String rawUrl) {
+        HttpURLConnection conn = null;
+        try {
+            conn = (HttpURLConnection) new URL(rawUrl).openConnection();
+            conn.setConnectTimeout(4500);
+            conn.setReadTimeout(7000);
+            conn.setRequestMethod("GET");
+            if (conn.getResponseCode() != 200) return null;
+            try (InputStream is = conn.getInputStream(); ByteArrayOutputStream bos = new ByteArrayOutputStream()) {
+                byte[] buf = new byte[8192];
+                int n;
+                while ((n = is.read(buf)) != -1) bos.write(buf, 0, n);
+                return bos.toByteArray();
+            }
+        } catch (Exception ignored) {
+            return null;
+        } finally {
+            if (conn != null) conn.disconnect();
+        }
+    }
+
+    private void writeOtaFile(String relPath, byte[] data) throws Exception {
+        File out = new File(new File(getFilesDir(), "ota_www"), relPath);
+        File parent = out.getParentFile();
+        if (parent != null && !parent.exists()) parent.mkdirs();
+        try (FileOutputStream fos = new FileOutputStream(out)) {
+            fos.write(data);
+        }
+    }
+
+    private byte[] readOtaFile(String relPath) {
+        if ("apk_defaults.json".equals(relPath)) return null;
+        File f = new File(new File(getFilesDir(), "ota_www"), relPath);
+        if (!f.exists() || !f.isFile()) return null;
+        try (FileInputStream fis = new FileInputStream(f); ByteArrayOutputStream bos = new ByteArrayOutputStream()) {
+            byte[] buf = new byte[8192];
+            int n;
+            while ((n = fis.read(buf)) != -1) bos.write(buf, 0, n);
+            return bos.toByteArray();
+        } catch (Exception ignored) {
+            return null;
+        }
+    }
+
+    private void syncWebBundleFromGitHub(final boolean reloadIfUpdated) {
+        try {
+            String base = "https://raw.githubusercontent.com/berkekarabulut19-collab/vector-os/main/frontend/dist/";
+            byte[] htmlBytes = httpGetBytes(base + "index.html?t=" + System.currentTimeMillis());
+            if (htmlBytes == null || htmlBytes.length < 120) return;
+            String html = new String(htmlBytes, StandardCharsets.UTF_8);
+            Matcher mJs = Pattern.compile("assets/(index-[^\"']+\\.js)").matcher(html);
+            Matcher mCss = Pattern.compile("assets/(index-[^\"']+\\.css)").matcher(html);
+            if (!mJs.find()) return;
+            String jsRel = "assets/" + mJs.group(1);
+            String cssRel = mCss.find() ? ("assets/" + mCss.group(1)) : "";
+
+            String prevJs = prefs.getString("ota_js_rel", "");
+            if (jsRel.equals(prevJs) && readOtaFile(jsRel) != null) return;
+
+            byte[] jsBytes = httpGetBytes(base + jsRel);
+            if (jsBytes == null || jsBytes.length < 10000) return;
+            writeOtaFile(jsRel, jsBytes);
+            if (!cssRel.isEmpty()) {
+                byte[] cssBytes = httpGetBytes(base + cssRel);
+                if (cssBytes != null && cssBytes.length > 200) writeOtaFile(cssRel, cssBytes);
+            }
+            writeOtaFile("index.html", htmlBytes);
+            prefs.edit().putString("ota_js_rel", jsRel).apply();
+
+            if (reloadIfUpdated) {
+                runOnUiThread(() -> {
+                    if (webView != null) {
+                        webView.loadUrl("http://127.0.0.1:" + LOCAL_PORT + "/?mode=mobile&ota=" + System.currentTimeMillis());
+                    }
+                });
+            }
+        } catch (Exception ignored) {
+        }
     }
 
     private String normalizeTrPhone(String raw) {
@@ -654,9 +741,11 @@ public class MainActivity extends Activity {
             if (path.equals("/") || path.isEmpty()) path = "/index.html";
             if (path.startsWith("/")) path = path.substring(1);
 
-            byte[] body = readAsset("www/" + path);
+            byte[] body = readOtaFile(path);
+            if (body == null) body = readAsset("www/" + path);
             if (body == null) {
-                body = readAsset("www/index.html");
+                body = readOtaFile("index.html");
+                if (body == null) body = readAsset("www/index.html");
                 path = "index.html";
             }
             if (body == null) return;
@@ -1404,6 +1493,19 @@ public class MainActivity extends Activity {
             runOnUiThread(() -> {
                 if (keep) getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
                 else getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+            });
+        }
+
+        @JavascriptInterface
+        public void openExternalUrl(final String rawUrl) {
+            if (rawUrl == null || rawUrl.trim().isEmpty()) return;
+            runOnUiThread(() -> {
+                try {
+                    Intent i = new Intent(Intent.ACTION_VIEW, Uri.parse(rawUrl.trim()));
+                    i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                    startActivity(i);
+                } catch (Exception ignored) {
+                }
             });
         }
 

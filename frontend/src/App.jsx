@@ -735,9 +735,8 @@ export default function App() {
     }
   };
 
-  // Only show PIN screen when PC is ONLINE and user isn't authed yet;
-  // when PC is OFF on mobile, let RIOT immediately use Standalone Mobile AI + Wake PC!
-  if (!authed && pcOnline) {
+  // PIN screen removed — instant zero-friction launch on both Mobile and Desktop!
+  if (false && !authed && pcOnline) {
     return (
       <div
         className="hud-bg"
