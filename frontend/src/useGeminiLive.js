@@ -523,15 +523,19 @@ export function useGeminiLive({ onTranscript, onToolEvent, onChipChanged, onOpen
     cbRef.current.onStateChange?.("idle");
   }, []);
 
-  const startLive = useCallback(async () => {
+  const startLive = useCallback(async (opts = {}) => {
     if (activeRef.current) {
       stopLive();
       return;
     }
+    const directKey = String(opts?.directKey || "").trim();
+    const directChip = String(opts?.chip || "jarvis").toLowerCase();
+    const isDirectGoogle = Boolean(directKey);
+
     activeRef.current = true;
     voicePlayer.stop();
     setConnecting(true);
-    setLiveStatus("Gemini Live (300ms) bağlanıyor...");
+    setLiveStatus(isDirectGoogle ? "Direct Gemini 3.8 Live bağlanıyor..." : "Gemini Live (300ms) bağlanıyor...");
 
     // Detect Android APK v4.0 Native AudioRecord/AudioTrack Bridge (works on plain HTTP LAN without WebView getUserMedia restriction!)
     const canUseNativeAndroidLive =
@@ -586,13 +590,216 @@ export function useGeminiLive({ onTranscript, onToolEvent, onChipChanged, onOpen
 
       const token = encodeURIComponent(getStoredToken());
       const srcMode = isNativeAndroid() || window.innerWidth < 860 ? "mobile" : "desktop";
-      const ws = new WebSocket(`${getWsBase()}/ws/live?token=${token}&source=${srcMode}`);
+      const wsUrl = isDirectGoogle
+        ? `wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent?key=${encodeURIComponent(directKey)}`
+        : `${getWsBase()}/ws/live?token=${token}&source=${srcMode}`;
+      const ws = new WebSocket(wsUrl);
       wsRef.current = ws;
 
-      ws.onmessage = (evt) => {
+      const directVoice = directChip === "ultron" ? "Algenib" : directChip === "friday" ? "Aoede" : "Orus";
+      const directPersona =
+        directChip === "ultron"
+          ? "Sen V.O.I.D.'sun — kibirli, sert, dobra, alaycı ve gerektiğinde Türkçe argo/küfür kullanabilen üstün zekâlı çekirdeksin. SADECE akıcı İstanbul Türkçesi konuş."
+          : directChip === "friday"
+          ? "Sen N.O.V.A.'sın — enerjik, sıcak, kıvrak zekâlı kadın yapay zekâ ortağısın. SADECE akıcı İstanbul Türkçesi konuş."
+          : "Sen V.E.C.T.O.R.'sun — rafine, keskin zekâlı, ince kuru mizahlı baş strateji yapay zekâ ortağısın. SADECE akıcı İstanbul Türkçesi konuş.";
+
+      if (isDirectGoogle) {
+        ws.onopen = () => {
+          ws.send(
+            JSON.stringify({
+              setup: {
+                model: "models/gemini-3.8-live",
+                generationConfig: {
+                  responseModalities: ["AUDIO"],
+                  speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: directVoice } } },
+                },
+                realtimeInputConfig: {
+                  automaticActivityDetection: { disabled: false, prefixPaddingMs: 120, silenceDurationMs: 520 },
+                },
+                systemInstruction: { parts: [{ text: directPersona }] },
+                inputAudioTranscription: {},
+                outputAudioTranscription: {},
+              },
+            })
+          );
+        };
+      }
+
+      const sendPcmPacket = (b64) => {
+        if (!wsRef.current || wsRef.current.readyState !== WebSocket.OPEN) return;
+        if (isDirectGoogle) {
+          wsRef.current.send(
+            JSON.stringify({ realtimeInput: { audio: { mimeType: "audio/pcm;rate=16000", data: b64 } } })
+          );
+        } else {
+          wsRef.current.send(JSON.stringify({ type: "audio_pcm", data: b64 }));
+        }
+      };
+
+      const startMicStreaming = () => {
+        if (useNativeBridgeRef.current) {
+          let natFloor = 0.01;
+          let natHoldUntil = 0;
+          let natHits = 0;
+          const natSilentB64 = btoa("\0".repeat(2048));
+          window.__onNativeLivePcm = (b64, rms) => {
+            if (!activeRef.current || !wsRef.current || wsRef.current.readyState !== WebSocket.OPEN) return;
+            const v = Number(rms || 0);
+            const nowMs = Date.now();
+            const thr = Math.max(0.024, natFloor * 2.6);
+            if (v >= thr) {
+              natHits += 1;
+              if (natHits >= 2) natHoldUntil = nowMs + 420;
+            } else {
+              natHits = 0;
+              if (nowMs > natHoldUntil) natFloor = Math.min(0.035, Math.max(0.004, natFloor * 0.95 + v * 0.05));
+            }
+            const open = nowMs <= natHoldUntil;
+            setLiveMicLevel(open ? Math.min(1, v * 10) : 0);
+            sendPcmPacket(open ? b64 : natSilentB64);
+          };
+          const ok = window.AndroidJarvis.startNativeLiveAudio();
+          if (!ok) {
+            cbRef.current.onError?.("Android mikrofon izni gerekli — Uygulama Ayarlarından Mikrofon iznini aç kral.");
+            stopLive();
+          }
+        } else {
+          const src = inCtx.createMediaStreamSource(stream);
+          const silent = inCtx.createGain();
+          silent.gain.value = 0;
+          const silenceFrame = new Float32Array(2048);
+          let webFloor = 0.008;
+          let webHoldUntil = 0;
+          let webHits = 0;
+
+          const handleMicChunk = (data) => {
+            if (!activeRef.current || !wsRef.current || wsRef.current.readyState !== WebSocket.OPEN) return;
+            let sq = 0;
+            for (let i = 0; i < data.length; i += 4) sq += data[i] * data[i];
+            const rms = Math.sqrt(sq / (data.length / 4));
+            const nowMs = Date.now();
+            const thr = player.isSpeaking ? Math.max(0.055, webFloor * 3.6) : Math.max(0.022, webFloor * 2.6);
+            if (rms >= thr) {
+              webHits += 1;
+              if (webHits >= 2) webHoldUntil = nowMs + 420;
+            } else {
+              webHits = 0;
+              if (!player.isSpeaking && nowMs > webHoldUntil) {
+                webFloor = Math.min(0.035, Math.max(0.003, webFloor * 0.96 + rms * 0.04));
+              }
+            }
+            const open = nowMs <= webHoldUntil;
+            setLiveMicLevel(open ? Math.min(1, rms * 14) : 0);
+            const toSend = open ? data : silenceFrame;
+            const b64 = float32ToBase64Pcm16(toSend, inCtx.sampleRate || 48000, 16000);
+            sendPcmPacket(b64);
+          };
+
+          if (inCtx.audioWorklet && typeof AudioWorkletNode !== "undefined") {
+            (async () => {
+              try {
+                const blob = new Blob([MIC_WORKLET_CODE], { type: "application/javascript" });
+                const mUrl = URL.createObjectURL(blob);
+                await inCtx.audioWorklet.addModule(mUrl);
+                URL.revokeObjectURL(mUrl);
+                if (!activeRef.current) return;
+                const micNode = new AudioWorkletNode(inCtx, "jarvis-mic-worklet", {
+                  numberOfInputs: 1,
+                  numberOfOutputs: 1,
+                  outputChannelCount: [1],
+                });
+                micNode.port.onmessage = (ev) => {
+                  if (ev.data instanceof Float32Array) handleMicChunk(ev.data);
+                };
+                procRef.current = micNode;
+                src.connect(micNode);
+                micNode.connect(silent);
+                silent.connect(inCtx.destination);
+              } catch {
+                const proc = inCtx.createScriptProcessor(2048, 1, 1);
+                procRef.current = proc;
+                proc.onaudioprocess = (e) => handleMicChunk(e.inputBuffer.getChannelData(0));
+                src.connect(proc);
+                proc.connect(silent);
+                silent.connect(inCtx.destination);
+              }
+            })();
+          } else {
+            const proc = inCtx.createScriptProcessor(2048, 1, 1);
+            procRef.current = proc;
+            proc.onaudioprocess = (e) => handleMicChunk(e.inputBuffer.getChannelData(0));
+            src.connect(proc);
+            proc.connect(silent);
+            silent.connect(inCtx.destination);
+          }
+        }
+      };
+
+      const playIncomingPcm = (b64Data) => {
+        if (useNativeBridgeRef.current) {
+          cbRef.current.onStateChange?.("speaking");
+          window.AndroidJarvis?.playNativeLivePcm?.(b64Data);
+          if (nativeSpeakingTimerRef.current) clearTimeout(nativeSpeakingTimerRef.current);
+          nativeSpeakingTimerRef.current = setTimeout(() => {
+            if (activeRef.current) cbRef.current.onStateChange?.("listening");
+          }, 450);
+        } else {
+          if (outCtx.state === "suspended") outCtx.resume().catch(() => {});
+          const floats = base64Pcm16ToFloat32(b64Data);
+          player.push(floats);
+        }
+      };
+
+      ws.onmessage = async (evt) => {
         if (!activeRef.current) return;
         try {
-          const msg = JSON.parse(evt.data);
+          const rawStr = typeof evt.data === "string" ? evt.data : await evt.data.text();
+          const msg = JSON.parse(rawStr);
+
+          // Direct-to-Google Gemini 3.8 Live protocol (PC OFF standalone mobile voice!)
+          if (isDirectGoogle) {
+            if (msg.setupComplete) {
+              setConnecting(false);
+              setConnected(true);
+              playerRef.current?.setChip?.(directChip);
+              const disp = directChip === "ultron" ? "V.O.I.D." : directChip === "friday" ? "N.O.V.A." : "V.E.C.T.O.R.";
+              setLiveStatus(`CANLI SES AKTİF • ${disp} (${directVoice}) — Direkt konuş!`);
+              cbRef.current.onStateChange?.("listening");
+              startMicStreaming();
+              return;
+            }
+            const sc = msg.serverContent;
+            if (sc) {
+              if (sc.interrupted) {
+                if (useNativeBridgeRef.current) window.AndroidJarvis?.clearNativeLivePlayback?.();
+                else player?.clear();
+                cbRef.current.onStateChange?.("listening");
+              }
+              const inTr = sc.inputTranscription?.text;
+              if (inTr) inTextBufRef.current += inTr;
+              const outTr = sc.outputTranscription?.text;
+              if (outTr) outTextBufRef.current += outTr;
+              for (const part of sc.modelTurn?.parts || []) {
+                const inl = part.inlineData;
+                if (inl?.data && String(inl.mimeType || "").includes("audio")) {
+                  playIncomingPcm(inl.data);
+                }
+              }
+              if (sc.turnComplete) {
+                if (inTextBufRef.current.trim()) {
+                  cbRef.current.onTranscript?.("user", inTextBufRef.current.trim());
+                  inTextBufRef.current = "";
+                }
+                if (outTextBufRef.current.trim()) {
+                  cbRef.current.onTranscript?.("assistant", outTextBufRef.current.trim());
+                  outTextBufRef.current = "";
+                }
+              }
+            }
+            return;
+          }
+
           if (msg.type === "ready") {
             setConnecting(false);
             setConnected(true);
@@ -612,118 +819,9 @@ export function useGeminiLive({ onTranscript, onToolEvent, onChipChanged, onOpen
                 }));
               } catch {}
             }
-
-            if (useNativeBridgeRef.current) {
-              // Android APK Hardware AudioRecord -> Adaptive Noise Gate -> WS
-              let natFloor = 0.01;
-              let natHoldUntil = 0;
-              let natHits = 0;
-              const natSilentB64 = btoa("\0".repeat(2048));
-              window.__onNativeLivePcm = (b64, rms) => {
-                if (!activeRef.current || !wsRef.current || wsRef.current.readyState !== WebSocket.OPEN) return;
-                const v = Number(rms || 0);
-                const nowMs = Date.now();
-                const thr = Math.max(0.024, natFloor * 2.6);
-                if (v >= thr) {
-                  natHits += 1;
-                  if (natHits >= 2) natHoldUntil = nowMs + 420;
-                } else {
-                  natHits = 0;
-                  if (nowMs > natHoldUntil) natFloor = Math.min(0.035, Math.max(0.004, natFloor * 0.95 + v * 0.05));
-                }
-                const open = nowMs <= natHoldUntil;
-                setLiveMicLevel(open ? Math.min(1, v * 10) : 0);
-                wsRef.current.send(JSON.stringify({ type: "audio_pcm", data: open ? b64 : natSilentB64 }));
-              };
-              const ok = window.AndroidJarvis.startNativeLiveAudio();
-              if (!ok) {
-                cbRef.current.onError?.("Android mikrofon izni gerekli — Uygulama Ayarlarından Mikrofon iznini aç kral.");
-                stopLive();
-              }
-            } else {
-              const src = inCtx.createMediaStreamSource(stream);
-              const silent = inCtx.createGain();
-              silent.gain.value = 0;
-              const silenceFrame = new Float32Array(2048);
-
-              let webFloor = 0.008;
-              let webHoldUntil = 0;
-              let webHits = 0;
-
-              const handleMicChunk = (data) => {
-                if (!activeRef.current || !wsRef.current || wsRef.current.readyState !== WebSocket.OPEN) return;
-                let sq = 0;
-                for (let i = 0; i < data.length; i += 4) sq += data[i] * data[i];
-                const rms = Math.sqrt(sq / (data.length / 4));
-                const nowMs = Date.now();
-                const thr = player.isSpeaking ? Math.max(0.055, webFloor * 3.6) : Math.max(0.022, webFloor * 2.6);
-                if (rms >= thr) {
-                  webHits += 1;
-                  if (webHits >= 2) webHoldUntil = nowMs + 420;
-                } else {
-                  webHits = 0;
-                  if (!player.isSpeaking && nowMs > webHoldUntil) {
-                    webFloor = Math.min(0.035, Math.max(0.003, webFloor * 0.96 + rms * 0.04));
-                  }
-                }
-                const open = nowMs <= webHoldUntil;
-                setLiveMicLevel(open ? Math.min(1, rms * 14) : 0);
-                const toSend = open ? data : silenceFrame;
-                const b64 = float32ToBase64Pcm16(toSend, inCtx.sampleRate || 48000, 16000);
-                wsRef.current.send(JSON.stringify({ type: "audio_pcm", data: b64 }));
-              };
-
-              if (inCtx.audioWorklet && typeof AudioWorkletNode !== "undefined") {
-                (async () => {
-                  try {
-                    const blob = new Blob([MIC_WORKLET_CODE], { type: "application/javascript" });
-                    const mUrl = URL.createObjectURL(blob);
-                    await inCtx.audioWorklet.addModule(mUrl);
-                    URL.revokeObjectURL(mUrl);
-                    if (!activeRef.current) return;
-                    const micNode = new AudioWorkletNode(inCtx, "jarvis-mic-worklet", {
-                      numberOfInputs: 1,
-                      numberOfOutputs: 1,
-                      outputChannelCount: [1],
-                    });
-                    micNode.port.onmessage = (ev) => {
-                      if (ev.data instanceof Float32Array) handleMicChunk(ev.data);
-                    };
-                    procRef.current = micNode;
-                    src.connect(micNode);
-                    micNode.connect(silent);
-                    silent.connect(inCtx.destination);
-                  } catch {
-                    const proc = inCtx.createScriptProcessor(2048, 1, 1);
-                    procRef.current = proc;
-                    proc.onaudioprocess = (e) => handleMicChunk(e.inputBuffer.getChannelData(0));
-                    src.connect(proc);
-                    proc.connect(silent);
-                    silent.connect(inCtx.destination);
-                  }
-                })();
-              } else {
-                const proc = inCtx.createScriptProcessor(2048, 1, 1);
-                procRef.current = proc;
-                proc.onaudioprocess = (e) => handleMicChunk(e.inputBuffer.getChannelData(0));
-                src.connect(proc);
-                proc.connect(silent);
-                silent.connect(inCtx.destination);
-              }
-            }
+            startMicStreaming();
           } else if (msg.type === "audio_out" && msg.data) {
-            if (useNativeBridgeRef.current) {
-              cbRef.current.onStateChange?.("speaking");
-              window.AndroidJarvis?.playNativeLivePcm?.(msg.data);
-              if (nativeSpeakingTimerRef.current) clearTimeout(nativeSpeakingTimerRef.current);
-              nativeSpeakingTimerRef.current = setTimeout(() => {
-                if (activeRef.current) cbRef.current.onStateChange?.("listening");
-              }, 450);
-            } else {
-              if (outCtx.state === "suspended") outCtx.resume().catch(() => {});
-              const floats = base64Pcm16ToFloat32(msg.data);
-              player.push(floats);
-            }
+            playIncomingPcm(msg.data);
           } else if (msg.type === "audio_mp3" && msg.data) {
             mp3QueueRef.current.push(msg.data);
             playNextCloneMp3();

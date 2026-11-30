@@ -32,7 +32,7 @@ import RemoteScreen from "../components/RemoteScreen.jsx";
 import InAppBrowser from "../components/InAppBrowser.jsx";
 import PcControlCenter from "../components/PcControlCenter.jsx";
 import MobileSuperHub from "../components/MobileSuperHub.jsx";
-import { apiFetch, executeDirectTool, fireDirectMobileWake, voicePlayer } from "../api.js";
+import { apiFetch, executeDirectTool, fireDirectMobileWake, getWakeConfig, isNativeAndroid, voicePlayer } from "../api.js";
 
 export default function MobileCompanion({
   pcOnline = true,
@@ -111,15 +111,27 @@ export default function MobileCompanion({
     setInput("");
   };
 
-  // Unified Voice Click on Mobile: EXACT SAME Gemini Live 300ms Charon/Aoede voice as PC when PC is online!
+  // Unified Voice Click on Mobile:
+  // 1) PC Online -> PC Gemini 3.8 Live bridge
+  // 2) PC Offline + Gemini API Key -> DIRECT-TO-GOOGLE Gemini 3.8 Live 24kHz voice (ZERO Google Assistant popup!)
   const handleMobileVoiceClick = () => {
     buzz();
-    if (pcOnline && (geminiLive?.connected || geminiLive?.connecting)) {
+    if (geminiLive?.connected || geminiLive?.connecting) {
       geminiLive.stopLive();
       return;
     }
     if (pcOnline && hasGeminiLive) {
       geminiLive.startLive();
+      return;
+    }
+    const w = getWakeConfig();
+    const directKey =
+      w.gemini_api_key ||
+      (isNativeAndroid() && typeof window.AndroidJarvis?.getGeminiKey === "function"
+        ? window.AndroidJarvis.getGeminiKey()
+        : "");
+    if (directKey) {
+      geminiLive.startLive({ directKey, chip });
       return;
     }
     voicePlayer.stop();
@@ -143,9 +155,9 @@ export default function MobileCompanion({
     notify(`Komut gönderildi: ${label}`);
   };
 
-  const isListeningNow = Boolean((pcOnline && geminiLive?.connected) || voice.listening);
+  const isListeningNow = Boolean(geminiLive?.connected || voice.listening);
   const effectiveState =
-    pcOnline && geminiLive?.connected
+    geminiLive?.connected
       ? aiState === "idle"
         ? "listening"
         : aiState
@@ -155,17 +167,13 @@ export default function MobileCompanion({
 
   const lastMsg = messages[messages.length - 1];
   const subtitleText =
-    pcOnline && geminiLive?.liveStatus
+    geminiLive?.liveStatus
       ? geminiLive.liveStatus
       : voice.interimText
       ? `"${voice.interimText}"`
       : lastMsg?.text && !String(lastMsg.text).includes("```")
       ? String(lastMsg.text).slice(0, 140)
-      : pcOnline && hasGeminiLive
-      ? "Konuşmak için Arc Reactor'e dokun (PC ile aynı LIVE ses)"
-      : pcOnline
-      ? "Konuşmak için Arc Reactor'e dokun"
-      : "PC kapalı — Telefon AI aktif";
+      : "Konuşmak için Çekirdeğe dokun (Direct Gemini 3.8 Live)";
 
   return (
     <div
