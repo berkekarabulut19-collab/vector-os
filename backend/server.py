@@ -262,7 +262,7 @@ class RemoteInputRequest(BaseModel):
 async def version_info() -> dict[str, Any]:
     return {
         "ok": True,
-        "version": "17.1.0",
+        "version": "17.2.0",
         "codename": "VECTOR-APEX-AUTO",
         "desktop": get_current_desktop_name(),
         "pid": os.getpid(),

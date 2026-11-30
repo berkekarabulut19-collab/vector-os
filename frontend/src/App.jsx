@@ -943,15 +943,33 @@ export default function App() {
           <span className="mono" style={{ color: "#00f5a0", fontWeight: 700 }}>
             YENİ SÜRÜM v{updateInfo.version}
           </span>
-          <a
-            href={updateInfo.url}
-            target="_blank"
-            rel="noreferrer"
-            className="hud-btn emerald"
-            style={{ padding: "4px 9px", fontSize: 10.5, textDecoration: "none" }}
-          >
-            İndir / Güncelle
-          </a>
+          {mode === "desktop" && pcOnline ? (
+            <button
+              className="hud-btn emerald"
+              style={{ padding: "4px 9px", fontSize: 10.5 }}
+              onClick={async () => {
+                try {
+                  const r = await apiFetch("/api/update/apply", { method: "POST" });
+                  if (r?.ok) {
+                    setUpdateInfo(null);
+                    setMessages((prev) => [...prev, { role: "assistant", text: "PC sürümü GitHub'dan güncellendi! Yeniden başlatınca yeni sürüm aktif olur.", mode: "update" }]);
+                  }
+                } catch {}
+              }}
+            >
+              PC'yi Güncelle
+            </button>
+          ) : (
+            <a
+              href={updateInfo.url}
+              target="_blank"
+              rel="noreferrer"
+              className="hud-btn emerald"
+              style={{ padding: "4px 9px", fontSize: 10.5, textDecoration: "none" }}
+            >
+              APK İndir / Güncelle
+            </a>
+          )}
           <button className="hud-btn" style={{ padding: "3px 6px", fontSize: 10 }} onClick={() => setUpdateInfo(null)}>
             ✕
           </button>
