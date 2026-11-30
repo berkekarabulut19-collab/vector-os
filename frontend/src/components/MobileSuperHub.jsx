@@ -1,0 +1,543 @@
+// language: JavaScript, file: frontend/src/components/MobileSuperHub.jsx, target: React 18 + Android APK v8.0
+// 100% Standalone Mobile Singularity Hub (Vision Solver, Cockpit Mode, AirDrop, Expenses, Translator, OMEGA Controls)
+import React, { useEffect, useRef, useState } from "react";
+import {
+  Navigation,
+  Send,
+  Phone,
+  Timer,
+  StickyNote,
+  Trash2,
+  Copy,
+  CloudSun,
+  TrendingUp,
+  Smartphone,
+  Camera,
+  Car,
+  Wallet,
+  Languages,
+  Share2,
+  Moon,
+  X,
+} from "lucide-react";
+import {
+  apiFetch,
+  executeClientAction,
+  fetchStandaloneHoloRoute,
+  getWakeConfig,
+  isNativeAndroid,
+  speakBrowserLocal,
+} from "../api.js";
+
+const NOTES_KEY = "vector_mobile_notes_v1";
+const EXPENSES_KEY = "vector_mobile_expenses_v1";
+
+function loadJson(key, fallback) {
+  try {
+    return JSON.parse(localStorage.getItem(key) || JSON.stringify(fallback));
+  } catch {
+    return fallback;
+  }
+}
+
+export default function MobileSuperHub({ onNotify, onOpenHoloRoute }) {
+  const [liveStrip, setLiveStrip] = useState({ temp: null, usd: null, btc: null });
+  const [routeDest, setRouteDest] = useState("");
+  const [routeBusy, setRouteBusy] = useState(false);
+
+  const [contact, setContact] = useState("");
+  const [msgText, setMsgText] = useState("");
+
+  const [notes, setNotes] = useState(() => loadJson(NOTES_KEY, []));
+  const [noteInput, setNoteInput] = useState("");
+
+  const [expenses, setExpenses] = useState(() => loadJson(EXPENSES_KEY, []));
+  const [expAmt, setExpAmt] = useState("");
+  const [expNote, setExpNote] = useState("");
+
+  const [airdropText, setAirdropText] = useState("");
+  const [trInput, setTrInput] = useState("");
+  const [trOut, setTrOut] = useState("");
+  const [visionResult, setVisionResult] = useState("");
+  const [visionBusy, setVisionBusy] = useState(false);
+  const camInputRef = useRef(null);
+
+  const [cockpitOpen, setCockpitOpen] = useState(false);
+  const [orbOn, setOrbOn] = useState(() => Boolean(window.AndroidJarvis?.isFloatingOrbRunning?.()));
+  const [wakeOn, setWakeOn] = useState(false);
+  const [readNotifOn, setReadNotifOn] = useState(false);
+
+  useEffect(() => {
+    let alive = true;
+    (async () => {
+      try {
+        const [wRes, fxRes, btcRes] = await Promise.allSettled([
+          fetch("https://api.open-meteo.com/v1/forecast?latitude=41.0082&longitude=28.9784&current=temperature_2m").then((r) => r.json()),
+          fetch("https://open.er-api.com/v6/latest/USD").then((r) => r.json()),
+          fetch("https://api.binance.com/api/v3/ticker/price?symbol=BTCUSDT").then((r) => r.json()),
+        ]);
+        if (!alive) return;
+        setLiveStrip({
+          temp: wRes.status === "fulfilled" ? Math.round(Number(wRes.value?.current?.temperature_2m)) : null,
+          usd: fxRes.status === "fulfilled" && fxRes.value?.rates?.TRY ? Number(fxRes.value.rates.TRY).toFixed(2) : null,
+          btc: btcRes.status === "fulfilled" && btcRes.value?.price ? Math.round(Number(btcRes.value.price)) : null,
+        });
+      } catch {}
+    })();
+    return () => {
+      alive = false;
+    };
+  }, []);
+
+  const getGemKey = () => {
+    const w = getWakeConfig();
+    return (
+      w.gemini_api_key ||
+      (isNativeAndroid() && typeof window.AndroidJarvis?.getGeminiKey === "function"
+        ? window.AndroidJarvis.getGeminiKey()
+        : "")
+    );
+  };
+
+  const saveNotes = (next) => {
+    setNotes(next);
+    try { localStorage.setItem(NOTES_KEY, JSON.stringify(next)); } catch {}
+  };
+
+  const saveExpenses = (next) => {
+    setExpenses(next);
+    try { localStorage.setItem(EXPENSES_KEY, JSON.stringify(next)); } catch {}
+  };
+
+  // #3 Mobile Standalone Camera Vision Solver (Works even when PC is OFF!)
+  const handleCameraSolve = async (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const key = getGemKey();
+    if (!key) return onNotify?.("Gemini API anahtarı gerekli");
+    setVisionBusy(true);
+    setVisionResult("Fotoğraf analiz ediliyor...");
+    try {
+      const b64 = await new Promise((resolve, reject) => {
+        const fr = new FileReader();
+        fr.onload = () => resolve(String(fr.result || "").split(",")[1] || "");
+        fr.onerror = reject;
+        fr.readAsDataURL(file);
+      });
+      for (const m of ["gemini-3.1-flash-lite", "gemini-3-flash-preview", "gemini-flash-latest"]) {
+        try {
+          const r = await fetch(
+            `https://generativelanguage.googleapis.com/v1beta/models/${m}:generateContent?key=${encodeURIComponent(key)}`,
+            {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({
+                contents: [
+                  {
+                    role: "user",
+                    parts: [
+                      { text: "Bu fotoğraftaki nesneyi, soruyu, kodu veya metni net, zeki ve akıcı Türkçe ile analiz et / çöz (kısa ve doğrudan)." },
+                      { inlineData: { mimeType: file.type || "image/jpeg", data: b64 } },
+                    ],
+                  },
+                ],
+                generationConfig: { maxOutputTokens: 360 },
+              }),
+            }
+          );
+          if (r.ok) {
+            const d = await r.json();
+            const txt = d.candidates?.[0]?.content?.parts?.map((p) => p.text || "").join("").trim();
+            if (txt) {
+              setVisionResult(txt);
+              speakBrowserLocal(txt);
+              break;
+            }
+          }
+        } catch {}
+      }
+    } catch {
+      setVisionResult("Görüntü işlenemedi.");
+    }
+    setVisionBusy(false);
+    e.target.value = "";
+  };
+
+  // #21 Standalone Instant Translator
+  const handleTranslate = async (e) => {
+    e.preventDefault();
+    if (!trInput.trim()) return;
+    const key = getGemKey();
+    if (!key) return onNotify?.("Gemini anahtarı yok");
+    setTrOut("Çevriliyor...");
+    const prompt = `Aşağıdaki metin Türkçeyse doğal İngilizceye, başka dildeyse doğal Türkçeye çevir. Sadece çeviriyi ver:\n${trInput.trim()}`;
+    for (const m of ["gemini-3.1-flash-lite", "gemini-3-flash-preview", "gemini-flash-latest"]) {
+      try {
+        const r = await fetch(
+          `https://generativelanguage.googleapis.com/v1beta/models/${m}:generateContent?key=${encodeURIComponent(key)}`,
+          {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ contents: [{ role: "user", parts: [{ text: prompt }] }], generationConfig: { maxOutputTokens: 220 } }),
+          }
+        );
+        if (r.ok) {
+          const d = await r.json();
+          const txt = d.candidates?.[0]?.content?.parts?.[0]?.text?.trim();
+          if (txt) {
+            setTrOut(txt);
+            executeClientAction({ type: "clipboard", text: txt });
+            onNotify?.("Çevrildi & panoya kopyalandı");
+            return;
+          }
+        }
+      } catch {}
+    }
+    setTrOut("Çeviri alınamadı.");
+  };
+
+  const handleHoloRoute = async (e) => {
+    e.preventDefault();
+    if (!routeDest.trim() || routeBusy) return;
+    setRouteBusy(true);
+    const res = await fetchStandaloneHoloRoute(routeDest.trim(), "Istanbul");
+    setRouteBusy(false);
+    if (res?.ok) {
+      onOpenHoloRoute?.(res);
+      setRouteDest("");
+    } else {
+      onNotify?.("Konum bulunamadı");
+    }
+  };
+
+  const handleDispatchMsg = (mode) => {
+    if (!contact.trim()) return onNotify?.("Kişi adı veya numara yaz");
+    if (mode === "call") {
+      executeClientAction({ type: "call", contact: contact.trim() });
+      return onNotify?.(`${contact.trim()} aranıyor...`);
+    }
+    if (!msgText.trim()) return onNotify?.("Mesaj metni yaz");
+    const ok = executeClientAction({ type: mode, contact: contact.trim(), message: msgText.trim() });
+    if (mode === "sms") {
+      onNotify?.(ok ? `${contact.trim()} -> Sessiz SMS gönderildi!` : "Rehberde bulunamadı veya SMS izni yok");
+    } else {
+      onNotify?.(`${contact.trim()} -> Oto-WhatsApp tetiklendi!`);
+    }
+    setMsgText("");
+  };
+
+  const handleAddExpense = (e) => {
+    e.preventDefault();
+    const val = Number(expAmt);
+    if (!val || val <= 0) return;
+    const item = { id: Date.now(), amount: val, note: expNote.trim() || "Genel", date: new Date().toLocaleDateString("tr-TR") };
+    saveExpenses([item, ...expenses].slice(0, 100));
+    apiFetch("/api/expenses", { method: "POST", body: JSON.stringify({ action: "add", amount: val, note: item.note }) }).catch(() => {});
+    setExpAmt("");
+    setExpNote("");
+    onNotify?.(`${val} TL harcama kaydedildi`);
+  };
+
+  const totalExpenses = expenses.reduce((acc, x) => acc + Number(x.amount || 0), 0);
+
+  const handleAddNote = (e) => {
+    e.preventDefault();
+    if (!noteInput.trim()) return;
+    const next = [{ id: Date.now(), text: noteInput.trim(), ts: new Date().toLocaleTimeString("tr-TR", { hour: "2-digit", minute: "2-digit" }) }, ...notes].slice(0, 30);
+    saveNotes(next);
+    setNoteInput("");
+    onNotify?.("Not kaydedildi");
+  };
+
+  return (
+    <div style={{ display: "flex", flexDirection: "column", gap: 9 }}>
+      {/* #16 Fullscreen Hands-Free Driving Cockpit Overlay */}
+      {cockpitOpen && (
+        <div
+          style={{
+            position: "fixed",
+            inset: 0,
+            zIndex: 98,
+            background: "#02060e",
+            padding: 16,
+            display: "flex",
+            flexDirection: "column",
+            justifyContent: "space-between",
+            gap: 12,
+          }}
+        >
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+            <span className="mono" style={{ fontSize: 14, fontWeight: 800, color: "var(--cyan)", letterSpacing: "0.2em" }}>
+              V.E.C.T.O.R. // SÜRÜŞ KOKPİTİ
+            </span>
+            <button className="hud-btn danger" style={{ padding: "8px 12px" }} onClick={() => setCockpitOpen(false)}>
+              <X size={16} /> Çık
+            </button>
+          </div>
+          <div className="mono" style={{ textAlign: "center", fontSize: 44, fontWeight: 800, color: "#fff" }}>
+            {new Date().toLocaleTimeString("tr-TR", { hour: "2-digit", minute: "2-digit" })}
+          </div>
+          <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12, flex: 1 }}>
+            <button
+              className="hud-btn active"
+              style={{ fontSize: 15, flexDirection: "column", gap: 8 }}
+              onClick={() => window.AndroidJarvis?.startNativeVoice?.()}
+            >
+              <Send size={28} /> SESLİ KOMUT
+            </button>
+            <button
+              className="hud-btn emerald"
+              style={{ fontSize: 15, flexDirection: "column", gap: 8 }}
+              onClick={() => executeClientAction({ type: "navigation", destination: "Ev" })}
+            >
+              <Navigation size={28} /> EVE NAVİGASYON
+            </button>
+            <button
+              className="hud-btn"
+              style={{ fontSize: 15, flexDirection: "column", gap: 8 }}
+              onClick={() => {
+                window.AndroidJarvis?.setAutoReadNotifications?.(true);
+                onNotify?.("Gelen mesajlar sesli okunuyor");
+              }}
+            >
+              <Smartphone size={28} /> MESAJ OKU
+            </button>
+            <button
+              className="hud-btn"
+              style={{ fontSize: 15, flexDirection: "column", gap: 8 }}
+              onClick={() => executeClientAction({ type: "open_phone_app", app_name: "spotify" })}
+            >
+              <Car size={28} /> SPOTIFY AÇ
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Live Standalone Telemetry Strip */}
+      <div className="hud-panel" style={{ padding: "8px 10px", display: "flex", alignItems: "center", justifyContent: "space-between", gap: 6, flexWrap: "wrap" }}>
+        <span className="mono" style={{ fontSize: 11, color: "var(--cyan)", display: "flex", alignItems: "center", gap: 4 }}>
+          <CloudSun size={13} /> İST {liveStrip.temp != null ? `${liveStrip.temp}°C` : "--"}
+        </span>
+        <span className="mono" style={{ fontSize: 11, color: "#00f5a0", display: "flex", alignItems: "center", gap: 4 }}>
+          <TrendingUp size={13} /> USD {liveStrip.usd ? `${liveStrip.usd}₺` : "--"}
+        </span>
+        <span className="mono" style={{ fontSize: 11, color: "#ffb020" }}>
+          BTC {liveStrip.btc ? `$${liveStrip.btc.toLocaleString("tr-TR")}` : "--"}
+        </span>
+      </div>
+
+      {/* OMEGA + SINGULARITY Sovereign Android Controls */}
+      <div className="hud-panel" style={{ padding: 10, display: "flex", flexDirection: "column", gap: 7 }}>
+        <div className="hud-title">SINGULARITY SÜPER YETKİLER</div>
+        <input ref={camInputRef} type="file" accept="image/*" capture="environment" style={{ display: "none" }} onChange={handleCameraSolve} />
+        <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 6 }}>
+          <button type="button" className="hud-btn active" style={{ padding: "7px 6px", fontSize: 10.5 }} onClick={() => camInputRef.current?.click()} disabled={visionBusy}>
+            <Camera size={12} /> {visionBusy ? "Çözüyor..." : "Kamera AI Çöz"}
+          </button>
+          <button type="button" className="hud-btn emerald" style={{ padding: "7px 6px", fontSize: 10.5 }} onClick={() => setCockpitOpen(true)}>
+            <Car size={12} /> Sürüş Kokpiti
+          </button>
+          {isNativeAndroid() && (
+            <>
+              <button
+                type="button"
+                className={`hud-btn ${orbOn ? "active" : ""}`}
+                style={{ padding: "7px 6px", fontSize: 10.5 }}
+                onClick={() => {
+                  const next = !orbOn;
+                  const ok = window.AndroidJarvis?.toggleFloatingOrb?.(next);
+                  if (ok) {
+                    setOrbOn(next);
+                    onNotify?.(next ? "Yüzen Hologram Küre aktif!" : "Yüzen Küre kapatıldı");
+                  } else {
+                    onNotify?.("Üstte gösterme iznini aç!");
+                  }
+                }}
+              >
+                {orbOn ? "Küre: AÇIK" : "Yüzen Küre"}
+              </button>
+              <button
+                type="button"
+                className={`hud-btn ${wakeOn ? "emerald" : ""}`}
+                style={{ padding: "7px 6px", fontSize: 10.5 }}
+                onClick={() => {
+                  const next = !wakeOn;
+                  setWakeOn(next);
+                  window.AndroidJarvis?.setWakeWordEnabled?.(next);
+                  onNotify?.(next ? "'Hey Vector / Void' dinleniyor!" : "Wake-Word kapalı");
+                }}
+              >
+                {wakeOn ? "Hey Vector: AÇIK" : "Hey Vector"}
+              </button>
+              <button
+                type="button"
+                className={`hud-btn ${readNotifOn ? "active" : ""}`}
+                style={{ padding: "7px 6px", fontSize: 10.5 }}
+                onClick={() => {
+                  if (!window.AndroidJarvis?.isNotificationAccessEnabled?.()) {
+                    window.AndroidJarvis?.openNotificationSettings?.();
+                    onNotify?.("Bildirim Erişimi'nden V.E.C.T.O.R.'ü aç!");
+                    return;
+                  }
+                  const next = !readNotifOn;
+                  setReadNotifOn(next);
+                  window.AndroidJarvis?.setAutoReadNotifications?.(next);
+                  onNotify?.(next ? "Gelen mesajlar sesli okunacak!" : "Sesli bildirim kapalı");
+                }}
+              >
+                {readNotifOn ? "Bildirim Oku: AÇIK" : "Bildirim & 0-Yanıt"}
+              </button>
+            </>
+          )}
+          <button
+            type="button"
+            className="hud-btn"
+            style={{ padding: "7px 6px", fontSize: 10.5 }}
+            onClick={() => {
+              executeClientAction({ type: "ringer_mode", mode: "silent" });
+              executeClientAction({ type: "phone_alarm", hour: 8, minute: 0, label: "V.E.C.T.O.R. Sabah" });
+              onNotify?.("İyi geceler: Telefon sessiz + 08:00 alarm kuruldu!");
+            }}
+          >
+            <Moon size={12} /> İyi Geceler
+          </button>
+        </div>
+        {visionResult && (
+          <div style={{ fontSize: 11.5, color: "#e2e8f0", background: "rgba(0,229,255,0.08)", border: "1px solid var(--border-hud)", borderRadius: 7, padding: 8 }}>
+            {visionResult}
+          </div>
+        )}
+      </div>
+
+      {/* Standalone Hologram Route Launcher */}
+      <form onSubmit={handleHoloRoute} className="hud-panel" style={{ padding: 10, display: "flex", flexDirection: "column", gap: 7 }}>
+        <div className="hud-title">
+          <Navigation size={13} /> HOLOGRAM ROTA & TRAFİK (PC BAĞIMSIZ)
+        </div>
+        <div style={{ display: "flex", gap: 6 }}>
+          <input className="hud-input" style={{ flex: 1, fontSize: 12, padding: "7px 10px" }} placeholder="Hedef yaz (ör. Kadıköy)..." value={routeDest} onChange={(e) => setRouteDest(e.target.value)} />
+          <button type="submit" className="hud-btn active" style={{ padding: "7px 11px", fontSize: 11 }} disabled={routeBusy}>
+            {routeBusy ? "..." : "Hologram"}
+          </button>
+        </div>
+      </form>
+
+      {/* #7 AirDrop Clipboard Beam + #21 Instant Translator */}
+      <div className="hud-panel" style={{ padding: 10, display: "flex", flexDirection: "column", gap: 7 }}>
+        <div className="hud-title">
+          <Share2 size={13} /> PC ↔ TELEFON AIRDROP & ÇEVİRMEN
+        </div>
+        <div style={{ display: "flex", gap: 6 }}>
+          <input className="hud-input" style={{ flex: 1, fontSize: 12, padding: "6px 9px" }} placeholder="PC'ye ışınlanacak metin/link..." value={airdropText} onChange={(e) => setAirdropText(e.target.value)} />
+          <button
+            type="button"
+            className="hud-btn active"
+            style={{ padding: "6px 9px", fontSize: 10.5 }}
+            onClick={async () => {
+              if (!airdropText.trim()) return;
+              try {
+                await apiFetch("/api/airdrop/push", { method: "POST", body: JSON.stringify({ text: airdropText.trim() }) });
+                setAirdropText("");
+                onNotify?.("PC panosuna ışınlandı!");
+              } catch {
+                onNotify?.("PC çevrimdışı");
+              }
+            }}
+          >
+            Işınla
+          </button>
+        </div>
+        <form onSubmit={handleTranslate} style={{ display: "flex", gap: 6 }}>
+          <input className="hud-input" style={{ flex: 1, fontSize: 12, padding: "6px 9px" }} placeholder="TR ↔ EN anlık çeviri..." value={trInput} onChange={(e) => setTrInput(e.target.value)} />
+          <button type="submit" className="hud-btn" style={{ padding: "6px 9px", fontSize: 10.5 }}>
+            <Languages size={12} /> Çevir
+          </button>
+        </form>
+        {trOut && <div style={{ fontSize: 11.5, color: "#7dd3fc" }}>{trOut}</div>}
+      </div>
+
+      {/* Silent SMS / Auto-WhatsApp / Call Dispatch */}
+      <div className="hud-panel" style={{ padding: 10, display: "flex", flexDirection: "column", gap: 7 }}>
+        <div className="hud-title">
+          <Send size={13} /> SESSİZ MESAJ & OTO-WHATSAPP
+        </div>
+        <div style={{ display: "grid", gridTemplateColumns: "1fr 1.35fr", gap: 6 }}>
+          <input className="hud-input" style={{ fontSize: 12, padding: "7px 9px" }} placeholder="Kişi / No" value={contact} onChange={(e) => setContact(e.target.value)} />
+          <input className="hud-input" style={{ fontSize: 12, padding: "7px 9px" }} placeholder="Mesajın..." value={msgText} onChange={(e) => setMsgText(e.target.value)} />
+        </div>
+        <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 0.7fr", gap: 6 }}>
+          <button type="button" className="hud-btn active" style={{ padding: "7px 6px", fontSize: 10.5 }} onClick={() => handleDispatchMsg("sms")}>Sessiz SMS</button>
+          <button type="button" className="hud-btn emerald" style={{ padding: "7px 6px", fontSize: 10.5 }} onClick={() => handleDispatchMsg("whatsapp")}>Oto-WA</button>
+          <button type="button" className="hud-btn" style={{ padding: "7px 6px", fontSize: 10.5 }} onClick={() => handleDispatchMsg("call")}><Phone size={12} /> Ara</button>
+        </div>
+      </div>
+
+      {/* #22 Personal Expense Tracker */}
+      <div className="hud-panel" style={{ padding: 10, display: "flex", flexDirection: "column", gap: 7 }}>
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+          <div className="hud-title"><Wallet size={13} /> HARCAMA TAKİP</div>
+          <span className="mono" style={{ fontSize: 11.5, color: "#00f5a0", fontWeight: 700 }}>{totalExpenses.toLocaleString("tr-TR")} ₺</span>
+        </div>
+        <form onSubmit={handleAddExpense} style={{ display: "grid", gridTemplateColumns: "0.75fr 1.2fr auto", gap: 6 }}>
+          <input className="hud-input" type="number" style={{ fontSize: 12, padding: "6px 8px" }} placeholder="Tutar ₺" value={expAmt} onChange={(e) => setExpAmt(e.target.value)} />
+          <input className="hud-input" style={{ fontSize: 12, padding: "6px 8px" }} placeholder="Açıklama (Kahve...)" value={expNote} onChange={(e) => setExpNote(e.target.value)} />
+          <button type="submit" className="hud-btn active" style={{ padding: "6px 9px", fontSize: 11 }}>+</button>
+        </form>
+      </div>
+
+      {/* Silent Timers & Notes */}
+      {isNativeAndroid() && (
+        <div className="hud-panel" style={{ padding: 10, display: "flex", flexDirection: "column", gap: 7 }}>
+          <div className="hud-title"><Timer size={13} /> HIZLI SAYAÇ & UYGULAMALAR</div>
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(4, 1fr)", gap: 5 }}>
+            {[{ lbl: "5 dk", sec: 300 }, { lbl: "15 dk", sec: 900 }, { lbl: "30 dk", sec: 1800 }, { lbl: "Şifre", pwd: true }].map((t) => (
+              <button
+                key={t.lbl}
+                type="button"
+                className="hud-btn"
+                style={{ padding: "6px 4px", fontSize: 10 }}
+                onClick={() => {
+                  if (t.pwd) {
+                    const chars = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789!@#$%&*_-";
+                    const arr = new Uint32Array(18);
+                    window.crypto?.getRandomValues?.(arr);
+                    const pwd = Array.from(arr, (v) => chars[v % chars.length]).join("");
+                    executeClientAction({ type: "clipboard", text: pwd });
+                    onNotify?.(`Şifre kopyalandı: ${pwd.slice(0, 8)}...`);
+                  } else {
+                    executeClientAction({ type: "phone_timer", seconds: t.sec, label: "V.E.C.T.O.R." });
+                    onNotify?.(`${t.lbl} sayaç kuruldu`);
+                  }
+                }}
+              >
+                {t.lbl}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+
+      <div className="hud-panel" style={{ padding: 10, display: "flex", flexDirection: "column", gap: 7 }}>
+        <div className="hud-title"><StickyNote size={13} /> HIZLI NOTLAR ({notes.length})</div>
+        <form onSubmit={handleAddNote} style={{ display: "flex", gap: 6 }}>
+          <input className="hud-input" style={{ flex: 1, fontSize: 12, padding: "6px 9px" }} placeholder="Not ekle..." value={noteInput} onChange={(e) => setNoteInput(e.target.value)} />
+          <button type="submit" className="hud-btn active" style={{ padding: "6px 10px", fontSize: 11 }}>Ekle</button>
+        </form>
+        {notes.length > 0 && (
+          <div style={{ display: "flex", flexDirection: "column", gap: 5, maxHeight: 120, overflowY: "auto" }}>
+            {notes.map((n) => (
+              <div key={n.id} style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 6, padding: "5px 8px", borderRadius: 6, background: "rgba(255,255,255,0.03)", fontSize: 11.5 }}>
+                <span style={{ flex: 1, overflow: "hidden", textOverflow: "ellipsis" }}>
+                  <span className="mono" style={{ fontSize: 9.5, color: "var(--cyan)", marginRight: 6 }}>{n.ts}</span>
+                  {n.text}
+                </span>
+                <button type="button" className="hud-btn" style={{ padding: 4 }} onClick={() => { executeClientAction({ type: "clipboard", text: n.text }); onNotify?.("Kopyalandı"); }}><Copy size={11} /></button>
+                <button type="button" className="hud-btn danger" style={{ padding: 4 }} onClick={() => saveNotes(notes.filter((x) => x.id !== n.id))}><Trash2 size={11} /></button>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}

@@ -1,0 +1,966 @@
+// language: JavaScript, file: frontend/src/views/DesktopHUD.jsx, target: React 18
+// Symmetric Stark Lab HUD: Left (Clock + Live Camera + Circular CPU/RAM) | Center (Arc Core + Subtitles + Input) | Right (Weather + Reminders + Tinted Live Map)
+import React, { useEffect, useRef, useState } from "react";
+import {
+  Mic,
+  MicOff,
+  Send,
+  Settings,
+  Smartphone,
+  Volume2,
+  VolumeX,
+  Camera,
+  Lock,
+  Terminal,
+  Chrome,
+  Music,
+  Code2,
+  MessageSquare,
+  Monitor,
+  Trash2,
+  Gamepad2,
+  Moon,
+  Briefcase,
+  ShieldCheck,
+  Cpu,
+  Eye,
+  SlidersHorizontal,
+  X,
+  Globe,
+  CloudSun,
+  MapPin,
+  Bell,
+  Swords,
+  Zap,
+  Navigation,
+  Users,
+  Video,
+} from "lucide-react";
+import JarvisCoreCanvas from "../components/JarvisCoreCanvas.jsx";
+import TelemetryPanel from "../components/TelemetryPanel.jsx";
+import CommandFeed from "../components/CommandFeed.jsx";
+import RemoteScreen from "../components/RemoteScreen.jsx";
+import PhoneScreenMirror from "../components/PhoneScreenMirror.jsx";
+import InAppBrowser from "../components/InAppBrowser.jsx";
+import PcControlCenter from "../components/PcControlCenter.jsx";
+import HudFocusCard from "../components/HudFocusCard.jsx";
+import { apiFetch, executeDirectTool, getApiUrl, getStoredToken, voicePlayer } from "../api.js";
+
+function latLonToTile(lat, lon, zoom) {
+  const latRad = (lat * Math.PI) / 180;
+  const n = 2 ** zoom;
+  const x = Math.floor(((lon + 180) / 360) * n);
+  const y = Math.floor(((1 - Math.log(Math.tan(latRad) + 1 / Math.cos(latRad)) / Math.PI) / 2) * n);
+  return { x, y };
+}
+
+const QUICK_APPS = [
+  { label: "Chrome", app: "chrome", icon: Chrome },
+  { label: "YouTube", app: "youtube", icon: Monitor },
+  { label: "Discord", app: "discord", icon: MessageSquare },
+  { label: "Spotify", app: "spotify", icon: Music },
+  { label: "VS Code", app: "vscode", icon: Code2 },
+  { label: "Terminal", app: "terminal", icon: Terminal },
+];
+
+const TR_DAYS = ["PAZAR", "PAZARTESİ", "SALI", "ÇARŞAMBA", "PERŞEMBE", "CUMA", "CUMARTESİ"];
+const TR_MONTHS = ["OCAK", "ŞUBAT", "MART", "NİSAN", "MAYIS", "HAZİRAN", "TEMMUZ", "AĞUSTOS", "EYLÜL", "EKİM", "KASIM", "ARALIK"];
+
+export default function DesktopHUD({
+  aiState,
+  chip = "jarvis",
+  clashState = null,
+  sleepLocked = false,
+  activeGame = "",
+  onToggleSleepLock,
+  onTriggerClash,
+  customChipNames = {},
+  focusCard = null,
+  onDismissFocusCard,
+  ambientOn = true,
+  onToggleAmbient,
+  hasGeminiLive = false,
+  nativeLive = null,
+  onToggleNativeMic,
+  liveSubtitle = { user: "", assistant: "" },
+  hudWidgets = null,
+  camEnabled = false,
+  camFx = { enhance: false, mask: "off", air_draw: false },
+  mapFocus = null,
+  onCameraEffect,
+  onToggleCamera,
+  browserUrl = "",
+  browserSeq = 0,
+  onOpenChipDock,
+  geminiLive,
+  telemetry,
+  messages,
+  voice,
+  tunnelInfo,
+  onSendCommand,
+  onOpenSettings,
+  onClearMemory,
+}) {
+  const [input, setInput] = useState("");
+  const [volume, setVolume] = useState(50);
+  const [drawer, setDrawer] = useState("none"); // none | tools | chat | pcscreen | phone | browser
+  const [qrTab, setQrTab] = useState("apk");
+  const [toast, setToast] = useState("");
+  const [now, setNow] = useState(() => new Date());
+  const [orbSize, setOrbSize] = useState(() =>
+    Math.max(210, Math.min(340, Math.floor((window.innerHeight - 250) * 0.78)))
+  );
+
+  const [camNonce, setCamNonce] = useState(0);
+
+  useEffect(() => {
+    if (camEnabled) setCamNonce((n) => n + 1);
+  }, [camEnabled]);
+
+  useEffect(() => {
+    const t = setInterval(() => setNow(new Date()), 1000);
+    return () => clearInterval(t);
+  }, []);
+
+  useEffect(() => {
+    const onResize = () => {
+      setOrbSize(Math.max(210, Math.min(340, Math.floor((window.innerHeight - 250) * 0.78))));
+    };
+    window.addEventListener("resize", onResize);
+    return () => window.removeEventListener("resize", onResize);
+  }, []);
+
+  // Keyboard shortcuts: F4 mic toggle, F6 camera toggle, Escape close drawer
+  useEffect(() => {
+    const onKey = (e) => {
+      if (e.key === "F4") {
+        e.preventDefault();
+        onToggleNativeMic?.();
+      } else if (e.key === "F6") {
+        e.preventDefault();
+        onToggleCamera?.();
+      } else if (e.key === "Escape" && drawer !== "none") {
+        setDrawer("none");
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [drawer, onToggleNativeMic, onToggleCamera]);
+
+  // Hardware camera is handled directly by Python OpenCV (/api/camera/stream + native_audio_live.py) — zero WebView2 permission blocking!
+
+  const flash = (msg) => {
+    setToast(msg);
+    setTimeout(() => setToast(""), 2600);
+  };
+
+  useEffect(() => {
+    if (browserSeq > 0 && browserUrl) setDrawer("browser");
+  }, [browserSeq, browserUrl]);
+
+  const lastMsg = messages[messages.length - 1];
+  useEffect(() => {
+    if (lastMsg?.role === "assistant" && String(lastMsg.text || "").includes("```")) {
+      setDrawer("chat");
+    }
+  }, [messages.length]);
+
+  const handleSubmit = (e) => {
+    e.preventDefault();
+    if (!input.trim()) return;
+    onSendCommand(input.trim());
+    setInput("");
+  };
+
+  const triggerMacro = async (mode, label) => {
+    try {
+      const r = await apiFetch("/api/macro", { method: "POST", body: JSON.stringify({ mode }) });
+      flash(`${label}: ${(r.actions || []).join(" • ")}`);
+    } catch {}
+  };
+
+  const isLiveRunning = Boolean(nativeLive?.running || geminiLive?.connected);
+  const isMicActive = Boolean((nativeLive?.running && !nativeLive?.muted) || geminiLive?.connected || voice.listening);
+  const effectiveState = isLiveRunning ? (aiState === "idle" ? "listening" : aiState) : aiState;
+
+  const statusLabel =
+    effectiveState === "speaking"
+      ? "KONUŞUYOR"
+      : effectiveState === "executing" || effectiveState === "thinking"
+      ? "DÜŞÜNÜYOR"
+      : isMicActive
+      ? "DİNLİYOR"
+      : "BEKLEMEDE";
+
+  const chipLabel =
+    customChipNames[chip] || (chip === "ultron" ? "V.O.I.D." : chip === "friday" ? "N.O.V.A." : "V.E.C.T.O.R.");
+
+  const hh = String(now.getHours()).padStart(2, "0");
+  const mm = String(now.getMinutes()).padStart(2, "0");
+  const secFrac = now.getSeconds() / 60;
+  const dateLine = `${TR_DAYS[now.getDay()]} · ${now.getDate()} ${TR_MONTHS[now.getMonth()]}`;
+
+  const cpuPct = Math.round(telemetry?.cpu_percent || 0);
+  const ramPct = Math.round(telemetry?.ram_percent || 0);
+  const diskPct = Math.round(telemetry?.disk_percent || 0);
+
+  const weather = hudWidgets?.weather?.ok ? hudWidgets.weather : null;
+  const reminders = Array.isArray(hudWidgets?.reminders) ? hudWidgets.reminders : [];
+  const cityLabel = (mapFocus?.city || weather?.city || hudWidgets?.city || "ISTANBUL").toUpperCase();
+  const mapLat = Number(mapFocus?.latitude ?? weather?.latitude ?? 41.0082);
+  const mapLon = Number(mapFocus?.longitude ?? weather?.longitude ?? 28.9784);
+  const mapZoom = 11;
+  const centerTile = latLonToTile(mapLat, mapLon, mapZoom);
+
+  // Clean Stark color tint for CartoDB Dark Matter street tiles
+  const mapFilter =
+    chip === "ultron"
+      ? "sepia(1) hue-rotate(312deg) saturate(4.2) brightness(0.78) contrast(1.25)"
+      : chip === "friday"
+      ? "sepia(1) hue-rotate(355deg) saturate(3.2) brightness(0.82) contrast(1.2)"
+      : "sepia(1) hue-rotate(142deg) saturate(3.0) brightness(0.85) contrast(1.2)";
+
+  const activeQrSvg =
+    qrTab === "apk" ? tunnelInfo?.apk_qr_svg : qrTab === "public" ? tunnelInfo?.qr_svg : tunnelInfo?.local_qr_svg;
+
+  return (
+    <div
+      className="hud-bg"
+      style={{
+        width: "100%",
+        height: "100%",
+        display: "flex",
+        flexDirection: "column",
+        position: "relative",
+        overflow: "hidden",
+      }}
+    >
+      {/* CLEAN SINGLE-ROW STARK LAB TOP BAR */}
+      <header
+        style={{
+          height: 50,
+          padding: "0 18px",
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "space-between",
+          borderBottom: "1px solid var(--border-hud)",
+          background: "rgba(2, 6, 10, 0.82)",
+          backdropFilter: "blur(10px)",
+          zIndex: 20,
+          flexShrink: 0,
+        }}
+      >
+        <div style={{ display: "flex", alignItems: "center", gap: 10, minWidth: 0 }}>
+          <span className="mono" style={{ fontSize: 15, fontWeight: 800, letterSpacing: "0.26em", color: "#fff" }}>
+            {chipLabel}
+          </span>
+          <span className="mono" style={{ fontSize: 10.5, fontWeight: 700, letterSpacing: "0.16em", color: sleepLocked ? "#f59e0b" : "var(--cyan)" }}>
+            {sleepLocked ? "UYKUDA" : statusLabel}
+          </span>
+          {sleepLocked && (
+            <button
+              className="hud-btn"
+              style={{ fontSize: 10, padding: "3px 8px", borderColor: "#f59e0b", color: "#fbbf24" }}
+              onClick={() => onToggleSleepLock?.()}
+              title="Uyku kilidini aç"
+            >
+              <Moon size={11} /> Uyandır
+            </button>
+          )}
+          {activeGame && (
+            <span
+              className="mono"
+              style={{
+                fontSize: 9.5,
+                fontWeight: 800,
+                padding: "3px 8px",
+                borderRadius: 99,
+                border: "1px solid #00f5a0",
+                color: "#00f5a0",
+                background: "rgba(0,245,160,0.1)",
+              }}
+              title="Anti-Cheat Güvenli Mod: Oyun içine hiçbir klavye/fare veya bellek müdahalesi yapılmaz"
+            >
+              🛡️ {activeGame} GÜVENLİ
+            </span>
+          )}
+          {toast && <span className="hud-badge ok">{toast}</span>}
+        </div>
+
+        {/* ULTRA-CLEAN 6-CONTROL TOP BAR (Zero Crowding, Zero Overflow!) */}
+        <div style={{ display: "flex", alignItems: "center", gap: 6, flexShrink: 0 }}>
+          <button
+            className={`hud-btn ${isMicActive && !sleepLocked ? "active" : ""}`}
+            style={{ whiteSpace: "nowrap", fontSize: 10.5, padding: "5px 10px" }}
+            onClick={() => (sleepLocked ? onToggleSleepLock?.() : onToggleNativeMic?.())}
+            title="Mikrofonu Aç/Kapat (F4)"
+          >
+            <span
+              style={{
+                width: 6,
+                height: 6,
+                borderRadius: "50%",
+                background: sleepLocked ? "#f59e0b" : isMicActive ? "var(--cyan)" : "#64748b",
+                boxShadow: isMicActive && !sleepLocked ? "0 0 8px var(--cyan)" : "none",
+              }}
+            />
+            {sleepLocked ? "UYKUDA" : isMicActive ? "MİKROFON" : "KAPALI"}
+          </button>
+
+          <button
+            className={`hud-btn ${camEnabled ? "active" : ""}`}
+            style={{ whiteSpace: "nowrap", fontSize: 10.5, padding: "5px 9px" }}
+            onClick={() => onToggleCamera?.()}
+            title="Canlı Kamera (F6)"
+          >
+            <Camera size={13} /> {camEnabled ? "AÇIK" : "Kamera"}
+          </button>
+
+          <button
+            className={`hud-btn ${chip === "ultron" ? "ultron" : chip === "friday" ? "friday" : ""}`}
+            style={{ whiteSpace: "nowrap", fontSize: 10.5, padding: "5px 9px" }}
+            onClick={() => onOpenChipDock?.()}
+            title="V.E.C.T.O.R. / N.O.V.A. / V.O.I.D. Çip Değiştir"
+          >
+            <Cpu size={13} /> Çipler
+          </button>
+
+          <button
+            className={`hud-btn ${clashState?.active ? "ultron" : ""}`}
+            style={{
+              whiteSpace: "nowrap",
+              fontSize: 10.5,
+              padding: "5px 9px",
+              borderColor: clashState?.active ? "#ff2a4a" : "rgba(255,42,74,0.45)",
+              color: clashState?.active ? "#fff" : "#ff6b81",
+            }}
+            onClick={() => onTriggerClash?.()}
+            title="V.E.C.T.O.R. vs V.O.I.D. Kapışma"
+          >
+            <Swords size={13} /> Kapışma
+          </button>
+
+          <button
+            className="hud-btn"
+            style={{ whiteSpace: "nowrap", fontSize: 10.5, padding: "5px 9px" }}
+            onClick={async () => {
+              flash("Üçlü Konsey toplanıyor...");
+              try {
+                await apiFetch("/api/singularity/council", { method: "POST", body: JSON.stringify({}) });
+              } catch {}
+            }}
+            title="Üçlü AI Konseyi"
+          >
+            <Users size={13} /> Konsey
+          </button>
+
+          <button
+            className={`hud-btn ${drawer !== "none" ? "active" : ""}`}
+            style={{ whiteSpace: "nowrap", fontSize: 10.5, padding: "5px 9px" }}
+            onClick={() => setDrawer(drawer === "tools" ? "none" : "tools")}
+            title="Komuta Merkezi (Rota, Boost, Tarayıcı, Telefon, Makrolar)"
+          >
+            <SlidersHorizontal size={13} /> Komuta
+          </button>
+
+          <button
+            className={`hud-btn ${ambientOn ? "active" : ""}`}
+            style={{ padding: "5px 7px" }}
+            onClick={onToggleAmbient}
+            title={ambientOn ? "Ambiyans: AÇIK" : "Ambiyans: KAPALI"}
+          >
+            {ambientOn ? <Volume2 size={13} /> : <VolumeX size={13} />}
+          </button>
+
+          <button className="hud-btn" style={{ padding: "5px 7px" }} onClick={onOpenSettings} title="Ayarlar">
+            <Settings size={13} />
+          </button>
+
+          <span className="mono" style={{ fontSize: 11.5, color: "var(--text-dim)", marginLeft: 2 }}>
+            {hh}:{mm}
+          </span>
+        </div>
+      </header>
+
+      {/* MAIN SYMMETRIC 3-COLUMN STARK LAB STAGE */}
+      <main
+        style={{
+          flex: 1,
+          minHeight: 0,
+          position: "relative",
+          padding: "14px 18px 14px",
+          display: "flex",
+          flexDirection: "column",
+        }}
+      >
+        {drawer === "browser" ? (
+          <div style={{ width: "100%", height: "100%", minHeight: 0 }}>
+            <InAppBrowser initialUrl={browserUrl || "https://tr.wikipedia.org"} onClose={() => setDrawer("none")} />
+          </div>
+        ) : drawer === "pcscreen" ? (
+          <div style={{ width: "100%", height: "100%", position: "relative" }}>
+            <button className="hud-btn" onClick={() => setDrawer("none")} style={{ position: "absolute", top: 10, right: 10, zIndex: 10 }}>
+              <X size={14} /> Kapat
+            </button>
+            <RemoteScreen />
+          </div>
+        ) : drawer === "phone" ? (
+          <div style={{ width: "100%", height: "100%", position: "relative" }}>
+            <button className="hud-btn" onClick={() => setDrawer("none")} style={{ position: "absolute", top: 10, right: 10, zIndex: 10 }}>
+              <X size={14} /> Kapat
+            </button>
+            <PhoneScreenMirror />
+          </div>
+        ) : (
+          <div
+            style={{
+              flex: 1,
+              minHeight: 0,
+              display: "grid",
+              gridTemplateColumns: "228px minmax(0, 1fr) 252px",
+              gap: 16,
+              alignItems: "stretch",
+            }}
+          >
+            {/* LEFT COLUMN: CIRCULAR CLOCK + LIVE CAMERA + CIRCULAR SYSTEM TELEMETRY */}
+            <aside style={{ display: "flex", flexDirection: "column", justifyContent: "space-between", gap: 14, minHeight: 0 }}>
+              {/* Circular Clock Widget */}
+              <div style={{ display: "flex", flexDirection: "column", alignItems: "flex-start", gap: 8 }}>
+                <div style={{ position: "relative", width: 106, height: 106, display: "flex", alignItems: "center", justifyContent: "center" }}>
+                  <svg viewBox="0 0 100 100" style={{ position: "absolute", inset: 0, width: "100%", height: "100%", transform: "rotate(-90deg)" }}>
+                    <circle cx="50" cy="50" r="42" fill="none" stroke="rgba(255,255,255,0.08)" strokeWidth="3" />
+                    <circle
+                      cx="50"
+                      cy="50"
+                      r="42"
+                      fill="none"
+                      stroke="var(--cyan)"
+                      strokeWidth="3"
+                      strokeDasharray={264}
+                      strokeDashoffset={264 * (1 - secFrac)}
+                      strokeLinecap="round"
+                    />
+                  </svg>
+                  <span className="mono" style={{ fontSize: 21, fontWeight: 800, color: "#fff", letterSpacing: "0.06em" }}>
+                    {hh}:{mm}
+                  </span>
+                </div>
+                <div>
+                  <div className="mono" style={{ fontSize: 10.5, letterSpacing: "0.22em", color: "var(--cyan)", fontWeight: 700 }}>
+                    ZAMAN
+                  </div>
+                  <div className="mono" style={{ fontSize: 10.5, color: "var(--text-dim)", marginTop: 2 }}>
+                    {dateLine}
+                  </div>
+                </div>
+              </div>
+
+              {/* Live Camera Feed Box */}
+              <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+                <div
+                  onClick={() => onToggleCamera?.()}
+                  style={{
+                    width: "100%",
+                    height: 142,
+                    borderRadius: 6,
+                    border: "1px solid var(--border-hud)",
+                    background: "rgba(4, 10, 14, 0.85)",
+                    position: "relative",
+                    overflow: "hidden",
+                    cursor: "pointer",
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent: "center",
+                  }}
+                >
+                  {camEnabled ? (
+                    <>
+                      <img
+                        src={`${getApiUrl("/api/camera/stream")}?token=${encodeURIComponent(getStoredToken())}&n=${camNonce}`}
+                        alt="Canlı Kamera"
+                        style={{ width: "100%", height: "100%", objectFit: "cover", display: "block" }}
+                      />
+                      <span
+                        className="mono"
+                        style={{
+                          position: "absolute",
+                          top: 6,
+                          left: 8,
+                          fontSize: 9.5,
+                          fontWeight: 700,
+                          color: "#fff",
+                          background: "rgba(0,0,0,0.55)",
+                          padding: "2px 6px",
+                          borderRadius: 3,
+                          display: "flex",
+                          alignItems: "center",
+                          gap: 5,
+                        }}
+                      >
+                        <span style={{ width: 6, height: 6, borderRadius: "50%", background: "var(--cyan)" }} /> CANLI
+                      </span>
+                    </>
+                  ) : (
+                    <div style={{ textAlign: "center", color: "var(--text-dim)", fontSize: 11 }}>
+                      <Camera size={22} style={{ margin: "0 auto 6px", opacity: 0.55 }} />
+                      Kamerayı açmak için tıkla (F6)
+                    </div>
+                  )}
+                </div>
+                <div className="mono" style={{ fontSize: 10.5, letterSpacing: "0.22em", color: "var(--cyan)", fontWeight: 700 }}>
+                  KAMERA {camFx?.mask && camFx.mask !== "off" ? `· ${camFx.mask.toUpperCase()}` : ""} {camFx?.air_draw ? "· ÇİZİM" : ""}
+                </div>
+                {camEnabled ? (
+                  <div style={{ display: "grid", gridTemplateColumns: "repeat(3, minmax(0, 1fr))", gap: 4 }}>
+                    <button
+                      type="button"
+                      className={`hud-btn ${camFx?.enhance ? "active" : ""}`}
+                      style={{ padding: "3px 4px", fontSize: 9.5, justifyContent: "center" }}
+                      onClick={() => onCameraEffect?.(camFx?.enhance ? "enhance_off" : "hd")}
+                    >
+                      HD Net
+                    </button>
+                    <button
+                      type="button"
+                      className={`hud-btn ${camFx?.mask === "ironman" ? "active" : ""}`}
+                      style={{ padding: "3px 4px", fontSize: 9.5, justifyContent: "center" }}
+                      onClick={() => onCameraEffect?.(camFx?.mask === "ironman" ? "mask_off" : "mask_ironman")}
+                    >
+                      IronMan
+                    </button>
+                    <button
+                      type="button"
+                      className={`hud-btn ${camFx?.mask === "ultron" ? "ultron" : ""}`}
+                      style={{ padding: "3px 4px", fontSize: 9.5, justifyContent: "center" }}
+                      onClick={() => onCameraEffect?.(camFx?.mask === "ultron" ? "mask_off" : "mask_ultron")}
+                    >
+                      Ultron
+                    </button>
+                    <button
+                      type="button"
+                      className={`hud-btn ${camFx?.air_draw ? "active" : ""}`}
+                      style={{ padding: "3px 4px", fontSize: 9.5, justifyContent: "center" }}
+                      onClick={() => onCameraEffect?.(camFx?.air_draw ? "air_draw_off" : "air_draw_on")}
+                    >
+                      El Çizim
+                    </button>
+                    <button
+                      type="button"
+                      className="hud-btn"
+                      style={{ padding: "3px 4px", fontSize: 9.5, justifyContent: "center" }}
+                      onClick={() => onCameraEffect?.("air_draw_clear")}
+                    >
+                      Temizle
+                    </button>
+                    <button
+                      type="button"
+                      className="hud-btn"
+                      style={{ padding: "3px 4px", fontSize: 9.5, justifyContent: "center" }}
+                      onClick={() => { onCameraEffect?.("air_draw_save"); flash("Masaüstü/JarvisDrawings'e kaydedildi"); }}
+                    >
+                      Kaydet
+                    </button>
+                  </div>
+                ) : (
+                  <div style={{ fontSize: 11, color: "var(--text-dim)" }}>Kamera beklemede.</div>
+                )}
+              </div>
+
+              {/* Circular CPU + RAM/DISK */}
+              <div style={{ display: "flex", alignItems: "center", gap: 14 }}>
+                <div style={{ position: "relative", width: 76, height: 76, flexShrink: 0, display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center" }}>
+                  <svg viewBox="0 0 100 100" style={{ position: "absolute", inset: 0, width: "100%", height: "100%", transform: "rotate(-90deg)" }}>
+                    <circle cx="50" cy="50" r="40" fill="none" stroke="rgba(255,255,255,0.08)" strokeWidth="5" />
+                    <circle
+                      cx="50"
+                      cy="50"
+                      r="40"
+                      fill="none"
+                      stroke="var(--cyan)"
+                      strokeWidth="5"
+                      strokeDasharray={251}
+                      strokeDashoffset={251 * (1 - cpuPct / 100)}
+                    />
+                  </svg>
+                  <span className="mono" style={{ fontSize: 17, fontWeight: 800, color: "#fff" }}>{cpuPct}</span>
+                  <span className="mono" style={{ fontSize: 8.5, color: "var(--text-dim)" }}>CPU %</span>
+                </div>
+                <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+                  <div className="mono" style={{ fontSize: 10.5, letterSpacing: "0.2em", color: "var(--cyan)", fontWeight: 700 }}>
+                    SİSTEM
+                  </div>
+                  <div className="mono" style={{ fontSize: 11.5, color: "var(--text-main)" }}>
+                    RAM <span style={{ color: "#fff", fontWeight: 700 }}>%{ramPct}</span>
+                  </div>
+                  <div className="mono" style={{ fontSize: 11.5, color: "var(--text-main)" }}>
+                    DİSK <span style={{ color: "#fff", fontWeight: 700 }}>%{diskPct}</span>
+                  </div>
+                </div>
+              </div>
+            </aside>
+
+            {/* CENTER STAGE: GIANT STARK CORE + LIVE SUBTITLES + SLEEK INPUT BAR */}
+            <section style={{ display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "space-between", position: "relative", minHeight: 0 }}>
+              <HudFocusCard card={focusCard} onDismiss={onDismissFocusCard} />
+
+              <div style={{ flex: 1, minHeight: 0, display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: 14 }}>
+                <JarvisCoreCanvas
+                  state={effectiveState}
+                  chip={chip}
+                  liveActive={isLiveRunning}
+                  size={orbSize}
+                  micLevel={nativeLive?.running ? nativeLive.mic_level || 0 : geminiLive?.connected ? geminiLive.liveMicLevel : voice.micLevel}
+                  onClick={() => onToggleNativeMic?.()}
+                />
+
+                {/* Cinematic Transparent Live Subtitles */}
+                <div style={{ maxWidth: 560, minHeight: 54, textAlign: "center", display: "flex", flexDirection: "column", gap: 6, padding: "0 12px" }}>
+                  {liveSubtitle?.user && (
+                    <div style={{ fontSize: 12.5, color: "var(--cyan)", opacity: 0.85 }}>
+                      › {liveSubtitle.user}
+                    </div>
+                  )}
+                  <div style={{ fontSize: 14, lineHeight: 1.45, color: "#f8fafc", textShadow: "0 0 14px var(--accent-glow)" }}>
+                    {liveSubtitle?.assistant ||
+                      (lastMsg?.text && !String(lastMsg.text).includes("```") ? String(lastMsg.text).slice(0, 170) : "") ||
+                      (isLiveRunning ? "Dinliyorum — doğrudan konuş veya aşağıdan yaz..." : "Başlatmak için küreye dokun")}
+                  </div>
+                </div>
+              </div>
+
+              {/* Sleek Bottom Command Bar */}
+              <form
+                onSubmit={handleSubmit}
+                style={{
+                  width: "100%",
+                  maxWidth: 620,
+                  padding: "6px 10px",
+                  borderRadius: 8,
+                  border: "1px solid var(--border-hud)",
+                  background: "rgba(3, 8, 12, 0.72)",
+                  display: "flex",
+                  alignItems: "center",
+                  gap: 8,
+                }}
+              >
+                <button
+                  type="button"
+                  className={`hud-btn ${isMicActive ? "active" : ""}`}
+                  style={{ padding: "7px 10px", flexShrink: 0 }}
+                  onClick={() => onToggleNativeMic?.()}
+                  title="Mikrofon Aç/Kapat (F4)"
+                >
+                  {isMicActive ? <Mic size={15} /> : <MicOff size={15} />}
+                </button>
+                <input
+                  className="hud-input"
+                  style={{ border: "none", background: "transparent", padding: "6px 4px", fontSize: 12.5 }}
+                  placeholder="KONUŞ YA DA YAZ..."
+                  value={input}
+                  onChange={(e) => setInput(e.target.value)}
+                />
+                <button
+                  type="button"
+                  className="hud-btn"
+                  style={{ padding: "7px 9px", flexShrink: 0 }}
+                  onClick={() => onSendCommand("Ekranıma bak, şu an ekranda ne görüyorsun?")}
+                  title="Ekranı Analiz Et (Vision)"
+                >
+                  <Eye size={14} />
+                </button>
+                <button
+                  type="button"
+                  className={`hud-btn ${drawer === "chat" ? "active" : ""}`}
+                  style={{ padding: "7px 9px", flexShrink: 0 }}
+                  onClick={() => setDrawer(drawer === "chat" ? "none" : "chat")}
+                  title="Sohbet Geçmişi"
+                >
+                  <MessageSquare size={14} />
+                </button>
+                <button type="submit" className="hud-btn active" style={{ padding: "7px 11px", flexShrink: 0 }}>
+                  <Send size={14} />
+                </button>
+              </form>
+            </section>
+
+            {/* RIGHT COLUMN: LIVE WEATHER + REMINDERS + CHIP-TINTED LIVE MAP */}
+            <aside style={{ display: "flex", flexDirection: "column", justifyContent: "space-between", gap: 14, minHeight: 0 }}>
+              {/* Live Weather Card */}
+              <div
+                style={{
+                  padding: "12px 14px",
+                  borderRadius: 6,
+                  border: "1px solid var(--border-hud)",
+                  background: "rgba(4, 10, 14, 0.72)",
+                  display: "flex",
+                  flexDirection: "column",
+                  gap: 8,
+                }}
+              >
+                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start" }}>
+                  <div style={{ display: "flex", alignItems: "baseline", gap: 8 }}>
+                    <span className="mono" style={{ fontSize: 28, fontWeight: 800, color: "#fff" }}>
+                      {weather?.temp_c != null ? `${Math.round(weather.temp_c)}°` : "--°"}
+                    </span>
+                    <div>
+                      <div className="mono" style={{ fontSize: 11, fontWeight: 700, color: "#e2e8f0", letterSpacing: "0.1em" }}>
+                        {cityLabel}
+                      </div>
+                      <div style={{ fontSize: 10.5, color: "var(--text-dim)" }}>
+                        Hissedilen {weather?.apparent_c != null ? `${Math.round(weather.apparent_c)}°` : "--"} · Nem %{weather?.humidity ?? "--"} · Rüzgar {weather?.wind_kmh ?? "--"} km/s
+                      </div>
+                    </div>
+                  </div>
+                  <CloudSun size={18} color="var(--cyan)" />
+                </div>
+                <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                  <span className="mono" style={{ fontSize: 10, color: "var(--text-dim)" }}>
+                    {weather?.temp_min != null ? `${Math.round(weather.temp_min)}°` : ""}
+                  </span>
+                  <div style={{ flex: 1, height: 3, borderRadius: 2, background: "rgba(255,255,255,0.1)", overflow: "hidden" }}>
+                    <div style={{ width: "62%", height: "100%", background: "var(--cyan)" }} />
+                  </div>
+                  <span className="mono" style={{ fontSize: 10, color: "var(--text-dim)" }}>
+                    {weather?.temp_max != null ? `${Math.round(weather.temp_max)}°` : ""}
+                  </span>
+                </div>
+                <div className="mono" style={{ fontSize: 10, letterSpacing: "0.18em", color: "var(--cyan)" }}>
+                  HAVA · CANLI TELEMETRİ
+                </div>
+              </div>
+
+              {/* Reminders Panel */}
+              <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+                <div className="mono" style={{ fontSize: 10.5, letterSpacing: "0.22em", color: "var(--cyan)", fontWeight: 700, display: "flex", alignItems: "center", gap: 6 }}>
+                  <Bell size={12} /> ANIMSATICILAR
+                </div>
+                <div style={{ display: "flex", alignItems: "baseline", gap: 8 }}>
+                  <span className="mono" style={{ fontSize: 24, fontWeight: 800, color: "#fff" }}>{reminders.length}</span>
+                  <span className="mono" style={{ fontSize: 10.5, color: "var(--text-dim)", letterSpacing: "0.14em" }}>AÇIK</span>
+                </div>
+                {reminders.length === 0 ? (
+                  <div style={{ fontSize: 11.5, color: "var(--text-dim)" }}>Bekleyen anımsatıcı yok.</div>
+                ) : (
+                  <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+                    {reminders.slice(0, 3).map((r, i) => (
+                      <div key={i} style={{ fontSize: 11.5, color: "var(--text-main)", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
+                        • {r.message}
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              {/* Chip-Tinted Live Map Widget */}
+              <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+                <div
+                  style={{
+                    width: "100%",
+                    height: 146,
+                    borderRadius: 6,
+                    border: "1px solid var(--border-hud)",
+                    overflow: "hidden",
+                    position: "relative",
+                    background: "#040a0e",
+                  }}
+                >
+                  {/* Guaranteed 3x2 Proxied Dark Street Map Tiles (Zero CORS / Zero Blank Map!) */}
+                  <div
+                    style={{
+                      position: "absolute",
+                      inset: -40,
+                      display: "grid",
+                      gridTemplateColumns: "repeat(3, 1fr)",
+                      gridTemplateRows: "repeat(2, 1fr)",
+                      filter: mapFilter,
+                    }}
+                  >
+                    {[-1, 0].map((dy) =>
+                      [-1, 0, 1].map((dx) => (
+                        <img
+                          key={`${dx}_${dy}`}
+                          src={getApiUrl(`/api/map/tile/${mapZoom}/${centerTile.x + dx}/${centerTile.y + dy}.png`)}
+                          alt=""
+                          style={{ width: "100%", height: "100%", objectFit: "cover", display: "block" }}
+                        />
+                      ))
+                    )}
+                  </div>
+                  {/* Glowing Stark Radar Target Pin */}
+                  <div
+                    style={{
+                      position: "absolute",
+                      top: "50%",
+                      left: "50%",
+                      width: 14,
+                      height: 14,
+                      marginTop: -7,
+                      marginLeft: -7,
+                      borderRadius: "50%",
+                      border: "2px solid var(--cyan)",
+                      boxShadow: "0 0 14px var(--cyan)",
+                      background: "rgba(255,255,255,0.85)",
+                    }}
+                  />
+                  <div
+                    className="mono"
+                    style={{
+                      position: "absolute",
+                      bottom: 5,
+                      right: 7,
+                      fontSize: 9.5,
+                      color: "#fff",
+                      background: "rgba(0,0,0,0.65)",
+                      padding: "2px 5px",
+                      borderRadius: 3,
+                    }}
+                  >
+                    {mapLat.toFixed(3)}° {mapLon.toFixed(3)}°
+                  </div>
+                </div>
+                <div className="mono" style={{ fontSize: 10.5, letterSpacing: "0.22em", color: "var(--cyan)", fontWeight: 700, display: "flex", alignItems: "center", gap: 5 }}>
+                  <MapPin size={11} /> HARİTA
+                </div>
+                <div className="mono" style={{ fontSize: 10, color: "var(--text-dim)" }}>
+                  {cityLabel} · TURKEY
+                </div>
+              </div>
+            </aside>
+          </div>
+        )}
+
+        {/* SLIDE-OVER CHAT & CODE DRAWER */}
+        {drawer === "chat" && (
+          <aside
+            className="hud-panel"
+            style={{
+              position: "absolute",
+              top: 12,
+              right: 12,
+              bottom: 12,
+              width: 390,
+              maxWidth: "90vw",
+              padding: 14,
+              display: "flex",
+              flexDirection: "column",
+              gap: 10,
+              zIndex: 30,
+            }}
+          >
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+              <div className="hud-title">SOHBET & KOD AKIŞI</div>
+              <div style={{ display: "flex", gap: 6 }}>
+                <button className="hud-btn" style={{ padding: "4px 8px", fontSize: 10 }} onClick={onClearMemory}>
+                  <Trash2 size={12} /> Temizle
+                </button>
+                <button className="hud-btn" style={{ padding: "4px 8px" }} onClick={() => setDrawer("none")}>
+                  <X size={13} />
+                </button>
+              </div>
+            </div>
+            <CommandFeed messages={messages} />
+          </aside>
+        )}
+
+        {/* SLIDE-OVER TOOLS / PC CONTROL / QR DRAWER */}
+        {drawer === "tools" && (
+          <aside
+            className="hud-panel scroll-thin"
+            style={{
+              position: "absolute",
+              top: 12,
+              left: 12,
+              bottom: 12,
+              width: 330,
+              maxWidth: "90vw",
+              padding: 14,
+              display: "flex",
+              flexDirection: "column",
+              gap: 12,
+              zIndex: 30,
+            }}
+          >
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+              <div className="hud-title">SİSTEM ARAÇLARI</div>
+              <button className="hud-btn" style={{ padding: "4px 8px" }} onClick={() => setDrawer("none")}>
+                <X size={13} />
+              </button>
+            </div>
+
+            <TelemetryPanel telemetry={telemetry} />
+            <PcControlCenter onToast={flash} />
+
+            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 7 }}>
+              <button className="hud-btn" onClick={() => setDrawer("phone")}>
+                <Smartphone size={13} /> Telefon Ekranı
+              </button>
+              <button className="hud-btn" onClick={() => setDrawer("pcscreen")}>
+                <Monitor size={13} /> PC Ekranı
+              </button>
+            </div>
+
+            <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+              <div className="hud-title">AKILLI MODLAR</div>
+              <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 6 }}>
+                <button className="hud-btn" onClick={() => triggerMacro("gaming", "Oyun Modu")}><Gamepad2 size={13} /> Oyun</button>
+                <button className="hud-btn" onClick={() => triggerMacro("work", "Çalışma Modu")}><Briefcase size={13} /> Çalışma</button>
+                <button className="hud-btn" onClick={() => triggerMacro("night", "Gece Modu")}><Moon size={13} /> Gece</button>
+                <button className="hud-btn" onClick={() => onSendCommand("Gereksiz dosyaları temizle")}><ShieldCheck size={13} /> PC Temizle</button>
+              </div>
+            </div>
+
+            <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+              <div className="hud-title">HIZLI UYGULAMALAR</div>
+              <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 6 }}>
+                {QUICK_APPS.map(({ label, app, icon: Icon }) => (
+                  <button key={app} className="hud-btn" style={{ padding: "6px 5px", fontSize: 10.5 }} onClick={() => executeDirectTool("open_app", { name: app })}>
+                    <Icon size={12} /> {label}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div>
+              <div style={{ display: "flex", justifyContent: "space-between", fontSize: 11, color: "var(--text-dim)", marginBottom: 4 }}>
+                <span style={{ display: "flex", alignItems: "center", gap: 5 }}><Volume2 size={12} /> Sistem Sesi</span>
+                <span className="mono">{volume}%</span>
+              </div>
+              <input
+                type="range"
+                min={0}
+                max={100}
+                value={volume}
+                onChange={(e) => setVolume(Number(e.target.value))}
+                onMouseUp={() => executeDirectTool("set_volume", { percent: volume })}
+                style={{ width: "100%", accentColor: "var(--cyan)" }}
+              />
+              <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 6, marginTop: 8 }}>
+                <button className="hud-btn" onClick={() => onSendCommand("Ekran görüntüsü al")}><Camera size={12} /> SS Al</button>
+                <button className="hud-btn danger" onClick={() => executeDirectTool("power_control", { action: "lock" })}><Lock size={12} /> Kilitle</button>
+              </div>
+            </div>
+
+            {activeQrSvg && (
+              <div style={{ display: "flex", flexDirection: "column", gap: 8, paddingTop: 6, borderTop: "1px solid var(--border-hud)" }}>
+                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+                  <div className="hud-title">TELEFON QR</div>
+                  <div style={{ display: "flex", gap: 4 }}>
+                    <button className={`hud-btn ${qrTab === "apk" ? "emerald" : ""}`} style={{ padding: "2px 6px", fontSize: 10 }} onClick={() => setQrTab("apk")}>APK</button>
+                    <button className={`hud-btn ${qrTab === "public" ? "active" : ""}`} style={{ padding: "2px 6px", fontSize: 10 }} onClick={() => setQrTab("public")}>4G/5G</button>
+                    <button className={`hud-btn ${qrTab === "local" ? "active" : ""}`} style={{ padding: "2px 6px", fontSize: 10 }} onClick={() => setQrTab("local")}>Wi-Fi</button>
+                  </div>
+                </div>
+                <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+                  <div style={{ background: "#fff", padding: 5, borderRadius: 6, width: 84, height: 84, flexShrink: 0 }} dangerouslySetInnerHTML={{ __html: activeQrSvg }} />
+                  <div style={{ fontSize: 11, color: "var(--text-dim)", lineHeight: 1.4 }}>
+                    {qrTab === "apk" ? "APK v4.0 — Kamerayla okut kur, otomatik bağlanır." : qrTab === "public" ? "Ev dışından 4G/5G ile PC kontrolü." : "Ev içi hızlı Wi-Fi erişimi."}
+                  </div>
+                </div>
+              </div>
+            )}
+          </aside>
+        )}
+      </main>
+    </div>
+  );
+}

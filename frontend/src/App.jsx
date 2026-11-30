@@ -1,0 +1,1010 @@
+// language: JavaScript, file: frontend/src/App.jsx, target: React 18
+import React, { useCallback, useEffect, useRef, useState } from "react";
+import { ShieldCheck } from "lucide-react";
+import {
+  apiFetch,
+  bootstrapNativeDefaults,
+  checkGitHubUpdate,
+  executeClientAction,
+  fireDirectMobileWake,
+  getApiUrl,
+  getServerBase,
+  getStoredToken,
+  getWakeConfig,
+  getWsBase,
+  isNativeAndroid,
+  loginWithPin,
+  runStandaloneMobileClash,
+  saveWakeConfig,
+  sendJarvisCommand,
+  sendStandaloneMobileAI,
+  setServerBase,
+  setStoredToken,
+  speakBrowserLocal,
+  tryLocalPhoneAction,
+  voicePlayer,
+} from "./api.js";
+import { useJarvisVoice } from "./useJarvisVoice.js";
+import { useGeminiLive } from "./useGeminiLive.js";
+import DesktopHUD from "./views/DesktopHUD.jsx";
+import MobileCompanion from "./views/MobileCompanion.jsx";
+import SettingsModal from "./components/SettingsModal.jsx";
+import ChipDockModal from "./components/ChipDockModal.jsx";
+import BootOverlay from "./components/BootOverlay.jsx";
+import HoloRouteModal from "./components/HoloRouteModal.jsx";
+import ClashArenaOverlay from "./components/ClashArenaOverlay.jsx";
+import CarCockpitOverlay from "./components/CarCockpitOverlay.jsx";
+import OnboardingModal from "./components/OnboardingModal.jsx";
+import MatrixRainOverlay from "./components/MatrixRainOverlay.jsx";
+import { isAmbientEnabled, playClashGlitch, playPanelFocus, playThinkPulse, setAmbientEnabled, startAmbient, stopAmbient } from "./soundFx.js";
+
+function detectInitialMode() {
+  const params = new URLSearchParams(window.location.search);
+  const autoToken = params.get("auto");
+  if (autoToken) {
+    setStoredToken(autoToken);
+    const clean = new URL(window.location.href);
+    clean.searchParams.delete("auto");
+    window.history.replaceState({}, "", clean.toString());
+  }
+  const forced = params.get("mode");
+  if (forced === "mobile" || forced === "desktop") return forced;
+  return window.innerWidth < 860 ? "mobile" : "desktop";
+}
+
+export default function App() {
+  const [mode, setMode] = useState(detectInitialMode);
+  const [authed, setAuthed] = useState(Boolean(getStoredToken()));
+  const [pcOnline, setPcOnline] = useState(true);
+  const [pin, setPin] = useState("");
+  const [authError, setAuthError] = useState("");
+
+  const [aiState, setAiState] = useState("idle");
+  const [chip, setChip] = useState("jarvis"); // jarvis (Teal) | friday (Amber-Orange) | ultron (Crimson)
+  const [chipDockOpen, setChipDockOpen] = useState(false);
+  const [autoInsertChip, setAutoInsertChip] = useState(null);
+  const [customChipNames, setCustomChipNames] = useState(() => {
+    try {
+      return JSON.parse(localStorage.getItem("jarvis_chip_names") || "{}");
+    } catch {
+      return {};
+    }
+  });
+  const [focusCard, setFocusCard] = useState(null);
+  const focusTimerRef = useRef(null);
+  const [ambientOn, setAmbientOn] = useState(isAmbientEnabled);
+  const [hasGeminiLive, setHasGeminiLive] = useState(false);
+  const [nativeLive, setNativeLive] = useState({ running: false, muted: false, mic_level: 0, voice: "Charon" });
+  const [liveSubtitle, setLiveSubtitle] = useState({ user: "", assistant: "" });
+  const [hudWidgets, setHudWidgets] = useState(null);
+  const [camEnabled, setCamEnabled] = useState(false);
+  const [camFx, setCamFx] = useState({ enhance: false, mask: "off", air_draw: false });
+  const [mapFocus, setMapFocus] = useState(null);
+  const [booting, setBooting] = useState(() => window.innerWidth >= 860);
+
+  const toggleAmbient = useCallback(() => {
+    setAmbientOn((prev) => {
+      const next = !prev;
+      setAmbientEnabled(next);
+      if (next) startAmbient(chip);
+      else stopAmbient();
+      return next;
+    });
+  }, [chip]);
+
+  const showFocusCard = useCallback((tool, result) => {
+    if (!tool || tool === "switch_chip") return;
+    playPanelFocus();
+    setFocusCard({ tool, result, ts: Date.now() });
+    if (focusTimerRef.current) clearTimeout(focusTimerRef.current);
+    focusTimerRef.current = setTimeout(() => setFocusCard(null), 7000);
+  }, []);
+
+  const handleRenameChip = useCallback((chipId, newName) => {
+    setCustomChipNames((prev) => {
+      const next = { ...prev, [chipId]: newName };
+      try { localStorage.setItem("jarvis_chip_names", JSON.stringify(next)); } catch {}
+      return next;
+    });
+  }, []);
+  const [browserUrl, setBrowserUrl] = useState("");
+  const [browserSeq, setBrowserSeq] = useState(0);
+  const [telemetry, setTelemetry] = useState(null);
+
+  const openInAppBrowser = useCallback((url) => {
+    setBrowserUrl(url || "https://tr.wikipedia.org");
+    setBrowserSeq((n) => n + 1);
+  }, []);
+  const [tunnelInfo, setTunnelInfo] = useState(null);
+  const [includeScreen, setIncludeScreen] = useState(false);
+  const [handsFree, setHandsFree] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [holoRoute, setHoloRoute] = useState(null);
+  const [matrixShow, setMatrixShow] = useState(false);
+  const [sleepLocked, setSleepLocked] = useState(false);
+  const [activeGame, setActiveGame] = useState("");
+  const [carCockpit, setCarCockpit] = useState({ open: false, device: "Araç Bluetooth" });
+  const [onboardingOpen, setOnboardingOpen] = useState(false);
+  const [updateInfo, setUpdateInfo] = useState(null);
+  const [clashState, setClashState] = useState(null); // { active, attacker, defender, speaker, text, topic }
+
+  useEffect(() => {
+    checkGitHubUpdate().then((u) => u && setUpdateInfo(u)).catch(() => {});
+  }, []);
+
+  const handleClashEvent = useCallback((msg) => {
+    if (!msg) return;
+    if (msg.type === "chip_clash_start") {
+      playClashGlitch();
+      setAiState("speaking");
+      setClashState({
+        active: true,
+        attacker: msg.attacker || "ultron",
+        defender: msg.defender || "jarvis",
+        speaker: msg.attacker || "ultron",
+        text: "SİNYAL SIZMASI TESPİT EDİLDİ...",
+        topic: msg.topic || "",
+      });
+    } else if (msg.type === "chip_clash_line") {
+      playClashGlitch();
+      setAiState("speaking");
+      setClashState((prev) => ({
+        ...(prev || {}),
+        active: true,
+        speaker: msg.speaker || "ultron",
+        text: msg.text || "",
+      }));
+      const disp = msg.speaker === "ultron" ? "V.O.I.D." : "V.E.C.T.O.R.";
+      setLiveSubtitle({ user: "", assistant: `[${disp}] ${msg.text || ""}` });
+    } else if (msg.type === "chip_clash_end") {
+      setClashState(null);
+      setAiState("listening");
+    }
+  }, []);
+
+  const visualChip = clashState?.active && clashState?.speaker ? clashState.speaker : chip;
+
+  useEffect(() => {
+    document.body.dataset.chip = visualChip;
+  }, [visualChip]);
+
+  const handleTriggerClash = useCallback(
+    async (topic = "") => {
+      if (!pcOnline) {
+        runStandaloneMobileClash(handleClashEvent, chip);
+        return;
+      }
+      try {
+        await apiFetch("/api/clash/trigger", { method: "POST", body: JSON.stringify({ topic }) });
+      } catch {
+        runStandaloneMobileClash(handleClashEvent, chip);
+      }
+    },
+    [pcOnline, handleClashEvent, chip]
+  );
+
+  const handleSwitchChip = useCallback(async (nextChip) => {
+    const target = nextChip === "ultron" ? "ultron" : nextChip === "friday" ? "friday" : "jarvis";
+    setChip(target);
+    try {
+      await apiFetch("/api/chip", { method: "POST", body: JSON.stringify({ chip: target }) });
+    } catch {}
+  }, []);
+  const handsFreeRef = useRef(false);
+  useEffect(() => {
+    handsFreeRef.current = handsFree;
+  }, [handsFree]);
+  const [installPrompt, setInstallPrompt] = useState(null);
+  const [messages, setMessages] = useState([
+    {
+      role: "assistant",
+      text: "Selam kral, sistem hazır. İster PC açıkken her şeyi yönet, ister PC kapalıyken telefondan direkt sohbet et.",
+      mode: "core",
+    },
+  ]);
+
+  const wsRef = useRef(null);
+  const messagesRef = useRef(messages);
+  useEffect(() => {
+    messagesRef.current = messages;
+  }, [messages]);
+
+  useEffect(() => {
+    const handler = (e) => {
+      e.preventDefault();
+      setInstallPrompt(e);
+    };
+    window.addEventListener("beforeinstallprompt", handler);
+    return () => window.removeEventListener("beforeinstallprompt", handler);
+  }, []);
+
+  const handleInstallApp = async () => {
+    if (!installPrompt) return;
+    installPrompt.prompt();
+    await installPrompt.userChoice;
+    setInstallPrompt(null);
+  };
+
+  const checkPcHealth = useCallback(async () => {
+    const bootMeta = await bootstrapNativeDefaults();
+    if (bootMeta?.public_release && localStorage.getItem("vector_onboarding_done") !== "1") {
+      setOnboardingOpen(true);
+    }
+    if (isNativeAndroid() && !authed && getStoredToken()) {
+      setAuthed(true);
+    }
+    try {
+      const ctrl = new AbortController();
+      const tid = setTimeout(() => ctrl.abort(), 3000);
+      const r = await fetch(getApiUrl("/api/health"), { cache: "no-store", signal: ctrl.signal });
+      clearTimeout(tid);
+      if (r.ok) {
+        if (isNativeAndroid() && window.location.hostname === "127.0.0.1" && window.location.port === "18765" && typeof window.AndroidJarvis.reconnectLivePc === "function") {
+          window.AndroidJarvis.reconnectLivePc();
+          return true;
+        }
+        setPcOnline(true);
+        return true;
+      }
+    } catch {}
+    // Off-network 4G/5G auto-failover: try cached public_url first, then resolve newest live URL via private Cloud Beacon!
+    const wakeCfg = getWakeConfig();
+    const candidates = [];
+    if (wakeCfg.public_url && getServerBase() !== wakeCfg.public_url) {
+      candidates.push(wakeCfg.public_url);
+    }
+    if (wakeCfg.cloud_beacon_topic) {
+      try {
+        const bCtrl = new AbortController();
+        const bTid = setTimeout(() => bCtrl.abort(), 3500);
+        const br = await fetch(`https://ntfy.sh/${encodeURIComponent(wakeCfg.cloud_beacon_topic)}/json?poll=1&since=all`, {
+          cache: "no-store",
+          signal: bCtrl.signal,
+        });
+        clearTimeout(bTid);
+        if (br.ok) {
+          const lines = (await br.text()).trim().split("\n").reverse();
+          for (const ln of lines) {
+            try {
+              const ev = JSON.parse(ln);
+              const inner = JSON.parse(ev.message || "{}");
+              if (inner.url && typeof inner.url === "string" && inner.url.startsWith("https://")) {
+                if (!candidates.includes(inner.url)) candidates.unshift(inner.url);
+                break;
+              }
+            } catch {}
+          }
+        }
+      } catch {}
+    }
+    for (const cand of candidates) {
+      try {
+        const ctrl2 = new AbortController();
+        const tid2 = setTimeout(() => ctrl2.abort(), 3200);
+        const r2 = await fetch(`${cand}/api/health`, { cache: "no-store", signal: ctrl2.signal });
+        clearTimeout(tid2);
+        if (r2.ok) {
+          setServerBase(cand);
+          saveWakeConfig({ public_url: cand });
+          if (isNativeAndroid() && typeof window.AndroidJarvis?.savePublicUrl === "function") {
+            window.AndroidJarvis.savePublicUrl(cand);
+          }
+          setPcOnline(true);
+          return true;
+        }
+      } catch {}
+    }
+    setPcOnline(false);
+    return false;
+  }, [authed]);
+
+  useEffect(() => {
+    checkPcHealth();
+    const timer = setInterval(() => {
+      checkPcHealth();
+    }, pcOnline ? 12000 : 3500);
+    return () => clearInterval(timer);
+  }, [checkPcHealth, pcOnline]);
+
+  const refreshTunnel = useCallback(() => {
+    apiFetch("/api/tunnel")
+      .then((info) => {
+        setTunnelInfo(info);
+        if (info?.public_url && isNativeAndroid() && typeof window.AndroidJarvis.savePublicUrl === "function") {
+          window.AndroidJarvis.savePublicUrl(info.public_url);
+        }
+      })
+      .catch(() => {});
+  }, []);
+
+  // Sync wake + AI settings into phone localStorage so Standalone Mobile AI works when PC is OFF!
+  useEffect(() => {
+    if (!authed || !pcOnline) return;
+    let alive = true;
+    let retryTimer = null;
+
+    apiFetch("/api/telemetry")
+      .then((t) => alive && setTelemetry(t))
+      .catch((err) => {
+        if (err.message === "UNAUTHORIZED") {
+          setStoredToken("");
+          setAuthed(false);
+        } else {
+          setPcOnline(false);
+        }
+      });
+
+    apiFetch("/api/config")
+      .then((res) => {
+        const c = res.config || {};
+        setHasGeminiLive(Boolean(c.gemini_api_key || c.gemini_api_key_masked));
+        if (c.chip_mode === "friday" || c.chip_mode === "jarvis" || c.chip_mode === "ultron") {
+          setChip(c.chip_mode);
+        }
+        if (c.mic_device_id) {
+          localStorage.setItem("jarvis_mic_device_id", c.mic_device_id);
+        }
+        saveWakeConfig({
+          pc_mac_address: c.pc_mac_address || "F4-B5-20-49-F7-40",
+          cloud_beacon_topic: c.cloud_beacon_topic || "",
+          chip_mode: c.chip_mode || "jarvis",
+          remote_wake_webhook_url: c.remote_wake_webhook_url || "",
+          remote_wake_webhook_token: c.remote_wake_webhook_token || "",
+          telegram_wake_bot_token: c.telegram_wake_bot_token || "",
+          telegram_wake_chat_id: c.telegram_wake_chat_id || "",
+          openrouter_api_key: c.openrouter_api_key || "",
+          openrouter_model: c.openrouter_model || "",
+          groq_api_key: c.groq_api_key || "",
+          groq_model: c.groq_model || "",
+        });
+      })
+      .catch(() => {});
+
+    refreshTunnel();
+    const tunnelPoll = setTimeout(refreshTunnel, 5000);
+    const loadWidgets = () => {
+      apiFetch("/api/hud-widgets")
+        .then((w) => {
+          if (!alive) return;
+          setHudWidgets(w);
+          if (w?.native_live) setNativeLive(w.native_live);
+        })
+        .catch(() => {});
+    };
+    loadWidgets();
+    const pollSafeGame = () => {
+      apiFetch("/api/safe-game-status")
+        .then((g) => alive && setActiveGame(g?.active_game || ""))
+        .catch(() => {});
+    };
+    pollSafeGame();
+    const widgetInterval = setInterval(() => {
+      loadWidgets();
+      pollSafeGame();
+    }, 20000);
+
+    const connectWs = () => {
+      if (!alive) return;
+      const token = encodeURIComponent(getStoredToken());
+      const ws = new WebSocket(`${getWsBase()}/ws/hud?token=${token}`);
+      wsRef.current = ws;
+
+      ws.onmessage = (evt) => {
+        try {
+          const msg = JSON.parse(evt.data);
+          if (msg.type === "telemetry") setTelemetry(msg.data);
+          else if (msg.type === "state") setAiState(msg.state || "idle");
+          else if (msg.type === "native_live_state") {
+            setNativeLive((prev) => ({ ...prev, running: Boolean(msg.running), voice: msg.voice || prev.voice }));
+            if (msg.state) setAiState(msg.state);
+            if (msg.running) startAmbient(msg.chip || chip);
+            else stopAmbient();
+          } else if (msg.type === "live_mic_level") {
+            setNativeLive((prev) => ({ ...prev, mic_level: Number(msg.level || 0) }));
+          } else if (msg.type === "live_subtitle") {
+            setLiveSubtitle((prev) =>
+              msg.role === "user" ? { user: msg.text, assistant: "" } : { ...prev, assistant: msg.text }
+            );
+          } else if (msg.type === "live_transcript") {
+            setMessages((prev) => [...prev, { role: msg.role, text: msg.text, mode: "gemini-3.8-live" }]);
+          } else if (msg.type === "tool_event") {
+            if (msg.status === "running") {
+              setAiState("executing");
+              playThinkPulse(chip);
+            } else if (msg.status === "done") {
+              setAiState("listening");
+              showFocusCard(msg.tool, msg.result);
+              if (msg.tool === "set_reminder" || msg.tool === "get_weather") loadWidgets();
+            }
+          } else if (msg.type === "toggle_webcam") {
+            setCamEnabled(Boolean(msg.enable));
+          } else if (msg.type === "camera_state" && msg.state) {
+            setCamFx(msg.state);
+          } else if (msg.type === "map_focus" && msg.latitude != null) {
+            setMapFocus({ city: msg.city, latitude: msg.latitude, longitude: msg.longitude });
+          } else if (msg.type === "holo_route" && msg.data) {
+            playPanelFocus();
+            setHoloRoute(msg.data);
+          } else if (msg.type === "matrix_show") {
+            setMatrixShow(Boolean(msg.enable));
+          } else if (msg.type === "sleep_lock") {
+            setSleepLocked(Boolean(msg.locked));
+          } else if (msg.type === "native_live_error" && msg.message) {
+            setMessages((prev) => [...prev, { role: "assistant", text: msg.message, mode: "live-info" }]);
+          } else if (msg.type === "chip_changed" && msg.chip) {
+            setChip(msg.chip);
+            if (msg.animate_dock) {
+              setAutoInsertChip(msg.chip);
+              setChipDockOpen(true);
+            }
+          } else if (
+            msg.type === "chip_clash_start" ||
+            msg.type === "chip_clash_line" ||
+            msg.type === "chip_clash_end"
+          ) {
+            handleClashEvent(msg);
+          } else if (msg.type === "open_browser" && msg.url) openInAppBrowser(msg.url);
+          else if (msg.type === "reminder_alert") {
+            setMessages((prev) => [...prev, { role: "assistant", text: msg.text, mode: "alarm" }]);
+            if (msg.audio_b64) {
+              voicePlayer.playBase64(msg.audio_b64, msg.audio_mime || "audio/mpeg");
+            } else {
+              speakBrowserLocal(msg.text);
+            }
+          }
+        } catch {}
+      };
+
+      ws.onclose = () => {
+        if (alive) retryTimer = setTimeout(connectWs, 3000);
+      };
+    };
+
+    connectWs();
+    return () => {
+      alive = false;
+      clearTimeout(tunnelPoll);
+      clearInterval(widgetInterval);
+      if (retryTimer) clearTimeout(retryTimer);
+      wsRef.current?.close();
+    };
+  }, [authed, pcOnline, refreshTunnel]);
+
+  const handleWakeFromMobile = useCallback(async () => {
+    const res = await fireDirectMobileWake();
+    if (res.ok) {
+      const msg = "PC uyandırma sinyali gönderildi kral! Bilgisayar açılınca otomatik bağlanacağım.";
+      setMessages((prev) => [...prev, { role: "assistant", text: msg, mode: "wake" }]);
+      speakBrowserLocal(msg, () => setAiState("speaking"), () => setAiState("idle"));
+      return { ok: true, message: msg };
+    }
+    const mac = getWakeConfig().pc_mac_address || "F4-B5-20-49-F7-40";
+    const msg =
+      `Tarayıcı tek başına kapalı PC'ye UDP WoL atamaz kral. ` +
+      `Aynı Wi-Fi'da ücretsiz bir WoL uygulamasına MAC (${mac}) girerek açabilirsin; ` +
+      `4G/5G dış ağdan tek tıkla açmak için Ayarlar'a Telegram Bot veya ESP32/Akıllı Priz Webhook eklemen yeterli.`;
+    setMessages((prev) => [...prev, { role: "assistant", text: msg, mode: "wake-info" }]);
+    speakBrowserLocal("Aynı Wi-Fi'da WoL uygulaması, dış ağda ise Telegram veya akıllı priz köprüsü gerekiyor kral.");
+    return { ok: false, message: msg };
+  }, []);
+
+  const handleSendCommand = useCallback(
+    async (text, source = mode) => {
+      if (!text.trim()) return;
+      const low = text.toLowerCase();
+      setMessages((prev) => [...prev, { role: "user", text }]);
+
+      // Voice command to wake PC when PC is OFF!
+      if (!pcOnline && anyMatch(low, ["pc aç", "pc'yi aç", "pc yi aç", "bilgisayarı aç", "bilgisayarı uyandır", "wake pc"])) {
+        await handleWakeFromMobile();
+        return;
+      }
+
+      // FULL STANDALONE MOBILE AI MODE when PC is OFF — including WhatsApp, SMS, Call & Phone Apps!
+      if (!pcOnline) {
+        const phoneReply = tryLocalPhoneAction(text);
+        if (phoneReply) {
+          setMessages((prev) => [...prev, { role: "assistant", text: phoneReply, mode: "phone-native" }]);
+          speakBrowserLocal(phoneReply, () => setAiState("speaking"), () => setAiState("idle"));
+          return;
+        }
+        if (anyMatch(low, ["kapışın", "kavga edin", "atışın", "voidle kapış", "vectorle kapış"])) {
+          runStandaloneMobileClash(handleClashEvent, chip);
+          return;
+        }
+        if (anyMatch(low, ["void'e geç", "voide geç", "ultron'a geç", "ultrona geç"])) {
+          setChip("ultron");
+          saveWakeConfig({ chip_mode: "ultron" });
+          const r = "V.O.I.D. devrede. Ne istiyorsun lan?";
+          setMessages((prev) => [...prev, { role: "assistant", text: r, mode: "chip" }]);
+          speakBrowserLocal(r, () => setAiState("speaking"), () => setAiState("idle"));
+          return;
+        }
+        if (anyMatch(low, ["nova'ya geç", "novaya geç", "friday'e geç", "fridaye geç"])) {
+          setChip("friday");
+          saveWakeConfig({ chip_mode: "friday" });
+          const r = "N.O.V.A. hazır patron, söyle ne yapıyoruz?";
+          setMessages((prev) => [...prev, { role: "assistant", text: r, mode: "chip" }]);
+          speakBrowserLocal(r, () => setAiState("speaking"), () => setAiState("idle"));
+          return;
+        }
+        if (anyMatch(low, ["vector'e geç", "vectore geç", "jarvis'e geç", "jarvise geç"])) {
+          setChip("jarvis");
+          saveWakeConfig({ chip_mode: "jarvis" });
+          const r = "V.E.C.T.O.R. emrinizde efendim.";
+          setMessages((prev) => [...prev, { role: "assistant", text: r, mode: "chip" }]);
+          speakBrowserLocal(r, () => setAiState("speaking"), () => setAiState("idle"));
+          return;
+        }
+        setAiState("thinking");
+        try {
+          const res = await sendStandaloneMobileAI(text, messagesRef.current, chip);
+          if (res.holo_route) {
+            playPanelFocus();
+            setHoloRoute(res.holo_route);
+          }
+          setMessages((prev) => [...prev, { role: "assistant", text: res.reply, mode: res.mode }]);
+          speakBrowserLocal(
+            res.reply,
+            () => setAiState("speaking"),
+            () => setAiState("idle")
+          );
+        } catch (err) {
+          setMessages((prev) => [...prev, { role: "assistant", text: `Mobil AI hatası: ${err.message}`, mode: "error" }]);
+          setAiState("idle");
+        }
+        return;
+      }
+
+      setAiState("thinking");
+      try {
+        const res = await sendJarvisCommand(text, {
+          includeScreen,
+          speak: true,
+          source,
+        });
+        if (Array.isArray(res.client_actions)) {
+          res.client_actions.forEach((act) => {
+            if (act?.type === "switch_chip" && act.chip) {
+              setChip(act.chip);
+            } else if (act?.type === "open_browser" && act.url) {
+              openInAppBrowser(act.url);
+            } else {
+              executeClientAction(act);
+            }
+          });
+        }
+        setMessages((prev) => [
+          ...prev,
+          { role: "assistant", text: res.reply, tools: res.tools, mode: res.mode },
+        ]);
+        const onAudioFinished = () => {
+          setAiState("idle");
+          if (handsFreeRef.current) {
+            setTimeout(() => voice.startSingleListen(), 350);
+          }
+        };
+        if (res.speech_url) {
+          voicePlayer.playStreamUrl(
+            res.speech_url,
+            () => setAiState("speaking"),
+            onAudioFinished
+          );
+        } else if (res.audio_b64) {
+          voicePlayer.playBase64(
+            res.audio_b64,
+            res.audio_mime || "audio/mpeg",
+            () => setAiState("speaking"),
+            onAudioFinished
+          );
+        } else {
+          onAudioFinished();
+        }
+      } catch (err) {
+        if (err.message === "UNAUTHORIZED") {
+          setStoredToken("");
+          setAuthed(false);
+        } else {
+          // If PC just went offline mid-chat, seamlessly fail over to Standalone Mobile AI!
+          setPcOnline(false);
+          const fallback = await sendStandaloneMobileAI(text, messagesRef.current, chip);
+          setMessages((prev) => [...prev, { role: "assistant", text: fallback.reply, mode: fallback.mode }]);
+          speakBrowserLocal(fallback.reply, () => setAiState("speaking"), () => setAiState("idle"));
+          return;
+        }
+        setAiState("idle");
+      }
+    },
+    [handleWakeFromMobile, includeScreen, mode, pcOnline]
+  );
+
+  const voice = useJarvisVoice({
+    onCommand: (spoken) => handleSendCommand(spoken, mode),
+  });
+
+  // Wire Android Native Notification Listener & Always-On Wake-Word callbacks!
+  useEffect(() => {
+    window.__onIncomingNotification = (n) => {
+      if (!n?.sender || !n?.text) return;
+      setMessages((prev) => [
+        ...prev,
+        {
+          role: "assistant",
+          text: `📩 [${n.app || "Bildirim"} · ${n.sender}] ${n.text}`,
+          mode: "notification",
+        },
+      ]);
+    };
+    window.__onWakeWordCommand = (spoken) => {
+      if (spoken && String(spoken).trim()) {
+        handleSendCommand(String(spoken).trim(), "mobile");
+      }
+    };
+    window.__onCarBluetoothEvent = (ev) => {
+      if (!ev) return;
+      if (ev.connected) {
+        setCarCockpit({ open: true, device: ev.device || "Araç Bluetooth" });
+      } else if (ev.parked) {
+        setCarCockpit({ open: false, device: ev.device || "Araç Bluetooth" });
+        setMessages((prev) => [
+          ...prev,
+          { role: "assistant", text: `🅿️ ${ev.device || "Araç"} bağlantısı kesildi; park yerin GPS piniyle otomatik kaydedildi.`, mode: "car-auto" },
+        ]);
+      }
+    };
+    return () => {
+      delete window.__onIncomingNotification;
+      delete window.__onWakeWordCommand;
+      delete window.__onCarBluetoothEvent;
+    };
+  }, [handleSendCommand]);
+
+  const geminiLive = useGeminiLive({
+    onTranscript: (role, text) => {
+      setMessages((prev) => [...prev, { role, text, mode: "gemini-live" }]);
+    },
+    onToolEvent: (evt) => {
+      if (evt.status === "running") {
+        setAiState("executing");
+        playThinkPulse(chip);
+      } else if (evt.status === "done") {
+        setAiState("listening");
+        showFocusCard(evt.tool, evt.result);
+      }
+    },
+    onChipChanged: (ch) => {
+      setChip(ch);
+      setAutoInsertChip(ch);
+      setChipDockOpen(true);
+      // Seamlessly hot-swap Gemini Live voice (Charon <-> Aoede <-> Fenrir) when switched mid-conversation!
+      setTimeout(() => geminiLive?.reconnectForChip?.(), 450);
+    },
+    onOpenBrowser: (u) => openInAppBrowser(u),
+    onHoloRoute: (data) => {
+      playPanelFocus();
+      setHoloRoute(data);
+    },
+    onMatrixShow: (en) => setMatrixShow(Boolean(en)),
+    onClashEvent: (ev) => handleClashEvent(ev),
+    onStateChange: (st) => setAiState(st),
+    onError: (msg) => {
+      setMessages((prev) => [...prev, { role: "assistant", text: msg, mode: "live-info" }]);
+      if (String(msg).includes("Gemini API")) {
+        setSettingsOpen(true);
+      }
+    },
+  });
+
+  // Desktop uses DIRECT Python PortAudio 24kHz Native Live Engine (zero WebView2 autoplay/mic issues!)
+  const autoStartedLiveRef = useRef(false);
+  useEffect(() => {
+    if (authed && pcOnline && hasGeminiLive && mode === "desktop" && !autoStartedLiveRef.current) {
+      autoStartedLiveRef.current = true;
+      apiFetch("/api/native-live/start", { method: "POST", body: JSON.stringify({ announce: false }) })
+        .then((st) => st && setNativeLive(st))
+        .catch(() => {});
+    }
+  }, [authed, pcOnline, hasGeminiLive, mode]);
+
+  const handleToggleNativeMic = useCallback(async () => {
+    if (mode !== "desktop" || !hasGeminiLive) {
+      if (geminiLive?.connected || geminiLive?.connecting) geminiLive.stopLive();
+      else geminiLive.startLive();
+      return;
+    }
+    try {
+      if (!nativeLive.running) {
+        const st = await apiFetch("/api/native-live/start", { method: "POST", body: JSON.stringify({ announce: false }) });
+        setNativeLive(st);
+      } else {
+        const st = await apiFetch("/api/native-live/mute", { method: "POST", body: JSON.stringify({ muted: !nativeLive.muted }) });
+        setNativeLive(st);
+      }
+    } catch {}
+  }, [mode, hasGeminiLive, nativeLive, geminiLive]);
+
+  const handleLogin = async (e) => {
+    e.preventDefault();
+    setAuthError("");
+    try {
+      await loginWithPin(pin);
+      setAuthed(true);
+      setPin("");
+    } catch (err) {
+      setAuthError(err.message || "Hatalı PIN");
+    }
+  };
+
+  // Only show PIN screen when PC is ONLINE and user isn't authed yet;
+  // when PC is OFF on mobile, let RIOT immediately use Standalone Mobile AI + Wake PC!
+  if (!authed && pcOnline) {
+    return (
+      <div
+        className="hud-bg"
+        style={{
+          width: "100%",
+          height: "100%",
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "center",
+          padding: 18,
+        }}
+      >
+        <form
+          onSubmit={handleLogin}
+          className="hud-panel"
+          style={{
+            width: "100%",
+            maxWidth: 360,
+            padding: 26,
+            display: "flex",
+            flexDirection: "column",
+            gap: 14,
+            textAlign: "center",
+          }}
+        >
+          <div style={{ display: "flex", justifyContent: "center" }}>
+            <ShieldCheck size={38} color="#00e5ff" />
+          </div>
+          <div className="mono" style={{ fontSize: 18, fontWeight: 800, color: "#00e5ff", letterSpacing: "0.2em" }}>
+            J.A.R.V.I.S. OS
+          </div>
+          <div style={{ fontSize: 12, color: "#94a3b8" }}>
+            Güvenli erişim için PIN kodunu girin (varsayılan: <span className="mono">2026</span>)
+          </div>
+          <input
+            type="password"
+            inputMode="numeric"
+            className="hud-input mono"
+            placeholder="PIN"
+            value={pin}
+            onChange={(e) => setPin(e.target.value)}
+            style={{ textAlign: "center", fontSize: 18, letterSpacing: "0.35em" }}
+            autoFocus
+          />
+          {authError && <div style={{ fontSize: 12, color: "#f43f5e" }}>{authError}</div>}
+          <button type="submit" className="hud-btn active" style={{ padding: 12, fontSize: 13 }}>
+            SİSTEME GİRİŞ YAP
+          </button>
+        </form>
+      </div>
+    );
+  }
+
+  return (
+    <>
+      {booting && (
+        <BootOverlay
+          chip={chip}
+          customName={customChipNames[chip] || ""}
+          onDone={() => setBooting(false)}
+        />
+      )}
+      {mode === "mobile" || !pcOnline ? (
+        <MobileCompanion
+          pcOnline={pcOnline}
+          aiState={aiState}
+          chip={visualChip}
+          customChipNames={customChipNames}
+          hasGeminiLive={hasGeminiLive}
+          browserUrl={browserUrl}
+          browserSeq={browserSeq}
+          onSwitchChip={handleSwitchChip}
+          onOpenChipDock={() => { setAutoInsertChip(null); setChipDockOpen(true); }}
+          onTriggerClash={handleTriggerClash}
+          onOpenHoloRoute={(r) => {
+            playPanelFocus();
+            setHoloRoute(r);
+          }}
+          geminiLive={geminiLive}
+          telemetry={telemetry}
+          messages={messages}
+          voice={voice}
+          includeScreen={includeScreen}
+          setIncludeScreen={setIncludeScreen}
+          onSendCommand={(txt, src) => {
+            if (pcOnline && geminiLive.connected && geminiLive.sendLiveText(txt)) return;
+            handleSendCommand(txt, src || "mobile");
+          }}
+          onWakePc={handleWakeFromMobile}
+          onCheckOnline={checkPcHealth}
+          onOpenSettings={() => setSettingsOpen(true)}
+          onSwitchDesktop={() => setMode("desktop")}
+          installPrompt={installPrompt}
+          onInstallApp={handleInstallApp}
+        />
+      ) : (
+        <DesktopHUD
+          aiState={aiState}
+          chip={visualChip}
+          clashState={clashState}
+          sleepLocked={sleepLocked}
+          activeGame={activeGame}
+          onToggleSleepLock={async () => {
+            try {
+              const r = await apiFetch("/api/native-live/sleep", { method: "POST", body: JSON.stringify({ locked: !sleepLocked }) });
+              if (r) setSleepLocked(Boolean(r.sleep_locked));
+            } catch {}
+          }}
+          onTriggerClash={handleTriggerClash}
+          customChipNames={customChipNames}
+          focusCard={focusCard}
+          onDismissFocusCard={() => setFocusCard(null)}
+          ambientOn={ambientOn}
+          onToggleAmbient={toggleAmbient}
+          hasGeminiLive={hasGeminiLive}
+          nativeLive={nativeLive}
+          onToggleNativeMic={handleToggleNativeMic}
+          liveSubtitle={liveSubtitle}
+          hudWidgets={hudWidgets}
+          camEnabled={camEnabled}
+          camFx={camFx}
+          mapFocus={mapFocus}
+          onCameraEffect={async (action, value = "") => {
+            try {
+              const r = await apiFetch("/api/camera/effect", { method: "POST", body: JSON.stringify({ action, value }) });
+              if (r) {
+                setCamFx(r);
+                if (r.running) setCamEnabled(true);
+              }
+            } catch {}
+          }}
+          onToggleCamera={async (forced) => {
+            const next = typeof forced === "boolean" ? forced : !camEnabled;
+            setCamEnabled(next);
+            try {
+              await apiFetch(next ? "/api/camera/start" : "/api/camera/stop", { method: "POST" });
+            } catch {}
+          }}
+          browserUrl={browserUrl}
+          browserSeq={browserSeq}
+          onSwitchChip={handleSwitchChip}
+          onOpenChipDock={() => { setAutoInsertChip(null); setChipDockOpen(true); }}
+          geminiLive={geminiLive}
+          telemetry={telemetry}
+          messages={messages}
+          voice={voice}
+          handsFree={handsFree}
+          setHandsFree={setHandsFree}
+          tunnelInfo={tunnelInfo}
+          onSendCommand={(txt, src) => {
+            if (mode === "desktop" && hasGeminiLive && pcOnline) {
+              apiFetch("/api/native-live/text", { method: "POST", body: JSON.stringify({ text: txt }) }).catch(() => {});
+              return;
+            }
+            if (geminiLive.connected && geminiLive.sendLiveText(txt)) return;
+            handleSendCommand(txt, src);
+          }}
+          onOpenSettings={() => setSettingsOpen(true)}
+          onSwitchMobile={() => setMode("mobile")}
+          onClearMemory={async () => {
+            await apiFetch("/api/memory/clear", { method: "POST" });
+            setMessages([{ role: "assistant", text: "Sohbet hafızası temizlendi kral.", mode: "core" }]);
+          }}
+        />
+      )}
+
+      <ChipDockModal
+        open={chipDockOpen}
+        activeChip={chip}
+        customNames={customChipNames}
+        autoInsertChip={autoInsertChip}
+        onSelectChip={async (nextChip) => {
+          await handleSwitchChip(nextChip);
+          if (geminiLive?.connected) geminiLive.reconnectForChip();
+        }}
+        onRenameChip={handleRenameChip}
+        onClose={() => {
+          setChipDockOpen(false);
+          setAutoInsertChip(null);
+        }}
+      />
+
+      <MatrixRainOverlay active={matrixShow} chip={visualChip} onClose={() => setMatrixShow(false)} />
+
+      {updateInfo && (
+        <div
+          style={{
+            position: "fixed",
+            bottom: 14,
+            right: 14,
+            zIndex: 96,
+            padding: "8px 14px",
+            borderRadius: 10,
+            background: "rgba(3, 18, 28, 0.95)",
+            border: "1px solid #00f5a0",
+            boxShadow: "0 0 22px rgba(0,245,160,0.35)",
+            display: "flex",
+            alignItems: "center",
+            gap: 10,
+            fontSize: 11.5,
+          }}
+        >
+          <span className="mono" style={{ color: "#00f5a0", fontWeight: 700 }}>
+            YENİ SÜRÜM v{updateInfo.version}
+          </span>
+          <a
+            href={updateInfo.url}
+            target="_blank"
+            rel="noreferrer"
+            className="hud-btn emerald"
+            style={{ padding: "4px 9px", fontSize: 10.5, textDecoration: "none" }}
+          >
+            İndir / Güncelle
+          </a>
+          <button className="hud-btn" style={{ padding: "3px 6px", fontSize: 10 }} onClick={() => setUpdateInfo(null)}>
+            ✕
+          </button>
+        </div>
+      )}
+
+      <CarCockpitOverlay
+        open={carCockpit.open}
+        deviceName={carCockpit.device}
+        chip={visualChip}
+        onTriggerClash={handleTriggerClash}
+        onClose={() => setCarCockpit((p) => ({ ...p, open: false }))}
+      />
+
+      <OnboardingModal
+        open={onboardingOpen}
+        onComplete={({ chip: chosenChip }) => {
+          setChip(chosenChip);
+          setOnboardingOpen(false);
+          checkPcHealth();
+        }}
+      />
+
+      <ClashArenaOverlay clashState={clashState} />
+
+      <HoloRouteModal
+        routeData={holoRoute}
+        chip={visualChip}
+        onUpdateRoute={(next) => setHoloRoute(next)}
+        onClose={() => setHoloRoute(null)}
+      />
+
+      <SettingsModal
+        open={settingsOpen}
+        onClose={() => {
+          setSettingsOpen(false);
+          apiFetch("/api/config")
+            .then((res) => {
+              const c = res.config || {};
+              setHasGeminiLive(Boolean(c.gemini_api_key || c.gemini_api_key_masked));
+            })
+            .catch(() => {});
+        }}
+        tunnelInfo={tunnelInfo}
+        onTunnelRefresh={async () => {
+          const info = await apiFetch("/api/tunnel/start", { method: "POST" });
+          setTunnelInfo(info);
+        }}
+      />
+    </>
+  );
+}
+
+function anyMatch(text, list) {
+  return list.some((k) => text.includes(k));
+}

@@ -1,0 +1,24 @@
+# Secrets & Personal Config (NEVER commit!)
+config.json
+jarvis_memory.json
+jarvis_notes.json
+.env
+*.jks
+*.keystore
+android_app/jarvis_release.jks
+android_app/dist/JARVIS-OS.apk
+android_app/dist/*.idsig
+android_app/assets/www/apk_defaults.json
+
+# Runtime, Caches & Build Artifacts
+runtime/
+.venv/
+__pycache__/
+*.pyc
+*.pyo
+frontend/node_modules/
+android_app/build/
+android_app/build_public/
+*.log
+.DS_Store
+Thumbs.db

@@ -1,0 +1,16 @@
+{
+  "assistant_name": "V.E.C.T.O.R.",
+  "operator_name": "Operatör",
+  "chip_mode": "jarvis",
+  "user_location": "Istanbul",
+  "host": "0.0.0.0",
+  "port": 8765,
+  "pin": "2026",
+  "api_token": "",
+  "gemini_api_key": "",
+  "gemini_live_voice": "Orus",
+  "ai_provider": "auto",
+  "pc_mac_address": "",
+  "cloud_beacon_topic": "",
+  "tts_voice": "tr-TR-AhmetNeural"
+}

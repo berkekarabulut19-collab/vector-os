@@ -1,0 +1,1424 @@
+// language: Java 17+, file: android_app/src/com/jarvis/os/MainActivity.java, target: Android 7-15
+package com.jarvis.os;
+
+import android.Manifest;
+import android.app.Activity;
+import android.bluetooth.BluetoothDevice;
+import android.content.BroadcastReceiver;
+import android.content.ClipData;
+import android.content.ClipboardManager;
+import android.content.Context;
+import android.content.Intent;
+import android.content.IntentFilter;
+import android.location.Location;
+import android.location.LocationListener;
+import android.location.LocationManager;
+import android.os.SystemClock;
+import android.view.KeyEvent;
+import android.content.SharedPreferences;
+import android.content.pm.PackageManager;
+import android.database.Cursor;
+import android.graphics.Color;
+import android.hardware.camera2.CameraCharacteristics;
+import android.hardware.camera2.CameraManager;
+import android.media.AudioAttributes;
+import android.media.AudioFormat;
+import android.media.AudioManager;
+import android.media.AudioRecord;
+import android.media.AudioTrack;
+import android.media.MediaRecorder;
+import android.media.audiofx.AcousticEchoCanceler;
+import android.net.Uri;
+import android.net.wifi.WifiManager;
+import android.os.BatteryManager;
+import android.os.Build;
+import android.os.Bundle;
+import android.os.VibrationEffect;
+import android.os.Vibrator;
+import android.provider.AlarmClock;
+import android.provider.ContactsContract;
+import android.provider.Settings;
+import android.speech.RecognitionListener;
+import android.speech.RecognizerIntent;
+import android.speech.SpeechRecognizer;
+import android.speech.tts.TextToSpeech;
+import android.speech.tts.Voice;
+import android.telephony.SmsManager;
+import android.util.Base64;
+import android.view.Window;
+import android.view.WindowManager;
+import android.webkit.JavascriptInterface;
+import android.webkit.PermissionRequest;
+import android.webkit.WebChromeClient;
+import android.webkit.WebSettings;
+import android.webkit.WebView;
+import android.webkit.WebViewClient;
+
+import org.json.JSONObject;
+
+import java.io.BufferedReader;
+import java.io.ByteArrayOutputStream;
+import java.io.InputStream;
+import java.io.InputStreamReader;
+import java.io.OutputStream;
+import java.net.DatagramPacket;
+import java.net.DatagramSocket;
+import java.net.HttpURLConnection;
+import java.net.Inet4Address;
+import java.net.InetAddress;
+import java.net.InterfaceAddress;
+import java.net.NetworkInterface;
+import java.net.ServerSocket;
+import java.net.Socket;
+import java.net.URL;
+import java.net.URLEncoder;
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.Enumeration;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Set;
+
+public class MainActivity extends Activity {
+    private static final int REQ_VOICE = 7001;
+    private static final int REQ_PERMS = 7002;
+    private static final int LOCAL_PORT = 18765;
+    private static final String PREFS_NAME = "jarvis_native_prefs";
+
+    private static final Map<String, String> APP_PACKAGES = new HashMap<>();
+    static {
+        APP_PACKAGES.put("whatsapp", "com.whatsapp");
+        APP_PACKAGES.put("instagram", "com.instagram.android");
+        APP_PACKAGES.put("youtube", "com.google.android.youtube");
+        APP_PACKAGES.put("spotify", "com.spotify.music");
+        APP_PACKAGES.put("tiktok", "com.zhiliaoapp.musically");
+        APP_PACKAGES.put("discord", "com.discord");
+        APP_PACKAGES.put("telegram", "org.telegram.messenger");
+        APP_PACKAGES.put("chrome", "com.android.chrome");
+        APP_PACKAGES.put("twitter", "com.twitter.android");
+        APP_PACKAGES.put("x", "com.twitter.android");
+        APP_PACKAGES.put("netflix", "com.netflix.mediaclient");
+        APP_PACKAGES.put("twitch", "tv.twitch.android.app");
+        APP_PACKAGES.put("kick", "com.kick.mobile");
+        APP_PACKAGES.put("haritalar", "com.google.android.apps.maps");
+        APP_PACKAGES.put("maps", "com.google.android.apps.maps");
+        APP_PACKAGES.put("ayarlar", "com.android.settings");
+        APP_PACKAGES.put("gmail", "com.google.android.gm");
+    }
+
+    private WebView webView;
+    private TextToSpeech tts;
+    private volatile boolean serverRunning = false;
+    private ServerSocket localServer;
+    private SharedPreferences prefs;
+
+    // Hardware 16kHz AudioRecord + 24kHz AudioTrack for zero-distortion Gemini Live over HTTP LAN & 4G!
+    private volatile boolean liveAudioActive = false;
+    private AudioRecord liveRecorder;
+    private AudioTrack livePlayer;
+    private AcousticEchoCanceler liveAec;
+    private final Object livePlayLock = new Object();
+
+    // Always-listening Wake-Word ("Hey Vector" / "Hey Void" / "Hey Nova")
+    private volatile boolean wakeWordActive = false;
+    private SpeechRecognizer wakeRecognizer;
+    private volatile boolean autoReadNotifications = false;
+
+    // V.E.C.T.O.R. AUTO — Live Car Bluetooth + GPS Speedometer + Auto Parking Pin
+    private BroadcastReceiver btReceiver;
+    private LocationManager locManager;
+    private LocationListener locListener;
+    private volatile double lastLat = 0.0;
+    private volatile double lastLon = 0.0;
+    private volatile float lastSpeedKmh = 0.0f;
+    private volatile boolean carConnected = false;
+    private volatile String carDeviceName = "";
+
+    @Override
+    protected void onCreate(Bundle savedInstanceState) {
+        super.onCreate(savedInstanceState);
+        prefs = getSharedPreferences(PREFS_NAME, MODE_PRIVATE);
+
+        Window w = getWindow();
+        w.addFlags(WindowManager.LayoutParams.FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS);
+        w.setStatusBarColor(Color.parseColor("#030712"));
+        w.setNavigationBarColor(Color.parseColor("#030712"));
+
+        if (Build.VERSION.SDK_INT >= 23) {
+            ArrayList<String> needed = new ArrayList<>();
+            String[] perms = new String[]{
+                    Manifest.permission.RECORD_AUDIO,
+                    Manifest.permission.READ_CONTACTS,
+                    Manifest.permission.SEND_SMS,
+                    Manifest.permission.CALL_PHONE,
+                    Manifest.permission.CAMERA,
+                    Manifest.permission.ACCESS_FINE_LOCATION
+            };
+            for (String p : perms) {
+                if (checkSelfPermission(p) != PackageManager.PERMISSION_GRANTED) needed.add(p);
+            }
+            if (!needed.isEmpty()) {
+                requestPermissions(needed.toArray(new String[0]), REQ_PERMS);
+            }
+        }
+
+        // Select highest-quality Turkish voice available on Android for offline mode
+        tts = new TextToSpeech(this, status -> {
+            if (status == TextToSpeech.SUCCESS) {
+                Locale tr = new Locale("tr", "TR");
+                tts.setLanguage(tr);
+                tts.setSpeechRate(1.0f);
+                tts.setPitch(0.97f);
+                if (Build.VERSION.SDK_INT >= 21 && tts.getVoices() != null) {
+                    Voice best = null;
+                    int bestScore = -1;
+                    for (Voice v : tts.getVoices()) {
+                        if (v.getLocale() != null && "tr".equalsIgnoreCase(v.getLocale().getLanguage())) {
+                            int score = v.getQuality();
+                            if (v.isNetworkConnectionRequired()) score += 150;
+                            if (score > bestScore) {
+                                bestScore = score;
+                                best = v;
+                            }
+                        }
+                    }
+                    if (best != null) tts.setVoice(best);
+                }
+            }
+        });
+
+        seedDefaultsFromAssets();
+        startLocalAssetServer();
+
+        webView = new WebView(this);
+        webView.setBackgroundColor(Color.parseColor("#030712"));
+        WebSettings s = webView.getSettings();
+        s.setJavaScriptEnabled(true);
+        s.setDomStorageEnabled(true);
+        s.setDatabaseEnabled(true);
+        s.setCacheMode(WebSettings.LOAD_NO_CACHE);
+        s.setMediaPlaybackRequiresUserGesture(false);
+        s.setAllowFileAccess(true);
+        s.setMixedContentMode(WebSettings.MIXED_CONTENT_ALWAYS_ALLOW);
+
+        webView.addJavascriptInterface(new JarvisNativeBridge(), "AndroidJarvis");
+        webView.setWebViewClient(new WebViewClient() {
+            @Override
+            public void onReceivedError(WebView view, int errorCode, String description, String failingUrl) {
+                // If live PC URL fails mid-load, immediately fall back to embedded offline Mobile AI!
+                if (failingUrl != null && !failingUrl.startsWith("http://127.0.0.1:" + LOCAL_PORT)) {
+                    view.loadUrl("http://127.0.0.1:" + LOCAL_PORT + "/?mode=mobile");
+                }
+            }
+        });
+        webView.setWebChromeClient(new WebChromeClient() {
+            @Override
+            public void onPermissionRequest(final PermissionRequest request) {
+                runOnUiThread(() -> request.grant(request.getResources()));
+            }
+        });
+
+        setContentView(webView);
+        // Listen for incoming WhatsApp/Instagram/SMS notifications -> live announce & 0-screen inline reply!
+        JarvisNotificationService.setCallback(cm -> runOnUiThread(() -> {
+            try {
+                if (autoReadNotifications && tts != null) {
+                    tts.speak(cm.appLabel + " üzerinden " + cm.sender + " yazdı: " + cm.text,
+                            TextToSpeech.QUEUE_ADD, null, "notif_" + System.currentTimeMillis());
+                }
+                if (webView != null) {
+                    JSONObject o = new JSONObject();
+                    o.put("app", cm.appLabel);
+                    o.put("sender", cm.sender);
+                    o.put("text", cm.text);
+                    o.put("can_reply", cm.replyIntent != null && cm.remoteInput != null);
+                    String js = "window.__onIncomingNotification && window.__onIncomingNotification(" + o.toString() + ");";
+                    webView.evaluateJavascript(js, null);
+                }
+            } catch (Exception ignored) {
+            }
+        }));
+        // Auto-discover PC on LAN/4G -> load LIVE OTA PC UI if online, else instant embedded offline Mobile AI!
+        setupCarBluetoothAndGps();
+        discoverAndLoadBestUi();
+    }
+
+    private void setupCarBluetoothAndGps() {
+        try {
+            locManager = (LocationManager) getSystemService(Context.LOCATION_SERVICE);
+            if (locManager != null && (Build.VERSION.SDK_INT < 23
+                    || checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED)) {
+                Location last = locManager.getLastKnownLocation(LocationManager.GPS_PROVIDER);
+                if (last == null) last = locManager.getLastKnownLocation(LocationManager.NETWORK_PROVIDER);
+                if (last != null) {
+                    lastLat = last.getLatitude();
+                    lastLon = last.getLongitude();
+                }
+                locListener = new LocationListener() {
+                    @Override
+                    public void onLocationChanged(Location loc) {
+                        if (loc == null) return;
+                        lastLat = loc.getLatitude();
+                        lastLon = loc.getLongitude();
+                        lastSpeedKmh = loc.hasSpeed() ? (loc.getSpeed() * 3.6f) : 0.0f;
+                    }
+                    @Override public void onStatusChanged(String provider, int status, Bundle extras) {}
+                    @Override public void onProviderEnabled(String provider) {}
+                    @Override public void onProviderDisabled(String provider) {}
+                };
+                try {
+                    locManager.requestLocationUpdates(LocationManager.GPS_PROVIDER, 1500L, 2.0f, locListener);
+                } catch (Exception ignored) {
+                }
+            }
+        } catch (Exception ignored) {
+        }
+
+        try {
+            btReceiver = new BroadcastReceiver() {
+                @Override
+                public void onReceive(Context context, Intent intent) {
+                    if (intent == null) return;
+                    String act = intent.getAction();
+                    BluetoothDevice dev = intent.getParcelableExtra(BluetoothDevice.EXTRA_DEVICE);
+                    String dname = "Araç Bluetooth";
+                    try {
+                        if (dev != null && dev.getName() != null) dname = dev.getName();
+                    } catch (SecurityException ignored) {
+                    }
+                    final String devLabel = dname;
+                    if (BluetoothDevice.ACTION_ACL_CONNECTED.equals(act)) {
+                        carConnected = true;
+                        carDeviceName = devLabel;
+                        autoReadNotifications = true;
+                        runOnUiThread(() -> {
+                            getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+                            if (tts != null) {
+                                tts.speak(devLabel + " bağlantısı kuruldu. Sürüş kokpiti aktif.",
+                                        TextToSpeech.QUEUE_FLUSH, null, "car_on");
+                            }
+                            if (webView != null) {
+                                String js = "window.__onCarBluetoothEvent && window.__onCarBluetoothEvent({connected:true,device:"
+                                        + JSONObject.quote(devLabel) + "});";
+                                webView.evaluateJavascript(js, null);
+                            }
+                        });
+                    } else if (BluetoothDevice.ACTION_ACL_DISCONNECTED.equals(act)) {
+                        carConnected = false;
+                        // Auto-save GPS Parking Pin the moment Bluetooth disconnects!
+                        if (lastLat != 0.0 || lastLon != 0.0) {
+                            prefs.edit()
+                                    .putString("park_lat", String.valueOf(lastLat))
+                                    .putString("park_lon", String.valueOf(lastLon))
+                                    .putLong("park_ts", System.currentTimeMillis())
+                                    .apply();
+                        }
+                        runOnUiThread(() -> {
+                            getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+                            if (webView != null) {
+                                String js = "window.__onCarBluetoothEvent && window.__onCarBluetoothEvent({connected:false,device:"
+                                        + JSONObject.quote(devLabel) + ",parked:true});";
+                                webView.evaluateJavascript(js, null);
+                            }
+                        });
+                    }
+                }
+            };
+            IntentFilter f = new IntentFilter();
+            f.addAction(BluetoothDevice.ACTION_ACL_CONNECTED);
+            f.addAction(BluetoothDevice.ACTION_ACL_DISCONNECTED);
+            if (Build.VERSION.SDK_INT >= 33) {
+                registerReceiver(btReceiver, f, Context.RECEIVER_EXPORTED);
+            } else {
+                registerReceiver(btReceiver, f);
+            }
+        } catch (Exception ignored) {
+        }
+    }
+
+    private void startWakeWordLoop() {
+        if (!wakeWordActive) return;
+        try {
+            if (wakeRecognizer != null) {
+                try { wakeRecognizer.destroy(); } catch (Exception ignored) {}
+            }
+            wakeRecognizer = SpeechRecognizer.createSpeechRecognizer(this);
+            wakeRecognizer.setRecognitionListener(new RecognitionListener() {
+                @Override public void onReadyForSpeech(Bundle params) {}
+                @Override public void onBeginningOfSpeech() {}
+                @Override public void onRmsChanged(float rmsdB) {}
+                @Override public void onBufferReceived(byte[] buffer) {}
+                @Override public void onEndOfSpeech() {}
+                @Override public void onPartialResults(Bundle partialResults) {}
+                @Override public void onEvent(int eventType, Bundle params) {}
+
+                @Override
+                public void onError(int error) {
+                    if (wakeWordActive && webView != null) {
+                        webView.postDelayed(MainActivity.this::startWakeWordLoop, 1200);
+                    }
+                }
+
+                @Override
+                public void onResults(Bundle results) {
+                    ArrayList<String> list = results.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION);
+                    if (list != null && !list.isEmpty()) {
+                        String spoken = list.get(0);
+                        String low = spoken.toLowerCase(new Locale("tr", "TR"));
+                        if (low.contains("vector") || low.contains("vektör") || low.contains("void")
+                                || low.contains("nova") || low.contains("jarvis") || low.contains("ultron")) {
+                            String cleaned = spoken.replaceAll("(?i)\\b(hey|ey|alo)?\\s*(vector|vektör|void|nova|jarvis|ultron)\\b[,:\\s]*", "").trim();
+                            if (webView != null) {
+                                String payload = JSONObject.quote(cleaned.isEmpty() ? spoken : cleaned);
+                                webView.evaluateJavascript("window.__onWakeWordCommand && window.__onWakeWordCommand(" + payload + ");", null);
+                            }
+                        }
+                    }
+                    if (wakeWordActive && webView != null) {
+                        webView.postDelayed(MainActivity.this::startWakeWordLoop, 650);
+                    }
+                }
+            });
+            Intent intent = new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH);
+            intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM);
+            intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE, "tr-TR");
+            intent.putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1);
+            wakeRecognizer.startListening(intent);
+        } catch (Exception ignored) {
+        }
+    }
+
+    private void seedDefaultsFromAssets() {
+        try {
+            byte[] raw = readAsset("www/apk_defaults.json");
+            if (raw == null) return;
+            JSONObject d = new JSONObject(new String(raw, StandardCharsets.UTF_8));
+            SharedPreferences.Editor ed = prefs.edit();
+            if (!prefs.contains("local_url") && d.has("local_url")) ed.putString("local_url", d.getString("local_url"));
+            if (!prefs.contains("api_token") && d.has("api_token")) ed.putString("api_token", d.getString("api_token"));
+            if (!prefs.contains("pc_mac") && d.has("pc_mac_address")) ed.putString("pc_mac", d.getString("pc_mac_address"));
+            if (!prefs.contains("broadcast_ip") && d.has("broadcast_ip")) ed.putString("broadcast_ip", d.getString("broadcast_ip"));
+            if (!prefs.contains("public_url") && d.has("public_url")) ed.putString("public_url", d.getString("public_url"));
+            if (d.has("cloud_beacon_topic") && !d.optString("cloud_beacon_topic").isEmpty()) {
+                ed.putString("cloud_beacon_topic", d.getString("cloud_beacon_topic"));
+            }
+            if (d.has("gemini_api_key") && !d.optString("gemini_api_key").isEmpty()) {
+                ed.putString("gemini_api_key", d.getString("gemini_api_key"));
+            }
+            ed.apply();
+        } catch (Exception ignored) {
+        }
+    }
+
+    private Set<String> getAllBroadcastAddresses(String preferredBroadcast) {
+        Set<String> list = new HashSet<>();
+        if (preferredBroadcast != null && !preferredBroadcast.trim().isEmpty()) {
+            list.add(preferredBroadcast.trim());
+        }
+        list.add("255.255.255.255");
+        try {
+            Enumeration<NetworkInterface> ifaces = NetworkInterface.getNetworkInterfaces();
+            while (ifaces != null && ifaces.hasMoreElements()) {
+                NetworkInterface nif = ifaces.nextElement();
+                if (!nif.isUp() || nif.isLoopback()) continue;
+                for (InterfaceAddress ia : nif.getInterfaceAddresses()) {
+                    InetAddress bcast = ia.getBroadcast();
+                    if (bcast instanceof Inet4Address) {
+                        list.add(bcast.getHostAddress());
+                    }
+                }
+            }
+        } catch (Exception ignored) {
+        }
+        return list;
+    }
+
+    /**
+     * Broadcasts UDP 'JARVIS_DISCOVER' on port 8766 to auto-locate PC even if router changed PC's LAN IP!
+     */
+    private JSONObject discoverPcOnLan() {
+        WifiManager.MulticastLock mlock = null;
+        try {
+            WifiManager wm = (WifiManager) getApplicationContext().getSystemService(Context.WIFI_SERVICE);
+            if (wm != null) {
+                mlock = wm.createMulticastLock("jarvis_discover");
+                mlock.setReferenceCounted(false);
+                mlock.acquire();
+            }
+            try (DatagramSocket sock = new DatagramSocket()) {
+                sock.setBroadcast(true);
+                sock.setSoTimeout(550);
+                byte[] req = "JARVIS_DISCOVER".getBytes(StandardCharsets.UTF_8);
+                for (String bcast : getAllBroadcastAddresses(prefs.getString("broadcast_ip", "192.168.1.255"))) {
+                    try {
+                        sock.send(new DatagramPacket(req, req.length, InetAddress.getByName(bcast), 8766));
+                    } catch (Exception ignored) {
+                    }
+                }
+                byte[] buf = new byte[2048];
+                DatagramPacket resp = new DatagramPacket(buf, buf.length);
+                sock.receive(resp);
+                String body = new String(resp.getData(), 0, resp.getLength(), StandardCharsets.UTF_8);
+                JSONObject obj = new JSONObject(body);
+                if (obj.optBoolean("ok", false)) {
+                    SharedPreferences.Editor ed = prefs.edit();
+                    if (!obj.optString("local_url").isEmpty()) ed.putString("local_url", obj.getString("local_url"));
+                    if (!obj.optString("public_url").isEmpty()) ed.putString("public_url", obj.getString("public_url"));
+                    if (!obj.optString("cloud_beacon_topic").isEmpty()) ed.putString("cloud_beacon_topic", obj.getString("cloud_beacon_topic"));
+                    if (!obj.optString("token").isEmpty()) ed.putString("api_token", obj.getString("token"));
+                    if (!obj.optString("mac").isEmpty()) ed.putString("pc_mac", obj.getString("mac"));
+                    ed.apply();
+                    return obj;
+                }
+            }
+        } catch (Exception ignored) {
+        } finally {
+            try {
+                if (mlock != null && mlock.isHeld()) mlock.release();
+            } catch (Exception ignored) {
+            }
+        }
+        return null;
+    }
+
+    private boolean isHealthOk(String baseUrl) {
+        if (baseUrl == null || baseUrl.trim().isEmpty()) return false;
+        HttpURLConnection conn = null;
+        try {
+            conn = (HttpURLConnection) new URL(baseUrl.replaceAll("/+$", "") + "/api/health").openConnection();
+            conn.setConnectTimeout(1200);
+            conn.setReadTimeout(1200);
+            conn.setRequestMethod("GET");
+            return conn.getResponseCode() == 200;
+        } catch (Exception e) {
+            return false;
+        } finally {
+            if (conn != null) conn.disconnect();
+        }
+    }
+
+    private String fetchLiveUrlFromCloudBeacon(String topic) {
+        if (topic == null || topic.trim().isEmpty()) return null;
+        HttpURLConnection conn = null;
+        try {
+            URL u = new URL("https://ntfy.sh/" + URLEncoder.encode(topic.trim(), "UTF-8") + "/json?poll=1&since=all");
+            conn = (HttpURLConnection) u.openConnection();
+            conn.setConnectTimeout(2600);
+            conn.setReadTimeout(2600);
+            conn.setRequestMethod("GET");
+            if (conn.getResponseCode() != 200) return null;
+            BufferedReader br = new BufferedReader(new InputStreamReader(conn.getInputStream(), StandardCharsets.UTF_8));
+            String line;
+            String latestUrl = null;
+            while ((line = br.readLine()) != null) {
+                line = line.trim();
+                if (line.isEmpty()) continue;
+                try {
+                    JSONObject ev = new JSONObject(line);
+                    String msg = ev.optString("message", "");
+                    if (msg.startsWith("{")) {
+                        JSONObject inner = new JSONObject(msg);
+                        String cand = inner.optString("url", "");
+                        if (cand.startsWith("https://")) latestUrl = cand;
+                    }
+                } catch (Exception ignored) {
+                }
+            }
+            br.close();
+            if (latestUrl != null) {
+                prefs.edit().putString("public_url", latestUrl).apply();
+            }
+            return latestUrl;
+        } catch (Exception ignored) {
+            return null;
+        } finally {
+            if (conn != null) conn.disconnect();
+        }
+    }
+
+    private void discoverAndLoadBestUi() {
+        new Thread(() -> {
+            // 1. Live UDP LAN discovery (finds PC even after IP changes on same Wi-Fi!)
+            discoverPcOnLan();
+
+            String localUrl = prefs.getString("local_url", "");
+            String publicUrl = prefs.getString("public_url", "");
+            String beaconTopic = prefs.getString("cloud_beacon_topic", "");
+            String token = prefs.getString("api_token", "");
+
+            String liveBase = null;
+            if (isHealthOk(localUrl)) {
+                liveBase = localUrl;
+            } else if (isHealthOk(publicUrl)) {
+                liveBase = publicUrl;
+            } else {
+                // 2. Off-network 4G/5G: resolve PC's newest Cloudflare Tunnel URL from private Cloud Beacon!
+                String freshUrl = fetchLiveUrlFromCloudBeacon(beaconTopic);
+                if (freshUrl != null && isHealthOk(freshUrl)) {
+                    liveBase = freshUrl;
+                }
+            }
+
+            final String targetUrl;
+            if (liveBase != null) {
+                String tokParam = token.isEmpty() ? "" : "&auto=" + Uri.encode(token);
+                // LIVE ZERO-CACHE OTA: Always pulls the newest PC UI instantly with ZERO APK reinstall!
+                targetUrl = liveBase.replaceAll("/+$", "") + "/?mode=mobile" + tokParam + "&ota=" + System.currentTimeMillis();
+            } else {
+                // OFFLINE STANDALONE MOBILE AI + NATIVE UDP WoL MODE!
+                targetUrl = "http://127.0.0.1:" + LOCAL_PORT + "/?mode=mobile";
+            }
+
+            runOnUiThread(() -> {
+                if (webView != null) webView.loadUrl(targetUrl);
+            });
+        }, "JarvisBootConnect").start();
+    }
+
+    private String normalizeTrPhone(String raw) {
+        if (raw == null) return "";
+        String d = raw.replaceAll("[^0-9+]", "");
+        if (d.startsWith("0") && d.length() == 11) return "+90" + d.substring(1);
+        if (d.length() == 10 && d.startsWith("5")) return "+90" + d;
+        if (!d.startsWith("+") && d.startsWith("90") && d.length() == 12) return "+" + d;
+        return d;
+    }
+
+    private String lookupContactPhone(String nameOrPhone) {
+        if (nameOrPhone == null) return "";
+        String digitsOnly = nameOrPhone.replaceAll("[^0-9]", "");
+        if (digitsOnly.length() >= 10) return normalizeTrPhone(nameOrPhone);
+
+        if (Build.VERSION.SDK_INT >= 23 &&
+                checkSelfPermission(Manifest.permission.READ_CONTACTS) != PackageManager.PERMISSION_GRANTED) {
+            return "";
+        }
+
+        String q = nameOrPhone.replace("İ", "i").replace("I", "ı").toLowerCase(new Locale("tr", "TR")).trim();
+        Cursor c = null;
+        try {
+            c = getContentResolver().query(
+                    ContactsContract.CommonDataKinds.Phone.CONTENT_URI,
+                    new String[]{
+                            ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME,
+                            ContactsContract.CommonDataKinds.Phone.NUMBER
+                    },
+                    null, null, null
+            );
+            String partialMatch = "";
+            if (c != null) {
+                while (c.moveToNext()) {
+                    String cname = c.getString(0);
+                    String cnum = c.getString(1);
+                    if (cname == null || cnum == null) continue;
+                    String low = cname.replace("İ", "i").replace("I", "ı").toLowerCase(new Locale("tr", "TR")).trim();
+                    if (low.equals(q)) return normalizeTrPhone(cnum);
+                    if (partialMatch.isEmpty() && (low.contains(q) || q.contains(low))) {
+                        partialMatch = normalizeTrPhone(cnum);
+                    }
+                }
+            }
+            return partialMatch;
+        } catch (Exception ignored) {
+            return "";
+        } finally {
+            if (c != null) c.close();
+        }
+    }
+
+    private void startLocalAssetServer() {
+        serverRunning = true;
+        new Thread(() -> {
+            try {
+                localServer = new ServerSocket(LOCAL_PORT, 32, InetAddress.getByName("127.0.0.1"));
+                while (serverRunning) {
+                    final Socket sock = localServer.accept();
+                    new Thread(() -> handleClient(sock)).start();
+                }
+            } catch (Exception ignored) {
+            }
+        }, "JarvisAssetServer").start();
+    }
+
+    private void handleClient(Socket sock) {
+        try (Socket s = sock) {
+            BufferedReader in = new BufferedReader(new InputStreamReader(s.getInputStream(), StandardCharsets.UTF_8));
+            String reqLine = in.readLine();
+            if (reqLine == null) return;
+            String[] parts = reqLine.split(" ");
+            String path = parts.length > 1 ? parts[1] : "/";
+            int qIdx = path.indexOf('?');
+            if (qIdx >= 0) path = path.substring(0, qIdx);
+            if (path.equals("/") || path.isEmpty()) path = "/index.html";
+            if (path.startsWith("/")) path = path.substring(1);
+
+            byte[] body = readAsset("www/" + path);
+            if (body == null) {
+                body = readAsset("www/index.html");
+                path = "index.html";
+            }
+            if (body == null) return;
+
+            String mime = guessMime(path);
+            OutputStream out = s.getOutputStream();
+            String header = "HTTP/1.1 200 OK\r\n" +
+                    "Content-Type: " + mime + "\r\n" +
+                    "Content-Length: " + body.length + "\r\n" +
+                    "Cache-Control: no-cache\r\n" +
+                    "Connection: close\r\n\r\n";
+            out.write(header.getBytes(StandardCharsets.UTF_8));
+            out.write(body);
+            out.flush();
+        } catch (Exception ignored) {
+        }
+    }
+
+    private byte[] readAsset(String assetPath) {
+        try (InputStream is = getAssets().open(assetPath)) {
+            ByteArrayOutputStream bos = new ByteArrayOutputStream();
+            byte[] buf = new byte[8192];
+            int n;
+            while ((n = is.read(buf)) != -1) bos.write(buf, 0, n);
+            return bos.toByteArray();
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    private String guessMime(String path) {
+        if (path.endsWith(".html")) return "text/html; charset=utf-8";
+        if (path.endsWith(".js")) return "application/javascript; charset=utf-8";
+        if (path.endsWith(".css")) return "text/css; charset=utf-8";
+        if (path.endsWith(".svg")) return "image/svg+xml";
+        if (path.endsWith(".json")) return "application/json; charset=utf-8";
+        if (path.endsWith(".png")) return "image/png";
+        return "application/octet-stream";
+    }
+
+    @Override
+    protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode == REQ_VOICE) {
+            String spoken = "";
+            if (resultCode == RESULT_OK && data != null) {
+                ArrayList<String> list = data.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS);
+                if (list != null && !list.isEmpty()) spoken = list.get(0);
+            }
+            final String safeJs = JSONObject.quote(spoken);
+            runOnUiThread(() -> webView.evaluateJavascript(
+                    "window.__onNativeVoiceResult && window.__onNativeVoiceResult(" + safeJs + ");", null));
+        }
+    }
+
+    @Override
+    public void onBackPressed() {
+        if (webView != null && webView.canGoBack()) {
+            webView.goBack();
+        } else {
+            moveTaskToBack(true);
+        }
+    }
+
+    @Override
+    protected void onDestroy() {
+        stopNativeLiveInternal();
+        serverRunning = false;
+        try {
+            if (localServer != null) localServer.close();
+        } catch (Exception ignored) {
+        }
+        if (tts != null) {
+            tts.stop();
+            tts.shutdown();
+        }
+        super.onDestroy();
+    }
+
+    private void stopNativeLiveInternal() {
+        liveAudioActive = false;
+        try {
+            if (liveAec != null) {
+                liveAec.release();
+                liveAec = null;
+            }
+        } catch (Exception ignored) {
+        }
+        try {
+            if (liveRecorder != null) {
+                liveRecorder.stop();
+                liveRecorder.release();
+                liveRecorder = null;
+            }
+        } catch (Exception ignored) {
+        }
+        synchronized (livePlayLock) {
+            try {
+                if (livePlayer != null) {
+                    livePlayer.pause();
+                    livePlayer.flush();
+                    livePlayer.release();
+                    livePlayer = null;
+                }
+            } catch (Exception ignored) {
+            }
+        }
+    }
+
+    public class JarvisNativeBridge {
+        @JavascriptInterface
+        public String getAppInfo() {
+            return "JARVIS_NATIVE_ANDROID_APK_v4_LIVE_HW";
+        }
+
+        @JavascriptInterface
+        public boolean startNativeLiveAudio() {
+            if (Build.VERSION.SDK_INT >= 23 &&
+                    checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+                runOnUiThread(() -> requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO}, REQ_PERMS));
+                return false;
+            }
+            stopNativeLiveInternal();
+            try {
+                int inMin = AudioRecord.getMinBufferSize(16000, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT);
+                int inBuf = Math.max(inMin * 2, 3200);
+                liveRecorder = new AudioRecord(
+                        MediaRecorder.AudioSource.VOICE_COMMUNICATION,
+                        16000,
+                        AudioFormat.CHANNEL_IN_MONO,
+                        AudioFormat.ENCODING_PCM_16BIT,
+                        inBuf
+                );
+                if (liveRecorder.getState() != AudioRecord.STATE_INITIALIZED) {
+                    stopNativeLiveInternal();
+                    return false;
+                }
+                if (AcousticEchoCanceler.isAvailable()) {
+                    try {
+                        liveAec = AcousticEchoCanceler.create(liveRecorder.getAudioSessionId());
+                        if (liveAec != null) liveAec.setEnabled(true);
+                    } catch (Exception ignored) {
+                    }
+                }
+
+                int outMin = AudioTrack.getMinBufferSize(24000, AudioFormat.CHANNEL_OUT_MONO, AudioFormat.ENCODING_PCM_16BIT);
+                int outBuf = Math.max(outMin * 3, 9600);
+                synchronized (livePlayLock) {
+                    livePlayer = new AudioTrack.Builder()
+                            .setAudioAttributes(new AudioAttributes.Builder()
+                                    .setUsage(AudioAttributes.USAGE_MEDIA)
+                                    .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                                    .build())
+                            .setAudioFormat(new AudioFormat.Builder()
+                                    .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
+                                    .setSampleRate(24000)
+                                    .setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
+                                    .build())
+                            .setBufferSizeInBytes(outBuf)
+                            .setTransferMode(AudioTrack.MODE_STREAM)
+                            .build();
+                    livePlayer.play();
+                }
+
+                liveAudioActive = true;
+                liveRecorder.startRecording();
+                new Thread(() -> {
+                    byte[] pcmBuf = new byte[3200]; // 100ms @ 16kHz 16-bit mono
+                    while (liveAudioActive && liveRecorder != null) {
+                        int n = liveRecorder.read(pcmBuf, 0, pcmBuf.length);
+                        if (n > 0 && liveAudioActive) {
+                            long sq = 0;
+                            int samples = n / 2;
+                            for (int i = 0; i < n - 1; i += 2) {
+                                short s = (short) ((pcmBuf[i] & 0xFF) | (pcmBuf[i + 1] << 8));
+                                sq += (long) s * s;
+                            }
+                            final double rms = samples > 0 ? Math.sqrt((double) sq / samples) / 32768.0 : 0.0;
+                            final String b64 = Base64.encodeToString(pcmBuf, 0, n, Base64.NO_WRAP);
+                            runOnUiThread(() -> {
+                                if (webView != null && liveAudioActive) {
+                                    webView.evaluateJavascript(
+                                            "window.__onNativeLivePcm && window.__onNativeLivePcm('" + b64 + "'," + rms + ");",
+                                            null
+                                    );
+                                }
+                            });
+                        }
+                    }
+                }, "JarvisNativeLiveMic").start();
+                return true;
+            } catch (Exception e) {
+                stopNativeLiveInternal();
+                return false;
+            }
+        }
+
+        @JavascriptInterface
+        public void playNativeLivePcm(final String b64) {
+            if (b64 == null || b64.isEmpty()) return;
+            synchronized (livePlayLock) {
+                if (livePlayer != null && liveAudioActive) {
+                    try {
+                        byte[] raw = Base64.decode(b64, Base64.DEFAULT);
+                        if (raw.length > 0) {
+                            livePlayer.write(raw, 0, raw.length);
+                        }
+                    } catch (Exception ignored) {
+                    }
+                }
+            }
+        }
+
+        @JavascriptInterface
+        public void clearNativeLivePlayback() {
+            synchronized (livePlayLock) {
+                if (livePlayer != null) {
+                    try {
+                        livePlayer.pause();
+                        livePlayer.flush();
+                        livePlayer.play();
+                    } catch (Exception ignored) {
+                    }
+                }
+            }
+        }
+
+        @JavascriptInterface
+        public void stopNativeLiveAudio() {
+            stopNativeLiveInternal();
+        }
+
+        @JavascriptInterface
+        public void reconnectLivePc() {
+            discoverAndLoadBestUi();
+        }
+
+        @JavascriptInterface
+        public void savePublicUrl(String url) {
+            if (url != null && url.startsWith("http")) {
+                prefs.edit().putString("public_url", url.trim()).apply();
+            }
+        }
+
+        /**
+         * Rock-solid Native Android UDP Wake-on-LAN with WifiManager.MulticastLock & Dynamic Broadcast Enumeration!
+         */
+        @JavascriptInterface
+        public boolean sendWakeOnLan(final String macStr, final String broadcastIp, final int port) {
+            final String clean = macStr.replaceAll("[^0-9A-Fa-f]", "");
+            if (clean.length() != 12) return false;
+            final byte[] macBytes = new byte[6];
+            for (int i = 0; i < 6; i++) {
+                macBytes[i] = (byte) Integer.parseInt(clean.substring(i * 2, i * 2 + 2), 16);
+            }
+            final byte[] magic = new byte[102];
+            for (int i = 0; i < 6; i++) magic[i] = (byte) 0xFF;
+            for (int i = 6; i < 102; i += 6) {
+                System.arraycopy(macBytes, 0, magic, i, 6);
+            }
+
+            new Thread(() -> {
+                WifiManager.MulticastLock mlock = null;
+                try {
+                    WifiManager wm = (WifiManager) getApplicationContext().getSystemService(Context.WIFI_SERVICE);
+                    if (wm != null) {
+                        mlock = wm.createMulticastLock("jarvis_wol_lock");
+                        mlock.setReferenceCounted(false);
+                        mlock.acquire();
+                    }
+                    Set<String> targets = getAllBroadcastAddresses(broadcastIp);
+                    // Also include last known PC IP directly
+                    String lastLocal = prefs.getString("local_url", "");
+                    try {
+                        if (!lastLocal.isEmpty()) {
+                            String host = new URL(lastLocal).getHost();
+                            if (host != null && !host.isEmpty()) targets.add(host);
+                        }
+                    } catch (Exception ignored) {
+                    }
+
+                    int[] ports = new int[]{port > 0 ? port : 9, 7, 40000};
+                    try (DatagramSocket sock = new DatagramSocket()) {
+                        sock.setBroadcast(true);
+                        for (int burst = 0; burst < 5; burst++) {
+                            for (String ip : targets) {
+                                try {
+                                    InetAddress addr = InetAddress.getByName(ip);
+                                    for (int p : ports) {
+                                        sock.send(new DatagramPacket(magic, magic.length, addr, p));
+                                    }
+                                } catch (Exception ignored) {
+                                }
+                            }
+                            Thread.sleep(100);
+                        }
+                    }
+                } catch (Exception ignored) {
+                } finally {
+                    try {
+                        if (mlock != null && mlock.isHeld()) mlock.release();
+                    } catch (Exception ignored) {
+                    }
+                }
+            }, "JarvisWoL").start();
+            return true;
+        }
+
+        @JavascriptInterface
+        public boolean sendWhatsAppMessage(final String contactOrPhone, final String message) {
+            final String phone = lookupContactPhone(contactOrPhone);
+            // Arm one-shot AccessibilityService to click Send and snap right back to V.E.C.T.O.R.!
+            JarvisAutoSenderService.armAutoSend();
+            runOnUiThread(() -> {
+                try {
+                    String encoded = URLEncoder.encode(message != null ? message : "", "UTF-8");
+                    String url = !phone.isEmpty()
+                            ? "https://api.whatsapp.com/send?phone=" + phone.replace("+", "") + "&text=" + encoded
+                            : "https://api.whatsapp.com/send?text=" + encoded;
+                    Intent i = new Intent(Intent.ACTION_VIEW, Uri.parse(url));
+                    i.setPackage("com.whatsapp");
+                    i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                    try {
+                        startActivity(i);
+                    } catch (Exception noWa) {
+                        i.setPackage(null);
+                        startActivity(i);
+                    }
+                } catch (Exception ignored) {
+                }
+            });
+            return !phone.isEmpty();
+        }
+
+        @JavascriptInterface
+        public boolean isAutoWhatsAppEnabled() {
+            return JarvisAutoSenderService.isServiceEnabled();
+        }
+
+        @JavascriptInterface
+        public void openAccessibilitySettings() {
+            runOnUiThread(() -> {
+                try {
+                    Intent i = new Intent(android.provider.Settings.ACTION_ACCESSIBILITY_SETTINGS);
+                    i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                    startActivity(i);
+                } catch (Exception ignored) {
+                }
+            });
+        }
+
+        @JavascriptInterface
+        public boolean sendSmsMessage(final String contactOrPhone, final String message) {
+            final String phone = lookupContactPhone(contactOrPhone);
+            if (phone.isEmpty() || message == null || message.trim().isEmpty()) return false;
+            // 100% ZERO-SCREEN SILENT BACKGROUND SEND via Android SmsManager (never opens SMS app UI!)
+            boolean canSilent = Build.VERSION.SDK_INT < 23 ||
+                    checkSelfPermission(Manifest.permission.SEND_SMS) == PackageManager.PERMISSION_GRANTED;
+            if (canSilent) {
+                try {
+                    SmsManager sm = SmsManager.getDefault();
+                    ArrayList<String> parts = sm.divideMessage(message.trim());
+                    if (parts != null && parts.size() > 1) {
+                        sm.sendMultipartTextMessage(phone, null, parts, null, null);
+                    } else {
+                        sm.sendTextMessage(phone, null, message.trim(), null, null);
+                    }
+                    vibrate(35);
+                    return true;
+                } catch (Exception ignored) {
+                }
+            }
+            // Fallback only if user explicitly denied SEND_SMS permission
+            runOnUiThread(() -> {
+                try {
+                    Intent i = new Intent(Intent.ACTION_SENDTO, Uri.parse("smsto:" + phone));
+                    i.putExtra("sms_body", message);
+                    i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                    startActivity(i);
+                } catch (Exception ignored) {
+                }
+            });
+            return true;
+        }
+
+        @JavascriptInterface
+        public boolean setFlashlight(final boolean on) {
+            try {
+                CameraManager cm = (CameraManager) getSystemService(Context.CAMERA_SERVICE);
+                if (cm == null) return false;
+                for (String id : cm.getCameraIdList()) {
+                    CameraCharacteristics cc = cm.getCameraCharacteristics(id);
+                    Boolean hasFlash = cc.get(CameraCharacteristics.FLASH_INFO_AVAILABLE);
+                    if (Boolean.TRUE.equals(hasFlash)) {
+                        cm.setTorchMode(id, on);
+                        vibrate(25);
+                        return true;
+                    }
+                }
+            } catch (Exception ignored) {
+            }
+            return false;
+        }
+
+        @JavascriptInterface
+        public String getBatteryJson() {
+            try {
+                BatteryManager bm = (BatteryManager) getSystemService(Context.BATTERY_SERVICE);
+                int level = bm != null ? bm.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY) : -1;
+                boolean charging = bm != null && bm.isCharging();
+                JSONObject o = new JSONObject();
+                o.put("level", level);
+                o.put("charging", charging);
+                return o.toString();
+            } catch (Exception e) {
+                return "{\"level\":-1,\"charging\":false}";
+            }
+        }
+
+        @JavascriptInterface
+        public boolean setPhoneVolume(int percent) {
+            try {
+                AudioManager am = (AudioManager) getSystemService(Context.AUDIO_SERVICE);
+                if (am == null) return false;
+                int max = am.getStreamMaxVolume(AudioManager.STREAM_MUSIC);
+                int target = Math.max(0, Math.min(max, Math.round((Math.max(0, Math.min(100, percent)) / 100.0f) * max)));
+                am.setStreamVolume(AudioManager.STREAM_MUSIC, target, 0);
+                return true;
+            } catch (Exception ignored) {
+                return false;
+            }
+        }
+
+        @JavascriptInterface
+        public boolean setRingerMode(String mode) {
+            try {
+                AudioManager am = (AudioManager) getSystemService(Context.AUDIO_SERVICE);
+                if (am == null) return false;
+                String m = mode == null ? "normal" : mode.toLowerCase(Locale.US);
+                if (m.contains("vibrate") || m.contains("titre")) {
+                    am.setRingerMode(AudioManager.RINGER_MODE_VIBRATE);
+                } else if (m.contains("silent") || m.contains("sessiz")) {
+                    am.setRingerMode(AudioManager.RINGER_MODE_SILENT);
+                } else {
+                    am.setRingerMode(AudioManager.RINGER_MODE_NORMAL);
+                }
+                vibrate(25);
+                return true;
+            } catch (Exception ignored) {
+                return false;
+            }
+        }
+
+        @JavascriptInterface
+        public boolean setPhoneAlarm(final int hour, final int minute, final String label) {
+            runOnUiThread(() -> {
+                try {
+                    Intent i = new Intent(AlarmClock.ACTION_SET_ALARM);
+                    i.putExtra(AlarmClock.EXTRA_HOUR, Math.max(0, Math.min(23, hour)));
+                    i.putExtra(AlarmClock.EXTRA_MINUTES, Math.max(0, Math.min(59, minute)));
+                    i.putExtra(AlarmClock.EXTRA_MESSAGE, label != null && !label.isEmpty() ? label : "V.E.C.T.O.R. Alarm");
+                    i.putExtra(AlarmClock.EXTRA_SKIP_UI, true);
+                    i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                    startActivity(i);
+                } catch (Exception ignored) {
+                }
+            });
+            return true;
+        }
+
+        @JavascriptInterface
+        public boolean setPhoneTimer(final int seconds, final String label) {
+            runOnUiThread(() -> {
+                try {
+                    Intent i = new Intent(AlarmClock.ACTION_SET_TIMER);
+                    i.putExtra(AlarmClock.EXTRA_LENGTH, Math.max(1, seconds));
+                    i.putExtra(AlarmClock.EXTRA_MESSAGE, label != null && !label.isEmpty() ? label : "V.E.C.T.O.R. Sayaç");
+                    i.putExtra(AlarmClock.EXTRA_SKIP_UI, true);
+                    i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                    startActivity(i);
+                } catch (Exception ignored) {
+                }
+            });
+            return true;
+        }
+
+        @JavascriptInterface
+        public boolean openNavigation(final String destination) {
+            if (destination == null || destination.trim().isEmpty()) return false;
+            runOnUiThread(() -> {
+                try {
+                    Intent i = new Intent(Intent.ACTION_VIEW, Uri.parse("google.navigation:q=" + Uri.encode(destination.trim())));
+                    i.setPackage("com.google.android.apps.maps");
+                    i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                    startActivity(i);
+                } catch (Exception e) {
+                    try {
+                        Intent web = new Intent(Intent.ACTION_VIEW, Uri.parse("geo:0,0?q=" + Uri.encode(destination.trim())));
+                        web.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                        startActivity(web);
+                    } catch (Exception ignored) {
+                    }
+                }
+            });
+            return true;
+        }
+
+        @JavascriptInterface
+        public boolean copyToClipboard(final String text) {
+            if (text == null) return false;
+            runOnUiThread(() -> {
+                try {
+                    ClipboardManager cm = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
+                    if (cm != null) {
+                        cm.setPrimaryClip(ClipData.newPlainText("VECTOR", text));
+                    }
+                } catch (Exception ignored) {
+                }
+            });
+            return true;
+        }
+
+        @JavascriptInterface
+        public boolean makePhoneCall(final String contactOrPhone) {
+            final String phone = lookupContactPhone(contactOrPhone);
+            if (phone.isEmpty()) return false;
+            runOnUiThread(() -> {
+                try {
+                    boolean canCall = Build.VERSION.SDK_INT < 23 ||
+                            checkSelfPermission(Manifest.permission.CALL_PHONE) == PackageManager.PERMISSION_GRANTED;
+                    Intent i = new Intent(canCall ? Intent.ACTION_CALL : Intent.ACTION_DIAL, Uri.parse("tel:" + phone));
+                    i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                    startActivity(i);
+                } catch (Exception ignored) {
+                }
+            });
+            return true;
+        }
+
+        @JavascriptInterface
+        public boolean openPhoneApp(final String appName) {
+            if (appName == null) return false;
+            final String q = appName.replace("İ", "i").replace("I", "ı").toLowerCase(new Locale("tr", "TR")).trim();
+            final String pkg = APP_PACKAGES.get(q);
+            runOnUiThread(() -> {
+                try {
+                    if (pkg != null) {
+                        Intent launch = getPackageManager().getLaunchIntentForPackage(pkg);
+                        if (launch != null) {
+                            launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                            startActivity(launch);
+                            return;
+                        }
+                    }
+                    if (q.contains("kamera") || q.contains("camera")) {
+                        Intent cam = new Intent("android.media.action.IMAGE_CAPTURE");
+                        cam.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                        startActivity(cam);
+                    }
+                } catch (Exception ignored) {
+                }
+            });
+            return pkg != null || q.contains("kamera");
+        }
+
+        @JavascriptInterface
+        public void startNativeVoice() {
+            runOnUiThread(() -> {
+                try {
+                    Intent intent = new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH);
+                    intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM);
+                    intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE, "tr-TR");
+                    intent.putExtra(RecognizerIntent.EXTRA_PROMPT, "J.A.R.V.I.S. seni dinliyor...");
+                    startActivityForResult(intent, REQ_VOICE);
+                } catch (Exception e) {
+                    webView.evaluateJavascript("window.__onNativeVoiceResult && window.__onNativeVoiceResult('');", null);
+                }
+            });
+        }
+
+        @JavascriptInterface
+        public void speakNative(String text) {
+            if (tts != null && text != null) {
+                tts.speak(text, TextToSpeech.QUEUE_FLUSH, null, "jarvis_" + System.currentTimeMillis());
+            }
+        }
+
+        @JavascriptInterface
+        public void stopSpeaking() {
+            if (tts != null) tts.stop();
+        }
+
+        @JavascriptInterface
+        public String getGeminiKey() {
+            return prefs.getString("gemini_api_key", "");
+        }
+
+        @JavascriptInterface
+        public boolean isNotificationAccessEnabled() {
+            return JarvisNotificationService.isConnected();
+        }
+
+        @JavascriptInterface
+        public void openNotificationSettings() {
+            runOnUiThread(() -> {
+                try {
+                    Intent i = new Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS);
+                    i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                    startActivity(i);
+                } catch (Exception ignored) {
+                }
+            });
+        }
+
+        @JavascriptInterface
+        public void setAutoReadNotifications(boolean enabled) {
+            autoReadNotifications = enabled;
+        }
+
+        @JavascriptInterface
+        public String getRecentNotificationsJson() {
+            return JarvisNotificationService.getRecentJson();
+        }
+
+        @JavascriptInterface
+        public boolean replyToNotification(String sender, String replyText) {
+            boolean ok = JarvisNotificationService.replyToSender(getApplicationContext(), sender, replyText);
+            if (ok) vibrate(35);
+            return ok;
+        }
+
+        @JavascriptInterface
+        public boolean toggleFloatingOrb(final boolean enable) {
+            if (enable && Build.VERSION.SDK_INT >= 23 && !Settings.canDrawOverlays(MainActivity.this)) {
+                runOnUiThread(() -> {
+                    try {
+                        Intent i = new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                                Uri.parse("package:" + getPackageName()));
+                        i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                        startActivity(i);
+                    } catch (Exception ignored) {
+                    }
+                });
+                return false;
+            }
+            runOnUiThread(() -> {
+                try {
+                    Intent svc = new Intent(MainActivity.this, FloatingOrbService.class);
+                    if (enable) startService(svc);
+                    else stopService(svc);
+                } catch (Exception ignored) {
+                }
+            });
+            return true;
+        }
+
+        @JavascriptInterface
+        public boolean isFloatingOrbRunning() {
+            return FloatingOrbService.isRunning();
+        }
+
+        @JavascriptInterface
+        public boolean setWakeWordEnabled(final boolean enable) {
+            wakeWordActive = enable;
+            runOnUiThread(() -> {
+                if (!enable) {
+                    if (wakeRecognizer != null) {
+                        try { wakeRecognizer.destroy(); } catch (Exception ignored) {}
+                        wakeRecognizer = null;
+                    }
+                } else {
+                    startWakeWordLoop();
+                }
+            });
+            return enable;
+        }
+
+        @JavascriptInterface
+        public String getGpsStatusJson() {
+            try {
+                JSONObject o = new JSONObject();
+                o.put("lat", lastLat);
+                o.put("lon", lastLon);
+                o.put("speed_kmh", Math.round(lastSpeedKmh));
+                o.put("car_connected", carConnected);
+                o.put("car_device", carDeviceName);
+                return o.toString();
+            } catch (Exception e) {
+                return "{\"lat\":0,\"lon\":0,\"speed_kmh\":0,\"car_connected\":false}";
+            }
+        }
+
+        @JavascriptInterface
+        public boolean saveParkingSpotNow() {
+            if (lastLat == 0.0 && lastLon == 0.0) return false;
+            prefs.edit()
+                    .putString("park_lat", String.valueOf(lastLat))
+                    .putString("park_lon", String.valueOf(lastLon))
+                    .putLong("park_ts", System.currentTimeMillis())
+                    .apply();
+            vibrate(30);
+            return true;
+        }
+
+        @JavascriptInterface
+        public String getParkingSpotJson() {
+            try {
+                JSONObject o = new JSONObject();
+                o.put("lat", Double.parseDouble(prefs.getString("park_lat", "0")));
+                o.put("lon", Double.parseDouble(prefs.getString("park_lon", "0")));
+                o.put("ts", prefs.getLong("park_ts", 0L));
+                return o.toString();
+            } catch (Exception e) {
+                return "{\"lat\":0,\"lon\":0,\"ts\":0}";
+            }
+        }
+
+        @JavascriptInterface
+        public boolean navigateToParkedCar() {
+            String la = prefs.getString("park_lat", "0");
+            String lo = prefs.getString("park_lon", "0");
+            if ("0".equals(la) && "0".equals(lo)) return false;
+            return openNavigation(la + "," + lo);
+        }
+
+        @JavascriptInterface
+        public boolean sendPhoneMediaKey(String action) {
+            try {
+                AudioManager am = (AudioManager) getSystemService(Context.AUDIO_SERVICE);
+                if (am == null) return false;
+                int code = KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE;
+                if ("next".equalsIgnoreCase(action)) code = KeyEvent.KEYCODE_MEDIA_NEXT;
+                else if ("prev".equalsIgnoreCase(action)) code = KeyEvent.KEYCODE_MEDIA_PREVIOUS;
+                long now = SystemClock.uptimeMillis();
+                am.dispatchMediaKeyEvent(new KeyEvent(now, now, KeyEvent.ACTION_DOWN, code, 0));
+                am.dispatchMediaKeyEvent(new KeyEvent(now, now, KeyEvent.ACTION_UP, code, 0));
+                return true;
+            } catch (Exception e) {
+                return false;
+            }
+        }
+
+        @JavascriptInterface
+        public void setKeepScreenOn(final boolean keep) {
+            runOnUiThread(() -> {
+                if (keep) getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+                else getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+            });
+        }
+
+        @JavascriptInterface
+        public void vibrate(int ms) {
+            try {
+                Vibrator v = (Vibrator) getSystemService(VIBRATOR_SERVICE);
+                if (v == null) return;
+                if (Build.VERSION.SDK_INT >= 26) {
+                    v.vibrate(VibrationEffect.createOneShot(ms, VibrationEffect.DEFAULT_AMPLITUDE));
+                } else {
+                    v.vibrate(ms);
+                }
+            } catch (Exception ignored) {
+            }
+        }
+    }
+}

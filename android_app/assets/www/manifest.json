@@ -1,0 +1,17 @@
+{
+  "name": "J.A.R.V.I.S. OS",
+  "short_name": "J.A.R.V.I.S.",
+  "description": "Sesli Yapay Zeka, Canlı PC Ekran Kontrolü ve Uzaktan Sistem Yönetimi",
+  "start_url": "/?mode=mobile",
+  "display": "standalone",
+  "background_color": "#030712",
+  "theme_color": "#00e5ff",
+  "icons": [
+    {
+      "src": "/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

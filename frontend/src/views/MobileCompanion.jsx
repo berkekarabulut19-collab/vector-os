@@ -1,0 +1,630 @@
+// language: JavaScript, file: frontend/src/views/MobileCompanion.jsx, target: React 18 + Android APK v3.1
+// Unified Mobile HUD: Same Gemini Live 300ms Charon/Aoede Voice + Zero Layout Drift (100dvh) + Full PC Screen Control
+import React, { useEffect, useState } from "react";
+import {
+  Mic,
+  MicOff,
+  Monitor,
+  Cpu,
+  Send,
+  Settings,
+  Power,
+  Lock,
+  Moon,
+  RotateCcw,
+  Volume2,
+  Eye,
+  Play,
+  SkipForward,
+  SkipBack,
+  Zap,
+  Search,
+  AppWindow,
+  MessageSquare,
+  Globe,
+  Flashlight,
+  Swords,
+  BatteryCharging,
+} from "lucide-react";
+import JarvisCoreCanvas from "../components/JarvisCoreCanvas.jsx";
+import CommandFeed from "../components/CommandFeed.jsx";
+import RemoteScreen from "../components/RemoteScreen.jsx";
+import InAppBrowser from "../components/InAppBrowser.jsx";
+import PcControlCenter from "../components/PcControlCenter.jsx";
+import MobileSuperHub from "../components/MobileSuperHub.jsx";
+import { apiFetch, executeDirectTool, fireDirectMobileWake, voicePlayer } from "../api.js";
+
+export default function MobileCompanion({
+  pcOnline = true,
+  aiState,
+  chip = "jarvis",
+  customChipNames = {},
+  hasGeminiLive = false,
+  browserUrl = "",
+  browserSeq = 0,
+  onSwitchChip,
+  onOpenChipDock,
+  onTriggerClash,
+  onOpenHoloRoute,
+  geminiLive,
+  telemetry,
+  messages,
+  voice,
+  onSendCommand,
+  onWakePc,
+  onCheckOnline,
+  onOpenSettings,
+}) {
+  const [tab, setTab] = useState("voice"); // voice | chat | screen | apps
+  const [fullscreenScreen, setFullscreenScreen] = useState(false);
+  const [input, setInput] = useState("");
+  const [volume, setVolume] = useState(50);
+  const [toast, setToast] = useState("");
+  const [installedApps, setInstalledApps] = useState([]);
+  const [appSearch, setAppSearch] = useState("");
+  const [torchOn, setTorchOn] = useState(false);
+  const [ringerIdx, setRingerIdx] = useState(0); // 0=normal, 1=vibrate, 2=silent
+  const [battery, setBattery] = useState(null);
+
+  useEffect(() => {
+    const readBat = () => {
+      try {
+        if (window.AndroidJarvis?.getBatteryJson) {
+          const b = JSON.parse(window.AndroidJarvis.getBatteryJson());
+          if (b && b.level >= 0) setBattery(b);
+        }
+      } catch {}
+    };
+    readBat();
+    const t = setInterval(readBat, 20000);
+    return () => clearInterval(t);
+  }, []);
+
+  const buzz = () => {
+    try {
+      if (navigator.vibrate) navigator.vibrate(14);
+    } catch {}
+  };
+
+  useEffect(() => {
+    if (browserSeq > 0 && browserUrl) {
+      setTab("browser");
+    }
+  }, [browserSeq, browserUrl]);
+
+  useEffect(() => {
+    if (tab !== "apps" || !pcOnline) return;
+    apiFetch(`/api/apps?q=${encodeURIComponent(appSearch)}`)
+      .then((r) => setInstalledApps(r.apps || []))
+      .catch(() => {});
+  }, [tab, appSearch, pcOnline]);
+
+  const notify = (msg) => {
+    setToast(msg);
+    setTimeout(() => setToast(""), 2400);
+  };
+
+  const handleSubmit = (e) => {
+    e.preventDefault();
+    if (!input.trim()) return;
+    onSendCommand(input.trim(), "mobile");
+    setInput("");
+  };
+
+  // Unified Voice Click on Mobile: EXACT SAME Gemini Live 300ms Charon/Aoede voice as PC when PC is online!
+  const handleMobileVoiceClick = () => {
+    buzz();
+    if (pcOnline && (geminiLive?.connected || geminiLive?.connecting)) {
+      geminiLive.stopLive();
+      return;
+    }
+    if (pcOnline && hasGeminiLive) {
+      geminiLive.startLive();
+      return;
+    }
+    voicePlayer.stop();
+    voice.listening ? voice.stopAll() : voice.startSingleListen();
+  };
+
+  const triggerWake = async () => {
+    buzz();
+    if (onWakePc) {
+      const r = await onWakePc();
+      notify(r.ok ? "PC uyandırma sinyali gönderildi!" : "Wi-Fi WoL veya Telegram ayarla.");
+      return;
+    }
+    const r = await fireDirectMobileWake();
+    notify(r.ok ? "PC uyandırma sinyali gönderildi!" : r.error);
+  };
+
+  const triggerPower = async (action, label) => {
+    if ((action === "shutdown" || action === "restart") && !window.confirm(`PC ${label} yapılsın mı?`)) return;
+    await executeDirectTool("power_control", { action });
+    notify(`Komut gönderildi: ${label}`);
+  };
+
+  const isListeningNow = Boolean((pcOnline && geminiLive?.connected) || voice.listening);
+  const effectiveState =
+    pcOnline && geminiLive?.connected
+      ? aiState === "idle"
+        ? "listening"
+        : aiState
+      : voice.listening && aiState === "idle"
+      ? "listening"
+      : aiState;
+
+  const lastMsg = messages[messages.length - 1];
+  const subtitleText =
+    pcOnline && geminiLive?.liveStatus
+      ? geminiLive.liveStatus
+      : voice.interimText
+      ? `"${voice.interimText}"`
+      : lastMsg?.text && !String(lastMsg.text).includes("```")
+      ? String(lastMsg.text).slice(0, 140)
+      : pcOnline && hasGeminiLive
+      ? "Konuşmak için Arc Reactor'e dokun (PC ile aynı LIVE ses)"
+      : pcOnline
+      ? "Konuşmak için Arc Reactor'e dokun"
+      : "PC kapalı — Telefon AI aktif";
+
+  return (
+    <div
+      className="hud-bg"
+      style={{
+        width: "100%",
+        height: "100dvh",
+        maxWidth: "100vw",
+        overflow: "hidden",
+        display: "grid",
+        gridTemplateRows: "50px minmax(0, 1fr) 60px",
+      }}
+    >
+      {/* Clean Zero-Overflow Mobile Header */}
+      <header
+        style={{
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "space-between",
+          padding: "0 12px",
+          borderBottom: "1px solid var(--border-hud)",
+          background: "rgba(1, 10, 10, 0.88)",
+          minWidth: 0,
+          gap: 6,
+        }}
+      >
+        <div style={{ display: "flex", alignItems: "center", gap: 7, minWidth: 0, overflow: "hidden" }}>
+          <span
+            className="pulse-dot"
+            style={{
+              flexShrink: 0,
+              background: pcOnline ? (geminiLive?.connected ? "#00ff88" : "var(--cyan)") : "#ff9900",
+              boxShadow: `0 0 8px ${pcOnline ? "var(--cyan)" : "#ff9900"}`,
+            }}
+          />
+          <span
+            className="mono"
+            style={{
+              fontSize: 12.5,
+              fontWeight: 800,
+              color: "var(--cyan)",
+              letterSpacing: "0.14em",
+              whiteSpace: "nowrap",
+              overflow: "hidden",
+              textOverflow: "ellipsis",
+            }}
+          >
+            {customChipNames[chip] || (chip === "ultron" ? "V.O.I.D." : chip === "friday" ? "N.O.V.A." : "V.E.C.T.O.R.")}
+          </span>
+          <span className="hud-badge" style={{ fontSize: 9, padding: "2px 6px", flexShrink: 0 }}>
+            {pcOnline ? (geminiLive?.connected ? "LIVE" : "PC BAĞLI") : "MOBİL"}
+          </span>
+        </div>
+
+        <div style={{ display: "flex", alignItems: "center", gap: 5, flexShrink: 0 }}>
+          {!pcOnline && (
+            <button className="hud-btn emerald" style={{ padding: "5px 8px", fontSize: 10.5 }} onClick={triggerWake}>
+              <Zap size={12} /> PC AÇ
+            </button>
+          )}
+          <button
+            className={`hud-btn ${chip === "ultron" ? "ultron" : chip === "friday" ? "friday" : ""}`}
+            style={{ padding: "5px 8px", fontSize: 10.5 }}
+            onClick={() => {
+              buzz();
+              onOpenChipDock?.();
+            }}
+            title="V.E.C.T.O.R. / N.O.V.A. / V.O.I.D. Çip Seç"
+          >
+            <Cpu size={13} />
+          </button>
+          <button
+            className="hud-btn"
+            style={{ padding: "5px 7px" }}
+            onClick={() => {
+              buzz();
+              if (window.AndroidJarvis?.reconnectLivePc) window.AndroidJarvis.reconnectLivePc();
+              else window.location.reload();
+            }}
+            title="Yenile / OTA"
+          >
+            <RotateCcw size={13} />
+          </button>
+          <button className="hud-btn" style={{ padding: "5px 7px" }} onClick={pcOnline ? onOpenSettings : onCheckOnline}>
+            <Settings size={13} />
+          </button>
+        </div>
+      </header>
+
+      {/* Main Stage (Zero Horizontal Overflow) */}
+      <main style={{ minHeight: 0, minWidth: 0, padding: 10, display: "flex", flexDirection: "column", gap: 8, overflow: "hidden" }}>
+        {toast && (
+          <div className="hud-badge ok" style={{ justifyContent: "center", padding: "6px 10px", fontSize: 11, flexShrink: 0 }}>
+            {toast}
+          </div>
+        )}
+
+        {/* TAB 1: CLEAN ARC REACTOR + LIVE VOICE (EXACT SAME VOICE AS PC!) */}
+        {tab === "voice" && (
+          <div style={{ flex: 1, minHeight: 0, display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
+            {/* Native Mobile Quick Hardware Bar */}
+            <div style={{ width: "100%", display: "flex", alignItems: "center", justifyContent: "center", gap: 6, flexWrap: "wrap", flexShrink: 0 }}>
+              <button
+                type="button"
+                className={`hud-btn ${torchOn ? "active" : ""}`}
+                style={{ padding: "5px 9px", fontSize: 10.5 }}
+                onClick={() => {
+                  buzz();
+                  const next = !torchOn;
+                  setTorchOn(next);
+                  window.AndroidJarvis?.setFlashlight?.(next);
+                  notify(next ? "Fener açıldı" : "Fener kapatıldı");
+                }}
+              >
+                <Flashlight size={12} /> {torchOn ? "Fener Açık" : "Fener"}
+              </button>
+              <button
+                type="button"
+                className="hud-btn"
+                style={{ padding: "5px 9px", fontSize: 10.5 }}
+                onClick={() => {
+                  buzz();
+                  const modes = ["normal", "vibrate", "silent"];
+                  const labels = ["Sesli", "Titreşim", "Sessiz"];
+                  const nextIdx = (ringerIdx + 1) % 3;
+                  setRingerIdx(nextIdx);
+                  window.AndroidJarvis?.setRingerMode?.(modes[nextIdx]);
+                  notify(`Mod: ${labels[nextIdx]}`);
+                }}
+              >
+                <Volume2 size={12} /> {["Sesli", "Titreşim", "Sessiz"][ringerIdx]}
+              </button>
+              {battery && (
+                <span className="hud-badge" style={{ fontSize: 10, padding: "4px 8px" }}>
+                  <BatteryCharging size={11} /> %{battery.level}{battery.charging ? " ⚡" : ""}
+                </span>
+              )}
+              <button
+                type="button"
+                className="hud-btn ultron"
+                style={{ padding: "5px 9px", fontSize: 10.5 }}
+                onClick={() => {
+                  buzz();
+                  onTriggerClash?.();
+                  notify("V.E.C.T.O.R. ⚔️ V.O.I.D. kapışması başladı!");
+                }}
+              >
+                <Swords size={12} /> Kapışma
+              </button>
+              {typeof window !== "undefined" &&
+                window.AndroidJarvis?.openAccessibilitySettings &&
+                !window.AndroidJarvis?.isAutoWhatsAppEnabled?.() && (
+                  <button
+                    type="button"
+                    className="hud-btn emerald"
+                    style={{ padding: "5px 9px", fontSize: 10 }}
+                    onClick={() => {
+                      buzz();
+                      window.AndroidJarvis.openAccessibilitySettings();
+                      notify("Erişilebilirlikten V.E.C.T.O.R. Oto-Gönderici'yi aç!");
+                    }}
+                  >
+                    Oto-WA Aç
+                  </button>
+                )}
+            </div>
+
+            <div style={{ flex: 1, minHeight: 0, display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: 14 }}>
+              <JarvisCoreCanvas
+                state={effectiveState}
+                chip={chip}
+                liveActive={Boolean(pcOnline && geminiLive?.connected)}
+                size={235}
+                micLevel={pcOnline && geminiLive?.connected ? geminiLive.liveMicLevel : voice.micLevel}
+                onClick={handleMobileVoiceClick}
+              />
+              <div
+                style={{
+                  maxWidth: 340,
+                  textAlign: "center",
+                  fontSize: 13,
+                  lineHeight: 1.45,
+                  color: "var(--text-bright)",
+                  padding: "0 10px",
+                }}
+              >
+                {subtitleText}
+              </div>
+            </div>
+
+            <form
+              onSubmit={handleSubmit}
+              className="hud-panel"
+              style={{ width: "100%", padding: 6, display: "flex", alignItems: "center", gap: 6, flexShrink: 0 }}
+            >
+              <button
+                type="button"
+                className={`hud-btn ${isListeningNow ? "emerald" : "active"}`}
+                style={{ padding: "9px 11px", flexShrink: 0 }}
+                onClick={handleMobileVoiceClick}
+              >
+                {isListeningNow ? <MicOff size={15} /> : <Mic size={15} />}
+                <span className="mono" style={{ fontSize: 10.5 }}>
+                  {pcOnline && geminiLive?.connected ? "LIVE" : pcOnline && hasGeminiLive ? "LIVE" : "KONUŞ"}
+                </span>
+              </button>
+              <input
+                className="hud-input"
+                style={{ border: "none", background: "transparent", padding: "7px 4px", minWidth: 0 }}
+                placeholder="Komut yaz veya konuş..."
+                value={input}
+                onChange={(e) => setInput(e.target.value)}
+              />
+              {pcOnline && (
+                <button
+                  type="button"
+                  className={`hud-btn ${geminiLive?.screenVision ? "emerald" : ""}`}
+                  style={{ padding: "9px 9px", flexShrink: 0 }}
+                  onClick={() => {
+                    if (geminiLive?.connected) geminiLive.toggleLiveScreenVision();
+                    else onSendCommand("Ekranıma bak, ekranda ne var?", "mobile");
+                  }}
+                  title="PC Ekranını AI'a Göster"
+                >
+                  <Eye size={14} />
+                </button>
+              )}
+              <button type="submit" className="hud-btn active" style={{ padding: "9px 11px", flexShrink: 0 }}>
+                <Send size={14} />
+              </button>
+            </form>
+          </div>
+        )}
+
+        {/* TAB 2: CHAT & CODE FEED */}
+        {tab === "chat" && (
+          <div style={{ flex: 1, minHeight: 0, display: "flex", flexDirection: "column", gap: 8 }}>
+            <div className="hud-panel" style={{ flex: 1, minHeight: 0, padding: 10, display: "flex", flexDirection: "column" }}>
+              <CommandFeed messages={messages} />
+            </div>
+            <form onSubmit={handleSubmit} style={{ display: "flex", gap: 6, flexShrink: 0 }}>
+              <input
+                className="hud-input"
+                placeholder="Mesaj veya kod isteği yaz..."
+                value={input}
+                onChange={(e) => setInput(e.target.value)}
+              />
+              <button type="submit" className="hud-btn active" style={{ padding: "0 13px" }}>
+                <Send size={14} />
+              </button>
+            </form>
+          </div>
+        )}
+
+        {/* TAB 3: LIVE PC SCREEN VIEW & TOUCH CONTROL */}
+        {tab === "screen" && (
+          !pcOnline ? (
+            <div className="hud-panel" style={{ flex: 1, padding: 20, display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: 12, textAlign: "center" }}>
+              <Monitor size={34} color="var(--amber)" />
+              <div className="mono" style={{ fontSize: 13, color: "var(--amber)" }}>PC ŞU AN KAPALI</div>
+              <button className="hud-btn emerald" style={{ padding: "10px 16px" }} onClick={triggerWake}>
+                <Zap size={15} /> PC'Yİ UYANDIR
+              </button>
+            </div>
+          ) : (
+            <div
+              className="hud-panel"
+              style={
+                fullscreenScreen
+                  ? { position: "fixed", inset: 0, zIndex: 80, padding: 6, borderRadius: 0, display: "flex", flexDirection: "column", background: "#010a0a" }
+                  : { flex: 1, minHeight: 0, padding: 8, display: "flex", flexDirection: "column" }
+              }
+            >
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 6 }}>
+                <span className="hud-title">CANLI PC EKRANI (DOKUN & KULLAN)</span>
+                <button
+                  className={`hud-btn ${fullscreenScreen ? "active" : ""}`}
+                  style={{ padding: "4px 9px", fontSize: 10.5 }}
+                  onClick={() => {
+                    buzz();
+                    setFullscreenScreen((v) => !v);
+                  }}
+                >
+                  {fullscreenScreen ? "Küçült" : "Tam Ekran"}
+                </button>
+              </div>
+              <RemoteScreen compact={!fullscreenScreen} />
+            </div>
+          )
+        )}
+
+        {/* TAB 3.5: BUILT-IN IN-APP BROWSER */}
+        {tab === "browser" && (
+          <div style={{ flex: 1, minHeight: 0 }}>
+            <InAppBrowser initialUrl={browserUrl || "https://tr.wikipedia.org"} />
+          </div>
+        )}
+
+        {/* TAB 4: STANDALONE MOBILE SUPER HUB + PC APPS + SMART MODES + MEDIA + POWER */}
+        {tab === "apps" && (
+          <div className="scroll-thin" style={{ flex: 1, minHeight: 0, display: "flex", flexDirection: "column", gap: 10 }}>
+            <MobileSuperHub onNotify={notify} onOpenHoloRoute={onOpenHoloRoute} />
+            {pcOnline && (
+              <>
+                <div className="hud-panel" style={{ padding: 11 }}>
+                  <PcControlCenter onToast={notify} />
+                </div>
+                <div className="hud-panel" style={{ padding: 11, display: "flex", flexDirection: "column", gap: 8 }}>
+                  <div className="hud-title">AKILLI PC MODLARI</div>
+                  <div style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr) minmax(0, 1fr)", gap: 6 }}>
+                    {[
+                      { id: "gaming", label: "Oyun Modu" },
+                      { id: "work", label: "Çalışma" },
+                      { id: "night", label: "Gece / Chill" },
+                      { id: "focus", label: "Odak / Sessiz" },
+                    ].map((m) => (
+                      <button
+                        key={m.id}
+                        className="hud-btn active"
+                        style={{ padding: "9px 6px" }}
+                        onClick={async () => {
+                          buzz();
+                          const r = await apiFetch("/api/macro", { method: "POST", body: JSON.stringify({ mode: m.id }) });
+                          notify(`${m.label}: ${(r.actions || []).join(", ")}`);
+                        }}
+                      >
+                        <Zap size={12} /> {m.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="hud-panel" style={{ padding: 11, display: "flex", flexDirection: "column", gap: 8 }}>
+                  <div className="hud-title">
+                    <AppWindow size={13} /> PC UYGULAMALARI ({installedApps.length})
+                  </div>
+                  <div style={{ position: "relative" }}>
+                    <Search size={13} color="var(--text-dim)" style={{ position: "absolute", left: 10, top: 10 }} />
+                    <input
+                      className="hud-input"
+                      style={{ paddingLeft: 30, paddingTop: 7, paddingBottom: 7, fontSize: 12 }}
+                      placeholder="Uygulama veya oyun ara..."
+                      value={appSearch}
+                      onChange={(e) => setAppSearch(e.target.value)}
+                    />
+                  </div>
+                  <div className="scroll-thin" style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr) minmax(0, 1fr)", gap: 6, maxHeight: 200 }}>
+                    {installedApps.slice(0, 30).map((app) => (
+                      <button
+                        key={app.name}
+                        className="hud-btn"
+                        style={{ padding: "8px 8px", justifyContent: "flex-start", overflow: "hidden", whiteSpace: "nowrap" }}
+                        onClick={async () => {
+                          await executeDirectTool("open_app", { name: app.name });
+                          notify(`${app.name} başlatıldı`);
+                        }}
+                      >
+                        <span style={{ overflow: "hidden", textOverflow: "ellipsis" }}>{app.name}</span>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="hud-panel" style={{ padding: 11, display: "flex", flexDirection: "column", gap: 8 }}>
+                  <div className="hud-title">SES & MEDYA</div>
+                  <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                    <Volume2 size={15} color="var(--cyan)" />
+                    <input
+                      type="range"
+                      min={0}
+                      max={100}
+                      value={volume}
+                      onChange={(e) => setVolume(Number(e.target.value))}
+                      onTouchEnd={() => executeDirectTool("set_volume", { percent: volume })}
+                      onMouseUp={() => executeDirectTool("set_volume", { percent: volume })}
+                      style={{ flex: 1, accentColor: "var(--cyan)" }}
+                    />
+                    <span className="mono" style={{ fontSize: 11.5, width: 34 }}>{volume}%</span>
+                  </div>
+                  <div style={{ display: "grid", gridTemplateColumns: "repeat(3, minmax(0, 1fr))", gap: 6 }}>
+                    <button className="hud-btn" onClick={() => executeDirectTool("media_control", { action: "prev" })}>
+                      <SkipBack size={14} />
+                    </button>
+                    <button className="hud-btn active" onClick={() => executeDirectTool("media_control", { action: "play_pause" })}>
+                      <Play size={14} />
+                    </button>
+                    <button className="hud-btn" onClick={() => executeDirectTool("media_control", { action: "next" })}>
+                      <SkipForward size={14} />
+                    </button>
+                  </div>
+                </div>
+              </>
+            )}
+
+            <div className="hud-panel" style={{ padding: 11, display: "flex", flexDirection: "column", gap: 8 }}>
+              <div className="hud-title">GÜÇ KONTROLÜ</div>
+              <div style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr) minmax(0, 1fr)", gap: 6 }}>
+                <button className="hud-btn" onClick={() => triggerPower("lock", "Kilitle")}>
+                  <Lock size={13} /> Kilitle
+                </button>
+                <button className="hud-btn" onClick={() => triggerPower("sleep", "Uyku")}>
+                  <Moon size={13} /> Uyut
+                </button>
+                <button className="hud-btn danger" onClick={() => triggerPower("restart", "Yeniden Başlat")}>
+                  <RotateCcw size={13} /> Yeniden Başlat
+                </button>
+                <button className="hud-btn danger" onClick={() => triggerPower("shutdown", "Kapat")}>
+                  <Power size={13} /> Kapat
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+      </main>
+
+      {/* Zero-Drift 5-Tab Bottom Nav */}
+      <nav
+        style={{
+          display: "grid",
+          gridTemplateColumns: "repeat(5, minmax(0, 1fr))",
+          borderTop: "1px solid var(--border-hud)",
+          background: "rgba(1, 10, 10, 0.96)",
+          paddingBottom: "env(safe-area-inset-bottom, 0px)",
+        }}
+      >
+        {[
+          { id: "voice", label: "LIVE", icon: Mic },
+          { id: "chat", label: "Sohbet", icon: MessageSquare },
+          { id: "screen", label: "PC Ekran", icon: Monitor },
+          { id: "browser", label: "Tarayıcı", icon: Globe },
+          { id: "apps", label: "Kontrol", icon: Power },
+        ].map(({ id, label, icon: Icon }) => {
+          const active = tab === id;
+          return (
+            <button
+              key={id}
+              onClick={() => setTab(id)}
+              style={{
+                background: active ? "var(--accent-glow)" : "transparent",
+                border: "none",
+                borderTop: active ? "2px solid var(--cyan)" : "2px solid transparent",
+                color: active ? "var(--cyan)" : "var(--text-dim)",
+                display: "flex",
+                flexDirection: "column",
+                alignItems: "center",
+                justifyContent: "center",
+                gap: 3,
+                fontSize: 10.5,
+                fontWeight: 700,
+                cursor: "pointer",
+                minWidth: 0,
+              }}
+            >
+              <Icon size={17} />
+              <span style={{ whiteSpace: "nowrap" }}>{label}</span>
+            </button>
+          );
+        })}
+      </nav>
+    </div>
+  );
+}

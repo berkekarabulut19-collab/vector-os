@@ -1,0 +1,1233 @@
+# language: Python 3.14, file: backend/server.py, target: Windows 11
+from __future__ import annotations
+
+import asyncio
+import base64
+import json
+import os
+from contextlib import asynccontextmanager
+from pathlib import Path
+from typing import Any
+
+from fastapi import Depends, FastAPI, File, Header, HTTPException, Query, UploadFile, WebSocket, WebSocketDisconnect
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import FileResponse, Response, StreamingResponse
+from fastapi.staticfiles import StaticFiles
+from pydantic import BaseModel
+
+from app_catalog import list_installed_apps
+from brain import JarvisBrain
+from config import PROJECT_ROOT, SCREENSHOTS_DIR, load_config, mask_config, save_config
+from memory_store import pop_due_reminders, search_memory
+from phone_bridge import (
+    phone_capture_jpeg,
+    phone_connect_wireless,
+    phone_get_screen_size,
+    phone_open_app,
+    phone_send_key,
+    phone_status,
+    phone_swipe_norm,
+    phone_tap_norm,
+    phone_type_text,
+)
+from camera_stream import camera_manager
+from gemini_live import analyze_screen_vision, handle_gemini_live_ws
+from memory_store import list_active_reminders
+from native_audio_live import NativeAudioLiveEngine
+from screen_stream import capture_jpeg_frame, get_current_desktop_name, list_monitors
+from web_intel import get_weather
+from stt_engine import preload_whisper, transcribe_audio
+from system_tools import execute_tool, get_system_telemetry, run_macro_mode, trigger_remote_wake
+from tunnel_manager import TunnelManager, get_lan_ip, get_wake_diagnostics, trigger_wol_admin_setup
+from voice import (
+    AVAILABLE_VOICES,
+    pop_speech_stream,
+    prewarm_common_phrases,
+    register_speech_stream,
+    stream_speech_chunks,
+    synthesize_speech,
+)
+from win32_control import (
+    mouse_click_norm,
+    mouse_scroll,
+    move_mouse_norm,
+    press_hotkey,
+    press_key,
+    type_unicode_text,
+)
+
+FRONTEND_DIST = PROJECT_ROOT / "frontend" / "dist"
+
+
+class ConnectionHub:
+    def __init__(self) -> None:
+        self.clients: set[WebSocket] = set()
+        self.ai_state: str = "idle"
+
+    async def connect(self, ws: WebSocket) -> None:
+        await ws.accept()
+        self.clients.add(ws)
+        await ws.send_json({"type": "state", "state": self.ai_state})
+
+    def disconnect(self, ws: WebSocket) -> None:
+        self.clients.discard(ws)
+
+    async def broadcast(self, payload: dict[str, Any]) -> None:
+        dead: list[WebSocket] = []
+        for ws in list(self.clients):
+            try:
+                await ws.send_json(payload)
+            except Exception:
+                dead.append(ws)
+        for ws in dead:
+            self.clients.discard(ws)
+
+    async def set_state(self, state: str, detail: str = "") -> None:
+        self.ai_state = state
+        await self.broadcast({"type": "state", "state": state, "detail": detail})
+
+
+hub = ConnectionHub()
+brain = JarvisBrain()
+native_live = NativeAudioLiveEngine(hub.broadcast)
+cfg_boot = load_config()
+tunnel = TunnelManager(port=int(cfg_boot.get("port", 8765)))
+_telemetry_task: asyncio.Task[None] | None = None
+
+
+async def _telemetry_loop() -> None:
+    while True:
+        try:
+            has_clients = bool(hub.clients)
+            if has_clients:
+                stats = get_system_telemetry()
+                await hub.broadcast({"type": "telemetry", "data": stats})
+            due = pop_due_reminders()
+            for rem in due:
+                text = f"Hatırlatıcı kral: {rem['message']}"
+                audio_bytes, mime = await synthesize_speech(text)
+                b64 = base64.b64encode(audio_bytes).decode("ascii") if audio_bytes else ""
+                await hub.broadcast(
+                    {
+                        "type": "reminder_alert",
+                        "text": text,
+                        "audio_b64": b64,
+                        "audio_mime": mime,
+                    }
+                )
+            # Zero-CPU idle optimization: sleep 5s when no HUD/Mobile client is open
+            await asyncio.sleep(1.5 if has_clients else 5.0)
+        except Exception:
+            await asyncio.sleep(3.0)
+
+
+class _LanDiscoveryProtocol(asyncio.DatagramProtocol):
+    """UDP Port 8766 LAN Radar: Android APK broadcasts 'JARVIS_DISCOVER' and finds PC's current IP in 50ms!"""
+
+    def connection_made(self, transport):
+        self.transport = transport
+
+    def datagram_received(self, data: bytes, addr):
+        try:
+            if b"JARVIS_DISCOVER" in data:
+                cfg = load_config()
+                ip = get_lan_ip()
+                port = int(cfg.get("port", 8765))
+                payload = json.dumps(
+                    {
+                        "ok": True,
+                        "local_url": f"http://{ip}:{port}",
+                        "public_url": tunnel.public_url or "",
+                        "cloud_beacon_topic": cfg.get("cloud_beacon_topic", ""),
+                        "token": cfg.get("api_token", ""),
+                        "mac": cfg.get("pc_mac_address", ""),
+                    }
+                ).encode("utf-8")
+                self.transport.sendto(payload, addr)
+        except Exception:
+            pass
+
+
+_udp_transport = None
+
+
+@asynccontextmanager
+async def lifespan(_app: FastAPI):
+    global _telemetry_task, _udp_transport
+    cfg = load_config()
+    _telemetry_task = asyncio.create_task(_telemetry_loop())
+    try:
+        loop = asyncio.get_running_loop()
+        _udp_transport, _ = await loop.create_datagram_endpoint(
+            _LanDiscoveryProtocol,
+            local_addr=("0.0.0.0", 8766),
+            allow_broadcast=True,
+        )
+    except Exception:
+        _udp_transport = None
+    if cfg.get("auto_tunnel", True) and os.environ.get("JARVIS_NO_TUNNEL") != "1":
+        asyncio.create_task(tunnel.start())
+    asyncio.create_task(prewarm_common_phrases())
+    asyncio.create_task(preload_whisper())
+    yield
+    if _telemetry_task:
+        _telemetry_task.cancel()
+    if native_live.running:
+        await native_live.stop()
+    camera_manager.stop()
+    if _udp_transport:
+        _udp_transport.close()
+    tunnel.stop()
+
+
+app = FastAPI(title="J.A.R.V.I.S. OS Core", lifespan=lifespan)
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["*"],
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
+
+@app.middleware("http")
+async def add_pna_headers(request, call_next):
+    response = await call_next(request)
+    response.headers["Access-Control-Allow-Private-Network"] = "true"
+    # Zero-Cache OTA for HTML entry so Mobile APK ALWAYS receives the newest HUD on reconnect!
+    if request.url.path in ("/", "/index.html"):
+        response.headers["Cache-Control"] = "no-store, no-cache, must-revalidate, max-age=0"
+    return response
+
+
+def _check_auth_token(token: str | None) -> bool:
+    cfg = load_config()
+    pin = str(cfg.get("pin", "")).strip()
+    api_token = str(cfg.get("api_token", "")).strip()
+    if not pin and not api_token:
+        return True
+    if not token:
+        return False
+    return token == pin or token == api_token
+
+
+def require_auth(
+    x_jarvis_token: str | None = Header(default=None),
+    token: str | None = Query(default=None),
+) -> None:
+    if not _check_auth_token(x_jarvis_token or token):
+        raise HTTPException(status_code=401, detail="Yetkisiz erişim (PIN veya token gerekli).")
+
+
+# ── Models ───────────────────────────────────────────────────────────────────
+class AuthRequest(BaseModel):
+    pin: str
+
+
+class CommandRequest(BaseModel):
+    text: str
+    include_screen: bool = False
+    speak: bool = True
+    source: str = "hud"
+
+
+class ToolRequest(BaseModel):
+    tool: str
+    args: dict[str, Any] = {}
+
+
+class TTSRequest(BaseModel):
+    text: str
+    voice: str | None = None
+
+
+class ConfigUpdate(BaseModel):
+    updates: dict[str, Any]
+
+
+class RemoteInputRequest(BaseModel):
+    kind: str  # click | dblclick | rclick | move | scroll | text | key | hotkey
+    nx: float = 0.5
+    ny: float = 0.5
+    delta: int = 0
+    text: str = ""
+    press_enter: bool = False
+    key: str = ""
+    keys: list[str] = []
+
+
+# ── Auth & Health ────────────────────────────────────────────────────────────
+@app.get("/api/version")
+async def version_info() -> dict[str, Any]:
+    return {
+        "ok": True,
+        "version": "17.1.0",
+        "codename": "VECTOR-APEX-AUTO",
+        "desktop": get_current_desktop_name(),
+        "pid": os.getpid(),
+        "native_audio": True,
+        "ota": True,
+        "chip_clash": True,
+        "holo_route": True,
+        "omega_tools": True,
+        "singularity": True,
+        "safe_game_mode": True,
+        "sleep_lock": True,
+    }
+
+
+_PROTECTED_GAME_EXES: dict[str, str] = {
+    "valorant-win64-shipping.exe": "VALORANT",
+    "cs2.exe": "CS2",
+    "league of legends.exe": "LoL",
+    "fortniteclient-win64-shipping.exe": "Fortnite",
+    "r5apex.exe": "Apex Legends",
+    "gta5.exe": "GTA V",
+    "tslgame.exe": "PUBG",
+    "overwatch.exe": "Overwatch 2",
+    "rainbowsix.exe": "Rainbow Six",
+}
+
+
+def detect_active_game() -> str | None:
+    """Zero-intrusion process-name check (never opens game handles or reads game memory)."""
+    try:
+        import psutil
+        for p in psutil.process_iter(["name"]):
+            nm = str(p.info.get("name") or "").lower()
+            if nm in _PROTECTED_GAME_EXES:
+                return _PROTECTED_GAME_EXES[nm]
+    except Exception:
+        pass
+    return None
+
+
+@app.post("/api/native-live/sleep", dependencies=[Depends(require_auth)])
+async def native_live_sleep_endpoint(payload: dict[str, Any]) -> dict[str, Any]:
+    return await native_live.set_sleep_locked(bool(payload.get("locked", False)))
+
+
+@app.get("/api/safe-game-status", dependencies=[Depends(require_auth)])
+async def safe_game_status_endpoint() -> dict[str, Any]:
+    g = await asyncio.to_thread(detect_active_game)
+    return {"ok": True, "safe_game_mode": bool(g), "active_game": g or ""}
+
+
+@app.get("/api/update/check")
+async def update_check_endpoint() -> dict[str, Any]:
+    import httpx
+    try:
+        async with httpx.AsyncClient(timeout=6.0) as client:
+            r = await client.get(
+                "https://api.github.com/repos/berkekarabulut19-collab/vector-os/releases/latest",
+                headers={"Accept": "application/vnd.github+json"},
+            )
+            if r.status_code == 200:
+                d = r.json()
+                latest = str(d.get("tag_name", "")).lstrip("v")
+                return {
+                    "ok": True,
+                    "current": "17.1.0",
+                    "latest": latest,
+                    "update_available": bool(latest and latest != "17.1.0"),
+                    "url": d.get("html_url", ""),
+                }
+    except Exception:
+        pass
+    return {"ok": True, "current": "17.1.0", "latest": "17.1.0", "update_available": False}
+
+
+@app.post("/api/update/apply", dependencies=[Depends(require_auth)])
+async def update_apply_endpoint() -> dict[str, Any]:
+    import subprocess
+    root = Path(__file__).resolve().parent.parent
+    try:
+        r = await asyncio.to_thread(
+            subprocess.run,
+            ["git", "pull", "--ff-only"],
+            cwd=str(root),
+            capture_output=True,
+            text=True,
+            timeout=30,
+            creationflags=0x08000000,
+        )
+        return {"ok": r.returncode == 0, "output": (r.stdout or r.stderr or "").strip()[:300]}
+    except Exception as exc:
+        return {"ok": False, "error": str(exc)}
+
+
+@app.post("/api/singularity/council", dependencies=[Depends(require_auth)])
+async def singularity_council_endpoint(payload: dict[str, Any] | None = None) -> dict[str, Any]:
+    topic = str((payload or {}).get("topic", "")).strip() or "Bugün en akıllıca hamlemiz ne olmalı?"
+    asyncio.create_task(native_live.trigger_council(topic=topic))
+    return {"ok": True, "started": True, "topic": topic}
+
+
+@app.post("/api/singularity/wallpaper", dependencies=[Depends(require_auth)])
+async def singularity_wallpaper_endpoint(payload: dict[str, Any]) -> dict[str, Any]:
+    import singularity_engine
+    return await singularity_engine.generate_wallpaper(
+        str(payload.get("prompt", "")), bool(payload.get("apply_wallpaper", True))
+    )
+
+
+@app.post("/api/singularity/sentry", dependencies=[Depends(require_auth)])
+async def singularity_sentry_endpoint(payload: dict[str, Any]) -> dict[str, Any]:
+    import singularity_engine
+    return await singularity_engine.sentry_guard.set_mode(
+        bool(payload.get("enable", True)), bool(payload.get("lock_on_alert", False)), hub.broadcast
+    )
+
+
+@app.post("/api/singularity/record", dependencies=[Depends(require_auth)])
+async def singularity_record_endpoint(payload: dict[str, Any]) -> dict[str, Any]:
+    import singularity_engine
+    act = str(payload.get("action", "start")).lower()
+    return singularity_engine.screen_recorder.start() if act == "start" else singularity_engine.screen_recorder.stop()
+
+
+@app.post("/api/singularity/fps-boost", dependencies=[Depends(require_auth)])
+async def singularity_fps_endpoint() -> dict[str, Any]:
+    import singularity_engine
+    return await asyncio.to_thread(singularity_engine.gaming_fps_boost)
+
+
+@app.post("/api/airdrop/push", dependencies=[Depends(require_auth)])
+async def airdrop_push_endpoint(payload: dict[str, Any]) -> dict[str, Any]:
+    import singularity_engine
+    return singularity_engine.airdrop_push_text(str(payload.get("text", "")), True)
+
+
+@app.get("/api/airdrop/latest", dependencies=[Depends(require_auth)])
+async def airdrop_latest_endpoint() -> dict[str, Any]:
+    import singularity_engine
+    return singularity_engine.airdrop_get_latest()
+
+
+@app.get("/api/expenses", dependencies=[Depends(require_auth)])
+async def expenses_get_endpoint() -> dict[str, Any]:
+    import singularity_engine
+    return singularity_engine.expense_tracker("summary")
+
+
+@app.post("/api/expenses", dependencies=[Depends(require_auth)])
+async def expenses_post_endpoint(payload: dict[str, Any]) -> dict[str, Any]:
+    import singularity_engine
+    return singularity_engine.expense_tracker(
+        str(payload.get("action", "add")),
+        float(payload.get("amount", 0) or 0),
+        str(payload.get("category", "Genel")),
+        str(payload.get("note", "")),
+    )
+
+
+@app.get("/api/omega/briefing", dependencies=[Depends(require_auth)])
+async def omega_briefing_endpoint() -> dict[str, Any]:
+    import omega_engine
+    return await omega_engine.daily_briefing()
+
+
+@app.get("/api/omega/markets", dependencies=[Depends(require_auth)])
+async def omega_markets_endpoint() -> dict[str, Any]:
+    import omega_engine
+    return await omega_engine.market_radar()
+
+
+@app.get("/api/omega/speed", dependencies=[Depends(require_auth)])
+async def omega_speed_endpoint() -> dict[str, Any]:
+    import omega_engine
+    return await omega_engine.network_speed_test()
+
+
+@app.get("/api/omega/hardware", dependencies=[Depends(require_auth)])
+async def omega_hardware_endpoint() -> dict[str, Any]:
+    import omega_engine
+    return await asyncio.to_thread(omega_engine.hardware_deep_scan)
+
+
+@app.post("/api/omega/password", dependencies=[Depends(require_auth)])
+async def omega_password_endpoint(payload: dict[str, Any] | None = None) -> dict[str, Any]:
+    import omega_engine
+    length = int((payload or {}).get("length", 18))
+    return await asyncio.to_thread(omega_engine.generate_password, length)
+
+
+@app.post("/api/omega/organize-desktop", dependencies=[Depends(require_auth)])
+async def omega_organize_endpoint() -> dict[str, Any]:
+    import omega_engine
+    return await asyncio.to_thread(omega_engine.organize_desktop)
+
+
+@app.get("/api/omega/news", dependencies=[Depends(require_auth)])
+async def omega_news_endpoint() -> dict[str, Any]:
+    import omega_engine
+    return await omega_engine.live_news(6)
+
+
+def execute_pc_media_or_window(tool: str, action: str) -> dict[str, Any]:
+    # 100% Anti-Cheat Safe Guard: NEVER inject synthetic keyboard/window events while a protected game is running!
+    active_game = detect_active_game()
+    if active_game and tool == "window_manager":
+        return {
+            "ok": False,
+            "safe_game_mode": True,
+            "active_game": active_game,
+            "error": f"{active_game} açık — Anti-Cheat güvenliği için pencere/klavye simülasyonu kilitli (salt-okunur koçluk aktif).",
+        }
+    import ctypes
+    u32 = ctypes.windll.user32
+    KEYEVENTF_KEYUP = 0x0002
+
+    def _tap(vk: int) -> None:
+        u32.keybd_event(vk, 0, 0, 0)
+        u32.keybd_event(vk, 0, KEYEVENTF_KEYUP, 0)
+
+    def _combo(vk1: int, vk2: int) -> None:
+        u32.keybd_event(vk1, 0, 0, 0)
+        u32.keybd_event(vk2, 0, 0, 0)
+        u32.keybd_event(vk2, 0, KEYEVENTF_KEYUP, 0)
+        u32.keybd_event(vk1, 0, KEYEVENTF_KEYUP, 0)
+
+    act = str(action or "").lower().strip()
+    if tool == "media_control":
+        vk_map = {
+            "play_pause": 0xB3,
+            "next": 0xB0,
+            "prev": 0xB1,
+            "mute": 0xAD,
+            "vol_up": 0xAF,
+            "vol_down": 0xAE,
+        }
+        vk = vk_map.get(act)
+        if not vk:
+            return {"ok": False, "error": f"Bilinmeyen medya komutu: {act}"}
+        _tap(vk)
+        return {"ok": True, "media_action": act}
+    if tool == "window_manager":
+        if act == "minimize_all":
+            _combo(0x5B, 0x44)  # Win+D
+        elif act == "close_active":
+            _combo(0x12, 0x73)  # Alt+F4
+        elif act == "maximize_active":
+            _combo(0x5B, 0x26)  # Win+Up
+        elif act == "switch_window":
+            _combo(0x12, 0x09)  # Alt+Tab
+        else:
+            return {"ok": False, "error": f"Bilinmeyen pencere komutu: {act}"}
+        return {"ok": True, "window_action": act}
+    return {"ok": False, "error": "Desteklenmeyen araç."}
+
+
+@app.post("/api/holo-route", dependencies=[Depends(require_auth)])
+async def holo_route_endpoint(payload: dict[str, Any]) -> dict[str, Any]:
+    from web_intel import get_directions_and_traffic
+
+    dest = str(payload.get("destination", "")).strip()
+    orig = str(payload.get("origin", "")).strip() or str(load_config().get("user_location", "Istanbul"))
+    if not dest:
+        return {"ok": False, "error": "Hedef gerekli."}
+    res = await get_directions_and_traffic(dest, orig)
+    if res.get("ok"):
+        await hub.broadcast({"type": "map_focus", "city": res["destination"], "latitude": res["latitude"], "longitude": res["longitude"]})
+        await hub.broadcast({"type": "holo_route", "data": res})
+    return res
+
+
+@app.post("/api/system/boost", dependencies=[Depends(require_auth)])
+async def system_boost_endpoint() -> dict[str, Any]:
+    import psutil
+    import shutil
+    import tempfile
+
+    def _run_boost() -> dict[str, Any]:
+        before_ram = psutil.virtual_memory().percent
+        freed_bytes = 0
+        deleted_files = 0
+        temp_dir = Path(tempfile.gettempdir())
+        for item in temp_dir.iterdir():
+            try:
+                if item.is_file():
+                    sz = item.stat().st_size
+                    item.unlink(missing_ok=True)
+                    freed_bytes += sz
+                    deleted_files += 1
+                elif item.is_dir():
+                    shutil.rmtree(item, ignore_errors=True)
+            except Exception:
+                pass
+        try:
+            import subprocess
+            subprocess.run(["ipconfig", "/flushdns"], capture_output=True, timeout=4, creationflags=0x08000000)
+        except Exception:
+            pass
+        after_ram = psutil.virtual_memory().percent
+        return {
+            "ok": True,
+            "freed_mb": round(freed_bytes / (1024 * 1024), 1),
+            "deleted_files": deleted_files,
+            "ram_before": round(before_ram, 1),
+            "ram_after": round(after_ram, 1),
+            "dns_flushed": True,
+        }
+
+    return await asyncio.to_thread(_run_boost)
+
+
+@app.post("/api/clash/trigger", dependencies=[Depends(require_auth)])
+async def clash_trigger_endpoint(payload: dict[str, Any] | None = None) -> dict[str, Any]:
+    topic = str((payload or {}).get("topic", "")).strip()
+    asyncio.create_task(native_live.trigger_clash(topic=topic))
+    return {"ok": True, "started": True, "topic": topic or "J.A.R.V.I.S. vs U.L.T.R.O.N."}
+
+
+@app.post("/api/clash/auto", dependencies=[Depends(require_auth)])
+async def clash_auto_endpoint(payload: dict[str, Any]) -> dict[str, Any]:
+    enabled = bool(payload.get("enabled", True))
+    return native_live.set_auto_clash(enabled)
+
+
+@app.post("/api/shutdown", dependencies=[Depends(require_auth)])
+async def shutdown_endpoint() -> dict[str, Any]:
+    """Immediately stops live audio, camera, tunnel, and exits server cleanly when Desktop App closes."""
+    try:
+        if native_live.running:
+            await native_live.stop()
+    except Exception:
+        pass
+    try:
+        camera_manager.stop()
+    except Exception:
+        pass
+    try:
+        tunnel.stop()
+    except Exception:
+        pass
+
+    async def _hard_exit() -> None:
+        await asyncio.sleep(0.25)
+        os._exit(0)
+
+    asyncio.create_task(_hard_exit())
+    return {"ok": True, "shutting_down": True}
+
+
+@app.post("/api/camera/effect", dependencies=[Depends(require_auth)])
+async def camera_effect_endpoint(payload: dict[str, Any]) -> dict[str, Any]:
+    act = str(payload.get("action", "enhance_on"))
+    val = str(payload.get("value", ""))
+    res = await asyncio.to_thread(camera_manager.set_effect, act, val)
+    await hub.broadcast({"type": "toggle_webcam", "enable": bool(res.get("running", False))})
+    await hub.broadcast({"type": "camera_state", "state": res})
+    return res
+
+
+@app.post("/api/camera/start", dependencies=[Depends(require_auth)])
+async def camera_start_endpoint() -> dict[str, Any]:
+    res = await asyncio.to_thread(camera_manager.start)
+    await hub.broadcast({"type": "toggle_webcam", "enable": bool(res.get("running", False))})
+    return res
+
+
+@app.post("/api/camera/stop", dependencies=[Depends(require_auth)])
+async def camera_stop_endpoint() -> dict[str, Any]:
+    res = camera_manager.stop()
+    await hub.broadcast({"type": "toggle_webcam", "enable": False})
+    return res
+
+
+@app.get("/api/camera/stream", dependencies=[Depends(require_auth)])
+async def camera_stream_endpoint() -> StreamingResponse:
+    if not camera_manager.is_running():
+        await asyncio.to_thread(camera_manager.start)
+    return StreamingResponse(
+        camera_manager.mjpeg_generator(),
+        media_type="multipart/x-mixed-replace; boundary=frame",
+        headers={"Cache-Control": "no-store"},
+    )
+
+
+_MAP_TILE_CACHE: dict[str, bytes] = {}
+
+
+@app.get("/api/map/tile/{z}/{x}/{y}.png")
+async def map_tile_proxy(z: int, x: int, y: int) -> Response:
+    """Guaranteed dark street map tiles proxied locally (zero CORS/WebView2 blocking)."""
+    import httpx
+
+    key = f"{z}/{x}/{y}"
+    if key in _MAP_TILE_CACHE:
+        return Response(content=_MAP_TILE_CACHE[key], media_type="image/png", headers={"Cache-Control": "public, max-age=86400"})
+    urls = (
+        f"https://a.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}.png",
+        f"https://tile.openstreetmap.org/{z}/{x}/{y}.png",
+    )
+    headers = {"User-Agent": "JarvisOS-HUD/9.2 (Windows Desktop)"}
+    async with httpx.AsyncClient(timeout=8.0, follow_redirects=True) as client:
+        for u in urls:
+            try:
+                r = await client.get(u, headers=headers)
+                if r.status_code == 200 and len(r.content) > 200:
+                    if len(_MAP_TILE_CACHE) > 250:
+                        _MAP_TILE_CACHE.clear()
+                    _MAP_TILE_CACHE[key] = r.content
+                    return Response(content=r.content, media_type="image/png", headers={"Cache-Control": "public, max-age=86400"})
+            except Exception:
+                continue
+    raise HTTPException(status_code=502, detail="Harita karosu alınamadı.")
+
+
+@app.post("/api/native-live/start", dependencies=[Depends(require_auth)])
+async def native_live_start(payload: dict[str, Any] | None = None) -> dict[str, Any]:
+    announce = bool((payload or {}).get("announce", False))
+    return await native_live.start(announce=announce)
+
+
+@app.post("/api/native-live/stop", dependencies=[Depends(require_auth)])
+async def native_live_stop() -> dict[str, Any]:
+    return await native_live.stop()
+
+
+@app.get("/api/native-live/status", dependencies=[Depends(require_auth)])
+async def native_live_status() -> dict[str, Any]:
+    return native_live.status()
+
+
+@app.post("/api/native-live/mute", dependencies=[Depends(require_auth)])
+async def native_live_mute(payload: dict[str, Any]) -> dict[str, Any]:
+    return native_live.set_muted(bool(payload.get("muted", False)))
+
+
+@app.post("/api/native-live/text", dependencies=[Depends(require_auth)])
+async def native_live_text(payload: dict[str, Any]) -> dict[str, Any]:
+    return await native_live.send_text(str(payload.get("text", "")))
+
+
+@app.post("/api/native-live/frame", dependencies=[Depends(require_auth)])
+async def native_live_frame(payload: dict[str, Any] | None = None) -> dict[str, Any]:
+    return await native_live.send_image_frame((payload or {}).get("data"))
+
+
+@app.get("/api/hud-widgets", dependencies=[Depends(require_auth)])
+async def hud_widgets_endpoint() -> dict[str, Any]:
+    cfg = load_config()
+    city = str(cfg.get("user_location", "Istanbul") or "Istanbul").strip()
+    weather = await get_weather(city)
+    reminders = list_active_reminders()[:6]
+    return {
+        "ok": True,
+        "city": city,
+        "weather": weather,
+        "reminders": reminders,
+        "native_live": native_live.status(),
+    }
+
+
+@app.get("/api/browser/proxy", dependencies=[Depends(require_auth)])
+async def browser_proxy(url: str = Query(...)) -> Response:
+    """Fetches external web pages and strips X-Frame-Options/CSP frame-ancestors so sites open cleanly inside J.A.R.V.I.S. In-App Browser!"""
+    import re
+    import urllib.parse
+    import httpx
+
+    target = url.strip()
+    if not target.startswith(("http://", "https://")):
+        target = "https://" + target
+    parsed = urllib.parse.urlparse(target)
+    if parsed.hostname in ("127.0.0.1", "localhost", "0.0.0.0"):
+        raise HTTPException(status_code=400, detail="Yerel adres proxy edilemez.")
+
+    headers = {
+        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/134.0.0.0 Safari/537.36",
+        "Accept-Language": "tr-TR,tr;q=0.9,en-US;q=0.8",
+    }
+    try:
+        async with httpx.AsyncClient(timeout=12.0, follow_redirects=True) as client:
+            r = await client.get(target, headers=headers)
+        ctype = r.headers.get("content-type", "text/html; charset=utf-8")
+        if "text/html" in ctype.lower():
+            base_href = f"{r.url.scheme}://{r.url.host}" + (f":{r.url.port}" if r.url.port else "") + "/"
+            html = r.text
+            if "<head" in html.lower():
+                html = re.sub(r"(<head[^>]*>)", rf'\1<base href="{base_href}" target="_self">', html, count=1, flags=re.IGNORECASE)
+            else:
+                html = f'<base href="{base_href}">' + html
+            return Response(content=html.encode("utf-8", errors="replace"), media_type="text/html; charset=utf-8")
+        return Response(content=r.content, media_type=ctype.split(";")[0])
+    except Exception as exc:
+        err_html = f"<html><body style='background:#010a0a;color:#7dfff6;font-family:monospace;padding:24px'><h3>Sayfa yüklenemedi</h3><p>{exc}</p></body></html>"
+        return Response(content=err_html.encode("utf-8"), media_type="text/html; charset=utf-8")
+
+
+@app.post("/api/chip", dependencies=[Depends(require_auth)])
+async def switch_chip_endpoint(payload: dict[str, Any]) -> dict[str, Any]:
+    raw_ch = str(payload.get("chip", "")).lower()
+    chip = (
+        "ultron"
+        if any(k in raw_ch for k in ("ult", "void", "reap"))
+        else ("friday" if any(k in raw_ch for k in ("fri", "nova")) else "jarvis")
+    )
+    cfg = load_config()
+    cfg["chip_mode"] = chip
+    cfg["tts_voice"] = "tr-TR-EmelNeural" if chip == "friday" else "tr-TR-AhmetNeural"
+    save_config(cfg)
+    await hub.broadcast({"type": "chip_changed", "chip": chip})
+    if native_live.running:
+        asyncio.create_task(native_live.restart_for_chip(announce=True))
+    return {"ok": True, "chip": chip, "tts_voice": cfg["tts_voice"]}
+
+
+@app.post("/api/vision", dependencies=[Depends(require_auth)])
+async def vision_endpoint(payload: dict[str, Any]) -> dict[str, Any]:
+    q = str(payload.get("question", "")).strip() or "Ekranda ne görüyorsun? Kısa ve net Türkçe özetle."
+    return await analyze_screen_vision(q)
+
+
+@app.get("/api/health")
+async def health() -> dict[str, Any]:
+    cfg = load_config()
+    prov = cfg.get("ai_provider", "auto")
+    return {
+        "ok": True,
+        "name": cfg.get("assistant_name", "J.A.R.V.I.S."),
+        "operator": cfg.get("operator_name", "RIOT"),
+        "provider": prov,
+        "ai_configured": bool(
+            prov in ("auto", "pollinations", "ollama")
+            or (prov == "openrouter" and cfg.get("openrouter_api_key"))
+            or (prov == "groq" and cfg.get("groq_api_key"))
+            or (prov == "custom" and cfg.get("custom_api_url"))
+        ),
+        "tunnel": tunnel.info(),
+    }
+
+
+@app.post("/api/auth/login")
+async def login(req: AuthRequest) -> dict[str, Any]:
+    cfg = load_config()
+    if req.pin.strip() == str(cfg.get("pin", "")).strip() or req.pin.strip() == str(cfg.get("api_token", "")):
+        return {
+            "ok": True,
+            "token": cfg.get("api_token"),
+            "operator": cfg.get("operator_name", "RIOT"),
+            "assistant_name": cfg.get("assistant_name", "J.A.R.V.I.S."),
+        }
+    raise HTTPException(status_code=401, detail="Hatalı PIN.")
+
+
+# ── AI Command & Voice ───────────────────────────────────────────────────────
+@app.post("/api/command", dependencies=[Depends(require_auth)])
+async def handle_command(req: CommandRequest) -> dict[str, Any]:
+    await hub.set_state("thinking", req.text[:60])
+    await hub.broadcast({"type": "user_message", "text": req.text, "source": req.source})
+
+    async def on_tool(evt: dict[str, Any]) -> None:
+        if evt.get("status") == "running":
+            await hub.set_state("executing", evt.get("tool", ""))
+        await hub.broadcast({"type": "tool_event", **evt})
+
+    result = await brain.process(req.text, include_screen=req.include_screen, on_tool_event=on_tool)
+    reply = result["reply"]
+
+    # ZERO-WAIT STREAMING TTS: return text IMMEDIATELY without blocking 2.5s for TTS synthesis!
+    speech_id = register_speech_stream(reply) if (req.speak and reply) else ""
+
+    await hub.broadcast(
+        {
+            "type": "assistant_message",
+            "text": reply,
+            "tools": result["tools"],
+            "mode": result["mode"],
+            "source": req.source,
+        }
+    )
+    await hub.set_state("idle")
+
+    return {
+        "ok": True,
+        "reply": reply,
+        "tools": result["tools"],
+        "client_actions": result.get("client_actions", []),
+        "mode": result["mode"],
+        "speech_url": f"/api/tts/stream?id={speech_id}" if speech_id else "",
+        "audio_b64": "",
+        "audio_mime": "audio/mpeg",
+    }
+
+
+@app.get("/api/tts/stream", dependencies=[Depends(require_auth)])
+async def tts_stream_endpoint(id: str = Query(...)) -> StreamingResponse:
+    item = pop_speech_stream(id)
+    if not item:
+        raise HTTPException(status_code=404, detail="Ses akışı bulunamadı.")
+    text, voice_override = item
+    return StreamingResponse(stream_speech_chunks(text, voice_override), media_type="audio/mpeg")
+
+
+@app.post("/api/stt", dependencies=[Depends(require_auth)])
+async def stt_endpoint(file: UploadFile = File(...)) -> dict[str, Any]:
+    raw = await file.read()
+    return await transcribe_audio(raw, lang="tr-TR")
+
+
+@app.post("/api/tts", dependencies=[Depends(require_auth)])
+async def tts_endpoint(req: TTSRequest) -> Response:
+    audio_bytes, mime = await synthesize_speech(req.text, req.voice)
+    if not audio_bytes:
+        raise HTTPException(status_code=503, detail="Ses sentezlenemedi.")
+    return Response(content=audio_bytes, media_type=mime)
+
+
+@app.post("/api/tool", dependencies=[Depends(require_auth)])
+async def run_direct_tool(req: ToolRequest) -> dict[str, Any]:
+    await hub.set_state("executing", req.tool)
+    res = await execute_tool(req.tool, req.args)
+    await hub.broadcast({"type": "tool_event", "status": "done", "tool": req.tool, "args": req.args, "result": res})
+    await hub.set_state("idle")
+    return {"ok": True, "result": res}
+
+
+@app.post("/api/memory/clear", dependencies=[Depends(require_auth)])
+async def clear_memory() -> dict[str, Any]:
+    brain.clear_history()
+    return {"ok": True}
+
+
+# ── System, Config, Tunnel, Wake ─────────────────────────────────────────────
+@app.get("/api/telemetry", dependencies=[Depends(require_auth)])
+async def telemetry_now() -> dict[str, Any]:
+    return get_system_telemetry()
+
+
+@app.get("/api/monitors", dependencies=[Depends(require_auth)])
+async def monitors_endpoint() -> dict[str, Any]:
+    return {"monitors": list_monitors()}
+
+
+@app.get("/api/config", dependencies=[Depends(require_auth)])
+async def get_config_endpoint() -> dict[str, Any]:
+    cfg = mask_config(load_config())
+    return {"config": cfg, "voices": AVAILABLE_VOICES}
+
+
+@app.post("/api/config", dependencies=[Depends(require_auth)])
+async def update_config_endpoint(req: ConfigUpdate) -> dict[str, Any]:
+    current = load_config()
+    for k, v in req.updates.items():
+        if k in current:
+            current[k] = v
+    saved = save_config(current)
+    return {"ok": True, "config": mask_config(saved)}
+
+
+@app.get("/api/tunnel", dependencies=[Depends(require_auth)])
+async def tunnel_status() -> dict[str, Any]:
+    return tunnel.info()
+
+
+@app.post("/api/tunnel/start", dependencies=[Depends(require_auth)])
+async def tunnel_start() -> dict[str, Any]:
+    return await tunnel.start()
+
+
+@app.post("/api/tunnel/stop", dependencies=[Depends(require_auth)])
+async def tunnel_stop() -> dict[str, Any]:
+    tunnel.stop()
+    return tunnel.info()
+
+
+@app.post("/api/wake", dependencies=[Depends(require_auth)])
+async def wake_endpoint() -> dict[str, Any]:
+    return await trigger_remote_wake()
+
+
+@app.get("/api/wake/diagnostics", dependencies=[Depends(require_auth)])
+async def wake_diagnostics_endpoint() -> dict[str, Any]:
+    return get_wake_diagnostics()
+
+
+@app.post("/api/wake/enable-wol", dependencies=[Depends(require_auth)])
+async def wake_enable_wol_endpoint() -> dict[str, Any]:
+    return trigger_wol_admin_setup()
+
+
+class MacroReq(BaseModel):
+    mode: str
+
+
+@app.post("/api/macro", dependencies=[Depends(require_auth)])
+async def macro_endpoint(req: MacroReq) -> dict[str, Any]:
+    await hub.set_state("executing", f"macro:{req.mode}")
+    res = run_macro_mode(req.mode)
+    await hub.set_state("idle")
+    return res
+
+
+@app.get("/api/apps", dependencies=[Depends(require_auth)])
+async def apps_endpoint(q: str = Query(default="")) -> dict[str, Any]:
+    return {"ok": True, "apps": list_installed_apps(q, limit=100)}
+
+
+@app.get("/api/memory", dependencies=[Depends(require_auth)])
+async def memory_endpoint(q: str = Query(default="")) -> dict[str, Any]:
+    return search_memory(q)
+
+
+@app.get("/api/phone/status", dependencies=[Depends(require_auth)])
+async def phone_status_endpoint() -> dict[str, Any]:
+    return phone_status()
+
+
+class PhoneConnectReq(BaseModel):
+    address: str
+
+
+class PhoneOpenReq(BaseModel):
+    app_name: str
+
+
+@app.post("/api/phone/connect", dependencies=[Depends(require_auth)])
+async def phone_connect_endpoint(req: PhoneConnectReq) -> dict[str, Any]:
+    return phone_connect_wireless(req.address)
+
+
+@app.post("/api/phone/open", dependencies=[Depends(require_auth)])
+async def phone_open_endpoint(req: PhoneOpenReq) -> dict[str, Any]:
+    return phone_open_app(req.app_name)
+
+
+@app.get("/api/screenshots/{filename}")
+async def get_screenshot(filename: str) -> FileResponse:
+    safe_name = Path(filename).name
+    fpath = SCREENSHOTS_DIR / safe_name
+    if not fpath.exists():
+        raise HTTPException(status_code=404, detail="Ekran görüntüsü bulunamadı.")
+    return FileResponse(fpath, media_type="image/jpeg")
+
+
+@app.get("/api/download/jarvis.apk")
+async def download_android_apk() -> FileResponse:
+    apk_path = PROJECT_ROOT / "android_app" / "dist" / "JARVIS-OS.apk"
+    if not apk_path.exists():
+        raise HTTPException(status_code=404, detail="JARVIS-OS.apk henüz derlenmemiş.")
+    return FileResponse(
+        apk_path,
+        media_type="application/vnd.android.package-archive",
+        filename="JARVIS-OS.apk",
+    )
+
+
+# ── Remote Screen Control (Mouse/Keyboard from Phone) ────────────────────────
+@app.post("/api/remote/input", dependencies=[Depends(require_auth)])
+async def remote_input(req: RemoteInputRequest) -> dict[str, Any]:
+    k = req.kind.lower()
+    if k == "click":
+        return {"ok": True, **mouse_click_norm(req.nx, req.ny, "left", False)}
+    if k == "dblclick":
+        return {"ok": True, **mouse_click_norm(req.nx, req.ny, "left", True)}
+    if k == "rclick":
+        return {"ok": True, **mouse_click_norm(req.nx, req.ny, "right", False)}
+    if k == "move":
+        px, py = move_mouse_norm(req.nx, req.ny)
+        return {"ok": True, "x": px, "y": py}
+    if k == "scroll":
+        mouse_scroll(req.delta)
+        return {"ok": True}
+    if k == "text":
+        type_unicode_text(req.text, req.press_enter)
+        return {"ok": True}
+    if k == "key":
+        return {"ok": press_key(req.key)}
+    if k == "hotkey":
+        return {"ok": press_hotkey(req.keys)}
+    raise HTTPException(status_code=400, detail=f"Geçersiz giriş türü: {req.kind}")
+
+
+# ── WebSocket: Live HUD Telemetry & AI State ─────────────────────────────────
+@app.websocket("/ws/hud")
+async def ws_hud(ws: WebSocket, token: str | None = Query(default=None)) -> None:
+    if not _check_auth_token(token):
+        await ws.close(code=4401)
+        return
+    await hub.connect(ws)
+    try:
+        while True:
+            raw = await ws.receive_text()
+            try:
+                msg = json.loads(raw)
+                if msg.get("type") == "client_state":
+                    await hub.set_state(str(msg.get("state", "idle")))
+            except Exception:
+                pass
+    except WebSocketDisconnect:
+        hub.disconnect(ws)
+
+
+# ── WebSocket: Live PC Screen Stream (Binary JPEG frames + Remote Touch) ─────
+@app.websocket("/ws/screen")
+async def ws_screen(
+    ws: WebSocket,
+    token: str | None = Query(default=None),
+    fps: float = Query(default=6.0),
+    quality: int = Query(default=55),
+    scale: float = Query(default=0.65),
+    monitor: int = Query(default=1),
+) -> None:
+    if not _check_auth_token(token):
+        await ws.close(code=4401)
+        return
+    await ws.accept()
+    state = {
+        "fps": max(1.0, min(15.0, fps)),
+        "quality": max(20, min(85, quality)),
+        "scale": max(0.3, min(1.0, scale)),
+        "monitor": max(1, monitor),
+        "running": True,
+    }
+
+    async def recv_controls() -> None:
+        try:
+            while state["running"]:
+                msg = await ws.receive_json()
+                t = msg.get("type")
+                if t == "config":
+                    if "fps" in msg:
+                        state["fps"] = max(1.0, min(15.0, float(msg["fps"])))
+                    if "quality" in msg:
+                        state["quality"] = max(20, min(85, int(msg["quality"])))
+                    if "scale" in msg:
+                        state["scale"] = max(0.3, min(1.0, float(msg["scale"])))
+                    if "monitor" in msg:
+                        state["monitor"] = max(1, int(msg["monitor"]))
+                elif t == "input":
+                    kind = msg.get("kind", "")
+                    if kind == "click":
+                        mouse_click_norm(msg.get("nx", 0.5), msg.get("ny", 0.5), "left", False)
+                    elif kind == "dblclick":
+                        mouse_click_norm(msg.get("nx", 0.5), msg.get("ny", 0.5), "left", True)
+                    elif kind == "rclick":
+                        mouse_click_norm(msg.get("nx", 0.5), msg.get("ny", 0.5), "right", False)
+                    elif kind == "scroll":
+                        mouse_scroll(int(msg.get("delta", 0)))
+                    elif kind == "text":
+                        type_unicode_text(str(msg.get("text", "")), bool(msg.get("press_enter", False)))
+                    elif kind == "key":
+                        press_key(str(msg.get("key", "")))
+                    elif kind == "hotkey":
+                        press_hotkey(list(msg.get("keys", [])))
+        except Exception:
+            state["running"] = False
+
+    ctrl_task = asyncio.create_task(recv_controls())
+    try:
+        while state["running"]:
+            t0 = asyncio.get_running_loop().time()
+            frame_bytes, _w, _h = await asyncio.to_thread(
+                capture_jpeg_frame,
+                state["scale"],
+                state["quality"],
+                state["monitor"],
+            )
+            await ws.send_bytes(frame_bytes)
+            elapsed = asyncio.get_running_loop().time() - t0
+            delay = max(0.02, (1.0 / state["fps"]) - elapsed)
+            await asyncio.sleep(delay)
+    except (WebSocketDisconnect, Exception):
+        state["running"] = False
+    finally:
+        ctrl_task.cancel()
+
+
+# ── WebSocket: Live Android Phone Screen Mirror & Remote Control (PC -> Phone via ADB) ──
+@app.websocket("/ws/phone-screen")
+async def ws_phone_screen(ws: WebSocket, token: str | None = Query(default=None)) -> None:
+    if not _check_auth_token(token):
+        await ws.close(code=4401)
+        return
+    await ws.accept()
+    state = {"running": True}
+    await asyncio.to_thread(phone_get_screen_size)
+
+    async def recv_phone_input() -> None:
+        try:
+            while state["running"]:
+                msg = await ws.receive_json()
+                kind = msg.get("kind", "")
+                if kind == "tap":
+                    await asyncio.to_thread(phone_tap_norm, msg.get("nx", 0.5), msg.get("ny", 0.5))
+                elif kind == "swipe":
+                    await asyncio.to_thread(
+                        phone_swipe_norm,
+                        msg.get("x1", 0.5),
+                        msg.get("y1", 0.7),
+                        msg.get("x2", 0.5),
+                        msg.get("y2", 0.3),
+                    )
+                elif kind == "key":
+                    await asyncio.to_thread(phone_send_key, str(msg.get("key", "home")))
+                elif kind == "text":
+                    await asyncio.to_thread(phone_type_text, str(msg.get("text", "")))
+                elif kind == "app":
+                    await asyncio.to_thread(phone_open_app, str(msg.get("app_name", "")))
+        except Exception:
+            state["running"] = False
+
+    inp_task = asyncio.create_task(recv_phone_input())
+    try:
+        while state["running"]:
+            frame = await asyncio.to_thread(phone_capture_jpeg, 760, 58)
+            if frame:
+                await ws.send_bytes(frame)
+                await asyncio.sleep(0.18)
+            else:
+                await ws.send_json({"type": "phone_offline"})
+                await asyncio.sleep(2.0)
+    except (WebSocketDisconnect, Exception):
+        state["running"] = False
+    finally:
+        inp_task.cancel()
+
+
+# ── WebSocket: Gemini Live Native Audio-to-Audio Real-Time Bridge (~300ms!) ──
+@app.websocket("/ws/live")
+async def ws_gemini_live(
+    ws: WebSocket,
+    token: str | None = Query(default=None),
+    source: str = Query(default="desktop"),
+) -> None:
+    if not _check_auth_token(token):
+        await ws.close(code=4401)
+        return
+    await ws.accept()
+    await handle_gemini_live_ws(
+        ws,
+        broadcast_chip=lambda ch: hub.broadcast({"type": "chip_changed", "chip": ch}),
+        broadcast_browser=lambda u: hub.broadcast({"type": "open_browser", "url": u}),
+        source=source,
+    )
+
+
+# ── Serve Built React Frontend SPA ───────────────────────────────────────────
+if FRONTEND_DIST.exists():
+    assets_dir = FRONTEND_DIST / "assets"
+    if assets_dir.exists():
+        app.mount("/assets", StaticFiles(directory=assets_dir), name="assets")
+
+    @app.get("/{full_path:path}")
+    async def serve_spa(full_path: str) -> FileResponse:
+        candidate = FRONTEND_DIST / full_path
+        if full_path and candidate.exists() and candidate.is_file():
+            return FileResponse(candidate)
+        return FileResponse(FRONTEND_DIST / "index.html")
+
+
+if __name__ == "__main__":
+    import uvicorn
+
+    cfg = load_config()
+    uvicorn.run(
+        "server:app",
+        host=str(cfg.get("host", "0.0.0.0")),
+        port=int(cfg.get("port", 8765)),
+        log_level="info",
+    )

@@ -1,0 +1,61 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256">
+  <defs>
+    <radialGradient id="bgGrad" cx="50%" cy="50%" r="70%">
+      <stop offset="0%" stop-color="#062222"/>
+      <stop offset="65%" stop-color="#021010"/>
+      <stop offset="100%" stop-color="#010707"/>
+    </radialGradient>
+    <radialGradient id="coreGlow" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#ffffff"/>
+      <stop offset="32%" stop-color="#7dfff6"/>
+      <stop offset="68%" stop-color="#00d4c0" stop-opacity="0.85"/>
+      <stop offset="100%" stop-color="#00d4c0" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="ringGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#7dfff6"/>
+      <stop offset="50%" stop-color="#00d4c0"/>
+      <stop offset="100%" stop-color="#007a72"/>
+    </linearGradient>
+    <filter id="neon" x="-25%" y="-25%" width="150%" height="150%">
+      <feGaussianBlur stdDeviation="3.5" result="blur"/>
+      <feMerge>
+        <feMergeNode in="blur"/>
+        <feMergeNode in="SourceGraphic"/>
+      </feMerge>
+    </filter>
+  </defs>
+
+  <!-- Deep Obsidian-Teal Base -->
+  <rect width="256" height="256" rx="54" fill="url(#bgGrad)"/>
+  <rect x="6" y="6" width="244" height="244" rx="48" fill="none" stroke="#00d4c0" stroke-opacity="0.24" stroke-width="2"/>
+
+  <!-- Stark Corner HUD Brackets -->
+  <path d="M28 52 V34 Q28 28 34 28 H52 M204 28 H222 Q228 28 228 34 V52 M228 204 V222 Q228 228 222 228 H204 M52 228 H34 Q28 228 28 222 V204"
+        fill="none" stroke="#00d4c0" stroke-width="3" stroke-linecap="round" stroke-opacity="0.65"/>
+
+  <!-- Outer Concentric Segmented Arc Reactor Rings -->
+  <circle cx="128" cy="128" r="92" fill="none" stroke="#00d4c0" stroke-opacity="0.35" stroke-width="2.5" stroke-dasharray="18 10"/>
+  <circle cx="128" cy="128" r="80" fill="none" stroke="url(#ringGrad)" stroke-width="7" stroke-dasharray="95 30" stroke-linecap="butt" filter="url(#neon)"/>
+  <circle cx="128" cy="128" r="65" fill="none" stroke="#7dfff6" stroke-opacity="0.65" stroke-width="3" stroke-dasharray="36 15"/>
+  <circle cx="128" cy="128" r="52" fill="none" stroke="#00d4c0" stroke-width="4.5" stroke-dasharray="60 22" filter="url(#neon)"/>
+
+  <!-- 10 Radial Energy Coils -->
+  <g stroke="#00d4c0" stroke-width="3" stroke-opacity="0.85" stroke-linecap="round">
+    <line x1="128" y1="36" x2="128" y2="52"/>
+    <line x1="128" y1="204" x2="128" y2="220"/>
+    <line x1="36" y1="128" x2="52" y2="128"/>
+    <line x1="204" y1="128" x2="220" y2="128"/>
+    <line x1="63" y1="63" x2="74" y2="74"/>
+    <line x1="182" y1="182" x2="193" y2="193"/>
+    <line x1="193" y1="63" x2="182" y2="74"/>
+    <line x1="74" y1="182" x2="63" y2="193"/>
+  </g>
+
+  <!-- Central Hexagonal Fusion Core -->
+  <circle cx="128" cy="128" r="46" fill="url(#coreGlow)"/>
+  <polygon points="128,90 161,109 161,147 128,166 95,147 95,109"
+           fill="#021515" fill-opacity="0.65" stroke="#7dfff6" stroke-width="3.2" filter="url(#neon)"/>
+  <polygon points="128,103 150,116 150,140 128,153 106,140 106,116"
+           fill="#00d4c0" fill-opacity="0.35" stroke="#ffffff" stroke-width="2"/>
+  <circle cx="128" cy="128" r="14" fill="#ffffff" filter="url(#neon)"/>
+</svg>

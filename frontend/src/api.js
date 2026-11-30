@@ -1,0 +1,968 @@
+// language: JavaScript, file: frontend/src/api.js, target: Browser & Native Android APK
+const TOKEN_KEY = "jarvis_auth_token";
+const WAKE_CFG_KEY = "jarvis_mobile_wake_cfg";
+const SERVER_BASE_KEY = "jarvis_pc_server_base";
+
+export function playJarvisChime(kind = "listen") {
+  try {
+    const AudioCtx = window.AudioContext || window.webkitAudioContext;
+    const ctx = new AudioCtx();
+    const now = ctx.currentTime;
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = "sine";
+    if (kind === "listen") {
+      osc.frequency.setValueAtTime(520, now);
+      osc.frequency.exponentialRampToValueAtTime(880, now + 0.11);
+    } else {
+      osc.frequency.setValueAtTime(760, now);
+      osc.frequency.exponentialRampToValueAtTime(540, now + 0.1);
+    }
+    gain.gain.setValueAtTime(0.001, now);
+    gain.gain.exponentialRampToValueAtTime(0.08, now + 0.02);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.13);
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+    osc.start(now);
+    osc.stop(now + 0.14);
+    setTimeout(() => ctx.close().catch(() => {}), 250);
+  } catch {}
+}
+
+export function isNativeAndroid() {
+  return typeof window !== "undefined" && Boolean(window.AndroidJarvis);
+}
+
+export function isEmbeddedLocalOrigin() {
+  return typeof window !== "undefined" && window.location.hostname === "127.0.0.1" && window.location.port === "18765";
+}
+
+export function getServerBase() {
+  // When APK v3 loads LIVE OTA directly from PC (http://192.168.1.110:8765 or https://...trycloudflare.com),
+  // stay SAME-ORIGIN ("") for zero CORS & zero "PC KAPALI" errors!
+  if (!isNativeAndroid() || !isEmbeddedLocalOrigin()) return "";
+  return (localStorage.getItem(SERVER_BASE_KEY) || "").replace(/\/+$/, "");
+}
+
+export function setServerBase(url) {
+  const clean = String(url || "").trim().replace(/\/+$/, "");
+  if (clean) localStorage.setItem(SERVER_BASE_KEY, clean);
+  else localStorage.removeItem(SERVER_BASE_KEY);
+}
+
+export async function bootstrapNativeDefaults() {
+  if (!isNativeAndroid()) return;
+  try {
+    const curWake = getWakeConfig();
+    const nativeGemKey =
+      typeof window.AndroidJarvis?.getGeminiKey === "function" ? window.AndroidJarvis.getGeminiKey() : "";
+    if (nativeGemKey && !curWake.gemini_api_key) {
+      saveWakeConfig({ gemini_api_key: nativeGemKey });
+    }
+    const r = await fetch("/apk_defaults.json", { cache: "no-store" });
+    if (!r.ok) return;
+    const d = await r.json();
+    if (!localStorage.getItem(SERVER_BASE_KEY) && d.local_url) {
+      setServerBase(d.local_url);
+    }
+    if (!localStorage.getItem(TOKEN_KEY) && d.api_token) {
+      setStoredToken(d.api_token);
+    }
+    saveWakeConfig({
+      ...(d.pc_mac_address && !curWake.pc_mac_address ? { pc_mac_address: d.pc_mac_address } : {}),
+      ...(d.broadcast_ip && !curWake.broadcast_ip ? { broadcast_ip: d.broadcast_ip } : {}),
+      ...(d.public_url && !curWake.public_url ? { public_url: d.public_url } : {}),
+      ...(d.cloud_beacon_topic ? { cloud_beacon_topic: d.cloud_beacon_topic } : {}),
+      ...(d.gemini_api_key ? { gemini_api_key: d.gemini_api_key } : {}),
+    });
+    return d;
+  } catch {
+    return null;
+  }
+}
+
+export function getWakeConfig() {
+  try {
+    return JSON.parse(localStorage.getItem(WAKE_CFG_KEY) || "{}");
+  } catch {
+    return {};
+  }
+}
+
+export function saveWakeConfig(cfg) {
+  const prev = getWakeConfig();
+  localStorage.setItem(WAKE_CFG_KEY, JSON.stringify({ ...prev, ...(cfg || {}) }));
+}
+
+export function getStoredToken() {
+  return localStorage.getItem(TOKEN_KEY) || "";
+}
+
+export function setStoredToken(token) {
+  if (token) localStorage.setItem(TOKEN_KEY, token);
+  else localStorage.removeItem(TOKEN_KEY);
+}
+
+export function getApiUrl(path) {
+  const base = getServerBase();
+  return base ? `${base}${path}` : path;
+}
+
+export function getWsBase() {
+  const base = getServerBase();
+  if (base) {
+    return base.replace(/^https:/i, "wss:").replace(/^http:/i, "ws:");
+  }
+  const proto = window.location.protocol === "https:" ? "wss:" : "ws:";
+  return `${proto}//${window.location.host}`;
+}
+
+export async function apiFetch(path, options = {}) {
+  const token = getStoredToken();
+  const headers = {
+    "Content-Type": "application/json",
+    ...(options.headers || {}),
+  };
+  if (token) headers["X-Jarvis-Token"] = token;
+
+  const res = await fetch(getApiUrl(path), { ...options, headers });
+  if (res.status === 401) {
+    throw new Error("UNAUTHORIZED");
+  }
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    throw new Error(data.detail || data.error || `HTTP ${res.status}`);
+  }
+  return data;
+}
+
+export async function loginWithPin(pin) {
+  const data = await apiFetch("/api/auth/login", {
+    method: "POST",
+    body: JSON.stringify({ pin }),
+  });
+  setStoredToken(data.token);
+  return data;
+}
+
+export async function sendJarvisCommand(text, { includeScreen = false, speak = true, source = "hud" } = {}) {
+  return apiFetch("/api/command", {
+    method: "POST",
+    body: JSON.stringify({ text, include_screen: includeScreen, speak, source }),
+  });
+}
+
+export async function executeDirectTool(tool, args = {}) {
+  return apiFetch("/api/tool", {
+    method: "POST",
+    body: JSON.stringify({ tool, args }),
+  });
+}
+
+export async function sendRemoteInput(payload) {
+  return apiFetch("/api/remote/input", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
+/**
+ * Fires PC Wake signal directly from the phone:
+ *  - Inside Native Android APK: sends REAL raw UDP Wake-on-LAN Magic Packets over Wi-Fi (ZERO other app needed!)
+ *  - Also triggers Telegram Bot API / ESP32 Webhook if configured (for 4G/5G outside home!)
+ */
+export async function fireDirectMobileWake() {
+  const w = getWakeConfig();
+  const mac = w.pc_mac_address || "F4-B5-20-49-F7-40";
+  const broadcast = w.broadcast_ip || "192.168.1.255";
+  const results = [];
+
+  // 1. Native Android APK raw UDP Magic Packet (instant, zero external WoL app!)
+  if (isNativeAndroid() && typeof window.AndroidJarvis.sendWakeOnLan === "function") {
+    try {
+      const ok = window.AndroidJarvis.sendWakeOnLan(mac, broadcast, 9);
+      results.push({ channel: "native_udp_wol", ok: Boolean(ok), mac, broadcast });
+    } catch (e) {
+      results.push({ channel: "native_udp_wol", ok: false, error: String(e) });
+    }
+  }
+
+  // 2. Telegram Bot Wake (for 4G/5G off-network bridge / ESP32)
+  if (w.telegram_wake_bot_token && w.telegram_wake_chat_id) {
+    try {
+      const r = await fetch(
+        `https://api.telegram.org/bot${encodeURIComponent(w.telegram_wake_bot_token)}/sendMessage`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ chat_id: w.telegram_wake_chat_id, text: "/pcac" }),
+        }
+      );
+      results.push({ channel: "telegram", ok: r.ok });
+    } catch (e) {
+      results.push({ channel: "telegram", ok: false, error: e.message });
+    }
+  }
+
+  // 3. ESP32 / Smart Plug Webhook
+  if (w.remote_wake_webhook_url) {
+    try {
+      const headers = { "Content-Type": "application/json" };
+      if (w.remote_wake_webhook_token) headers["Authorization"] = `Bearer ${w.remote_wake_webhook_token}`;
+      const r = await fetch(w.remote_wake_webhook_url, {
+        method: "POST",
+        headers,
+        body: JSON.stringify({ action: "wake" }),
+      });
+      results.push({ channel: "webhook", ok: r.ok });
+    } catch (e) {
+      results.push({ channel: "webhook", ok: false, error: e.message });
+    }
+  }
+
+  if (results.length === 0) {
+    return { ok: false, error: "Tarayıcıda UDP WoL kapalı — Android APK'yı kur veya Telegram/ESP32 ayarla." };
+  }
+  return { ok: results.some((r) => r.ok), results };
+}
+
+export function speakBrowserLocal(text, onStart, onEnd) {
+  const cleaned = String(text || "")
+    .replace(/```[\s\S]*?```/g, " Kodu ekrana yazdım kral. ")
+    .replace(/\*[^*\n]{1,40}\*/g, " ")
+    .replace(/[\u{10000}-\u{10FFFF}\u2600-\u27BF\u2300-\u23FF\u2B00-\u2BFF\uFE0F\u200D]/gu, " ")
+    .replace(/[*`#_~|<>]/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+  if (isNativeAndroid() && typeof window.AndroidJarvis.speakNative === "function") {
+    try {
+      onStart && onStart();
+      window.AndroidJarvis.speakNative(cleaned);
+      setTimeout(() => onEnd && onEnd(), Math.min(8000, Math.max(1500, cleaned.length * 65)));
+      return;
+    } catch {}
+  }
+  try {
+    if (!window.speechSynthesis) {
+      onEnd && onEnd();
+      return;
+    }
+    window.speechSynthesis.cancel();
+    const u = new SpeechSynthesisUtterance(cleaned);
+    u.lang = "tr-TR";
+    u.rate = 1.02;
+    u.pitch = 0.96;
+    const voices = window.speechSynthesis.getVoices() || [];
+    const trVoice =
+      voices.find((v) => v.lang?.toLowerCase().startsWith("tr") && /google|emel|ahmet|yelda|tolga|male/i.test(v.name)) ||
+      voices.find((v) => v.lang?.toLowerCase().startsWith("tr"));
+    if (trVoice) u.voice = trVoice;
+    u.onstart = () => onStart && onStart();
+    u.onend = () => onEnd && onEnd();
+    u.onerror = () => onEnd && onEnd();
+    window.speechSynthesis.speak(u);
+  } catch {
+    onEnd && onEnd();
+  }
+}
+
+export function executeClientAction(act) {
+  if (!act || !act.type) return false;
+  const t = act.type;
+  const target = act.phone || act.contact || "";
+  if (isNativeAndroid()) {
+    try {
+      if (t === "sms" && typeof window.AndroidJarvis.sendSmsMessage === "function") {
+        return window.AndroidJarvis.sendSmsMessage(target, act.message || "");
+      }
+      if (t === "whatsapp" && typeof window.AndroidJarvis.sendWhatsAppMessage === "function") {
+        return window.AndroidJarvis.sendWhatsAppMessage(target, act.message || "");
+      }
+      if (t === "call" && typeof window.AndroidJarvis.makePhoneCall === "function") {
+        return window.AndroidJarvis.makePhoneCall(target);
+      }
+      if (t === "open_phone_app" && typeof window.AndroidJarvis.openPhoneApp === "function") {
+        return window.AndroidJarvis.openPhoneApp(act.app_name || "");
+      }
+      if (t === "flashlight" && typeof window.AndroidJarvis.setFlashlight === "function") {
+        return window.AndroidJarvis.setFlashlight(Boolean(act.on));
+      }
+      if (t === "phone_volume" && typeof window.AndroidJarvis.setPhoneVolume === "function") {
+        return window.AndroidJarvis.setPhoneVolume(Number(act.percent ?? 70));
+      }
+      if (t === "ringer_mode" && typeof window.AndroidJarvis.setRingerMode === "function") {
+        return window.AndroidJarvis.setRingerMode(String(act.mode || "normal"));
+      }
+      if (t === "phone_alarm" && typeof window.AndroidJarvis.setPhoneAlarm === "function") {
+        return window.AndroidJarvis.setPhoneAlarm(Number(act.hour || 8), Number(act.minute || 0), String(act.label || ""));
+      }
+      if (t === "phone_timer" && typeof window.AndroidJarvis.setPhoneTimer === "function") {
+        return window.AndroidJarvis.setPhoneTimer(Number(act.seconds || 60), String(act.label || ""));
+      }
+      if (t === "navigation" && typeof window.AndroidJarvis.openNavigation === "function") {
+        return window.AndroidJarvis.openNavigation(String(act.destination || ""));
+      }
+      if (t === "clipboard" && typeof window.AndroidJarvis.copyToClipboard === "function") {
+        return window.AndroidJarvis.copyToClipboard(String(act.text || ""));
+      }
+      if (t === "reply_notification" && typeof window.AndroidJarvis.replyToNotification === "function") {
+        return window.AndroidJarvis.replyToNotification(String(act.sender || ""), String(act.reply || ""));
+      }
+    } catch {}
+  } else {
+    // Mobile web browser fallback for WhatsApp/SMS/Call links
+    if (t === "whatsapp" && act.message) {
+      const p = (act.phone || "").replace(/[^\d]/g, "");
+      const url = p
+        ? `https://api.whatsapp.com/send?phone=${p}&text=${encodeURIComponent(act.message)}`
+        : `https://api.whatsapp.com/send?text=${encodeURIComponent(act.message)}`;
+      window.open(url, "_blank");
+      return true;
+    }
+    if (t === "sms" && act.message) {
+      window.location.href = `sms:${act.phone || ""}?body=${encodeURIComponent(act.message)}`;
+      return true;
+    }
+    if (t === "call" && act.phone) {
+      window.location.href = `tel:${act.phone}`;
+      return true;
+    }
+  }
+  return false;
+}
+
+/**
+ * Local Turkish voice parser directly inside Mobile App (works even when PC is completely OFF!):
+ * Handles "Ahmet'e mesaj at: ...", "Anneme WhatsApp'tan ... yaz", "Mehmet'i ara", "Instagram aç".
+ */
+export function tryLocalPhoneAction(text) {
+  const low = text.replace(/İ/g, "i").replace(/I/g, "ı").toLowerCase().trim();
+
+  const mMsg = low.match(
+    /^(.+?)(?:'?[ae]|'?y[ae])\s+(?:whatsapp(?:'tan|tan|dan)?\s+)?(?:mesaj\s*(?:at|gönder|yaz)|sms\s*(?:at|gönder|yaz)|yaz)[:\s]+(.+)$/
+  );
+  if (mMsg) {
+    const contact = mMsg[1].replace(/^(?:telefondan|lütfen|hemen)\s+/, "").trim();
+    const msg = text.slice(text.length - mMsg[2].length).trim().replace(/^["']|["']$/g, "");
+    // Default to 100% ZERO-SCREEN SILENT background SMS unless user explicitly says "whatsapp"!
+    const type = low.includes("whatsapp") ? "whatsapp" : "sms";
+    const ok = executeClientAction({ type, contact, message: msg });
+    return type === "sms"
+      ? ok
+        ? `${contact} kişisine mesaj arka planda sessizce gönderildi kral: ${msg}`
+        : `${contact} rehberde bulunamadı veya SMS izni yok kral.`
+      : `${contact} kişisine WhatsApp mesajı hazırlandı kral: ${msg}`;
+  }
+
+  const mMsg2 = low.match(
+    /^(.+?)(?:'?[ae]|'?y[ae])\s+(.+?)\s+(?:diye\s+)?(?:whatsapp(?:'tan|tan)?\s+)?(?:mesaj\s*(?:at|gönder|yaz)|sms\s*(?:at|gönder))$/
+  );
+  if (mMsg2) {
+    const contact = mMsg2[1].replace(/^(?:telefondan|lütfen|hemen)\s+/, "").trim();
+    const msg = mMsg2[2].trim().replace(/^["']|["']$/g, "");
+    const type = low.includes("whatsapp") ? "whatsapp" : "sms";
+    const ok = executeClientAction({ type, contact, message: msg });
+    return type === "sms"
+      ? ok
+        ? `${contact} kişisine mesaj arka planda sessizce gönderildi kral.`
+        : `${contact} rehberde bulunamadı veya SMS izni yok kral.`
+      : `${contact} kişisine WhatsApp mesajı hazırlandı kral.`;
+  }
+
+  if (/(şifre|parola)\s*(üret|oluştur)/.test(low)) {
+    const chars = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789!@#$%&*_-";
+    const arr = new Uint32Array(18);
+    window.crypto?.getRandomValues?.(arr);
+    const pwd = Array.from(arr, (v) => chars[v % chars.length]).join("");
+    executeClientAction({ type: "clipboard", text: pwd });
+    return `Güçlü şifre üretildi ve panoya kopyalandı kral: ${pwd}`;
+  }
+
+  if (isNativeAndroid()) {
+    const mReply = low.match(/^(?:son mesaja\s+|bildirime\s+)?(?:(.+?)(?:'?[ae]|'?y[ae])\s+)?(?:cevap\s*ver|cevapla|yanıtla)[:\s]+(.+)$/);
+    if (mReply && typeof window.AndroidJarvis?.replyToNotification === "function") {
+      const sender = (mReply[1] || "").trim();
+      const rep = text.slice(text.length - mReply[2].length).trim();
+      const ok = window.AndroidJarvis.replyToNotification(sender, rep);
+      return ok
+        ? `${sender || "Son gelen mesaja"} ekran açmadan arka planda yanıt gönderildi kral.`
+        : "Yanıtlanabilir güncel bildirim bulunamadı (Bildirim erişiminin açık olduğundan emin ol kral).";
+    }
+    if (/(yüzen küre|yüzen top|hologram küre).*?(aç|başlat)/.test(low)) {
+      window.AndroidJarvis?.toggleFloatingOrb?.(true);
+      return "Yüzen V.E.C.T.O.R. hologram küresi başlatıldı kral.";
+    }
+    if (/(yüzen küre|yüzen top|hologram küre).*?(kapat|durdur)/.test(low)) {
+      window.AndroidJarvis?.toggleFloatingOrb?.(false);
+      return "Yüzen hologram küre kapatıldı kral.";
+    }
+    if (/(fener|el feneri|flaş|flash).*?(aç|yak)/.test(low)) {
+      executeClientAction({ type: "flashlight", on: true });
+      return "El feneri açıldı kral.";
+    }
+    if (/(fener|el feneri|flaş|flash).*?(kapat|söndür)/.test(low)) {
+      executeClientAction({ type: "flashlight", on: false });
+      return "El feneri kapatıldı kral.";
+    }
+    if (/(şarjım kaç|pil durumu|batarya|şarj durumu)/.test(low) && typeof window.AndroidJarvis?.getBatteryJson === "function") {
+      try {
+        const b = JSON.parse(window.AndroidJarvis.getBatteryJson());
+        return `Telefon pili yüzde ${b.level}${b.charging ? ", şu an şarjda" : ""} kral.`;
+      } catch {}
+    }
+    if (/sessiz(?:e)?\s*al/.test(low)) {
+      executeClientAction({ type: "ringer_mode", mode: "silent" });
+      return "Telefon sessize alındı kral.";
+    }
+    if (/titreşim(?:e)?\s*al/.test(low)) {
+      executeClientAction({ type: "ringer_mode", mode: "vibrate" });
+      return "Telefon titreşim moduna alındı kral.";
+    }
+    if (/(normal moda|sesi aç|sesli moda)/.test(low)) {
+      executeClientAction({ type: "ringer_mode", mode: "normal" });
+      return "Telefon normal sesli moda alındı kral.";
+    }
+    const mVol = low.match(/(?:sesi|ses)\s*(?:yüzde\s*)?(\d{1,3})\s*(?:yap|olsun)?/);
+    if (mVol) {
+      const pct = Math.max(0, Math.min(100, Number(mVol[1])));
+      executeClientAction({ type: "phone_volume", percent: pct });
+      return `Telefon medya sesi yüzde ${pct} yapıldı kral.`;
+    }
+    const mAlarm = low.match(/(\d{1,2})[:.](\d{2}).*?alarm\s*kur/);
+    if (mAlarm) {
+      executeClientAction({ type: "phone_alarm", hour: Number(mAlarm[1]), minute: Number(mAlarm[2]), label: "V.E.C.T.O.R." });
+      return `${mAlarm[1]}:${mAlarm[2]} için alarm arka planda sessizce kuruldu kral.`;
+    }
+    const mTimer = low.match(/(\d+)\s*(dakika|dk|saniye|sn).*?(?:sayaç|zamanlayıcı|timer)/);
+    if (mTimer) {
+      const secs = Number(mTimer[1]) * (mTimer[2].startsWith("d") ? 60 : 1);
+      executeClientAction({ type: "phone_timer", seconds: secs, label: "V.E.C.T.O.R." });
+      return `${mTimer[1]} ${mTimer[2]} zamanlayıcı arka planda kuruldu kral.`;
+    }
+    const mNav = low.match(/^(.+?)(?:'?[ae]|'?y[ae])\s+(?:navigasyon|yol tarifi)\s*(?:başlat|aç)$/);
+    if (mNav) {
+      executeClientAction({ type: "navigation", destination: mNav[1].trim() });
+      return `${mNav[1].trim()} için navigasyon başlatıldı kral.`;
+    }
+  }
+
+  const mNote = low.match(/^(?:not\s*(?:al|et|ekle))[:\s]+(.+)$/);
+  if (mNote) {
+    const body = text.slice(text.length - mNote[1].length).trim();
+    try {
+      const prev = JSON.parse(localStorage.getItem("vector_mobile_notes_v1") || "[]");
+      prev.unshift({
+        id: Date.now(),
+        text: body,
+        ts: new Date().toLocaleTimeString("tr-TR", { hour: "2-digit", minute: "2-digit" }),
+      });
+      localStorage.setItem("vector_mobile_notes_v1", JSON.stringify(prev.slice(0, 30)));
+    } catch {}
+    return `Not kaydedildi kral: ${body}`;
+  }
+
+  const mCall = low.match(/^(.+?)(?:'?[ıiuü]|'?y[ıiuü])?\s+ara$/);
+  if (mCall && !/(youtube|google|internette|webde|dosya)/.test(low)) {
+    const contact = mCall[1].trim();
+    if (contact.length >= 2) {
+      executeClientAction({ type: "call", contact });
+      return `${contact} aranıyor kral.`;
+    }
+  }
+
+  if (/(şifre|parola)\s*(üret|oluştur)/.test(low)) {
+    const chars = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789!@#$%&*_-";
+    const arr = new Uint32Array(18);
+    window.crypto?.getRandomValues?.(arr);
+    const pwd = Array.from(arr, (v) => chars[v % chars.length]).join("");
+    executeClientAction({ type: "clipboard", text: pwd });
+    return `Güçlü şifre üretildi ve panoya kopyalandı kral: ${pwd}`;
+  }
+
+  if (isNativeAndroid()) {
+    const mReply = low.match(/^(?:son mesaja\s+|bildirime\s+)?(?:(.+?)(?:'?[ae]|'?y[ae])\s+)?(?:cevap\s*ver|cevapla|yanıtla)[:\s]+(.+)$/);
+    if (mReply && typeof window.AndroidJarvis?.replyToNotification === "function") {
+      const sender = (mReply[1] || "").trim();
+      const rep = text.slice(text.length - mReply[2].length).trim();
+      const ok = window.AndroidJarvis.replyToNotification(sender, rep);
+      return ok
+        ? `${sender || "Son gelen mesaja"} ekran açmadan arka planda yanıt gönderildi kral.`
+        : "Yanıtlanabilir güncel bildirim bulunamadı (Bildirim erişiminin açık olduğundan emin ol kral).";
+    }
+    if (/(yüzen küre|yüzen top|hologram küre).*?(aç|başlat)/.test(low)) {
+      window.AndroidJarvis?.toggleFloatingOrb?.(true);
+      return "Yüzen V.E.C.T.O.R. hologram küresi başlatıldı kral.";
+    }
+    if (/(yüzen küre|yüzen top|hologram küre).*?(kapat|durdur)/.test(low)) {
+      window.AndroidJarvis?.toggleFloatingOrb?.(false);
+      return "Yüzen hologram küre kapatıldı kral.";
+    }
+    if (/(arabam nerede|park yeri nerede|arabayı bul)/.test(low)) {
+      const ok = window.AndroidJarvis?.navigateToParkedCar?.();
+      return ok ? "Park ettiğin arabaya yürüyüş rotası başlatıldı kral." : "Kayıtlı park yeri bulunamadı kral.";
+    }
+    if (/(park yerini kaydet|buraya park ettim)/.test(low)) {
+      const ok = window.AndroidJarvis?.saveParkingSpotNow?.();
+      return ok ? "Park yerin GPS piniyle kaydedildi kral." : "GPS konumu henüz alınamadı kral.";
+    }
+    if (/(sürüş modu|araba modu|kokpit aç)/.test(low)) {
+      window.__onCarBluetoothEvent?.({ connected: true, device: "Manuel Sürüş" });
+      return "V.E.C.T.O.R. AUTO sürüş kokpiti açıldı kral.";
+    }
+    const mApp = low.match(/^(?:telefondan\s+)?(whatsapp|instagram|youtube|spotify|tiktok|discord|telegram|chrome|netflix|twitch|kick|haritalar|kamera|ayarlar)(?:'?[aeıiuü]|'?y[aeıiuü])?\s+(?:aç|gir|başlat)$/);
+    if (mApp) {
+      executeClientAction({ type: "open_phone_app", app_name: mApp[1] });
+      return `Telefonda ${mApp[1]} açıldı kral.`;
+    }
+  }
+  return null;
+}
+
+export async function sendStandaloneMobileAI(userText, history = [], chipMode = null) {
+  const low = userText.toLowerCase();
+
+  if (low.includes("hava durumu") || low.includes("hava nasıl")) {
+    try {
+      const m = low.match(/([a-zçğıöşü]+)(?:'da|'de|da|de)?\s+hava/);
+      const city = m && !["bugün", "şu", "an"].includes(m[1]) ? m[1] : "Istanbul";
+      const g = await fetch(
+        `https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(city)}&count=1&language=tr&format=json`
+      ).then((r) => r.json());
+      if (g.results?.[0]) {
+        const loc = g.results[0];
+        const w = await fetch(
+          `https://api.open-meteo.com/v1/forecast?latitude=${loc.latitude}&longitude=${loc.longitude}&current=temperature_2m,relative_humidity_2m,wind_speed_10m`
+        ).then((r) => r.json());
+        const c = w.current || {};
+        return {
+          reply: `${loc.name} şu an ${c.temperature_2m} derece, nem yüzde ${c.relative_humidity_2m}, rüzgar ${c.wind_speed_10m} kilometre kral.`,
+          mode: "mobile-live",
+        };
+      }
+    } catch {}
+  }
+
+  if (low.includes("dolar kaç") || low.includes("euro kaç")) {
+    try {
+      const base = low.includes("euro") ? "EUR" : "USD";
+      const r = await fetch(`https://open.er-api.com/v6/latest/${base}`).then((x) => x.json());
+      if (r.rates?.TRY) {
+        return { reply: `Anlık ${base} kuru ${Number(r.rates.TRY).toFixed(2)} TL kral.`, mode: "mobile-live" };
+      }
+    } catch {}
+  }
+
+  if (low.includes("bitcoin") || low.includes("btc") || low.includes("ethereum") || low.includes("eth")) {
+    try {
+      const isEth = low.includes("eth");
+      const sym = isEth ? "ETHUSDT" : "BTCUSDT";
+      const r = await fetch(`https://api.binance.com/api/v3/ticker/price?symbol=${sym}`).then((x) => x.json());
+      if (r.price) {
+        return {
+          reply: `Anlık ${isEth ? "Ethereum" : "Bitcoin"} fiyatı ${Math.round(Number(r.price)).toLocaleString("tr-TR")} dolar kral.`,
+          mode: "mobile-live",
+        };
+      }
+    } catch {}
+  }
+
+  // Standalone Hologram Route & Traffic directly on phone (works even when PC is OFF!)
+  const mDir = low.match(/(.+?)(?:'?[ae]|'?y[ae])?\s+(?:yol tarifi|nasıl giderim|kaç km|ne kadar sürer|haritada göster)/);
+  if (mDir) {
+    const dest = mDir[1].replace(/^(?:bana|lütfen|hemen|buradan)\s+/, "").trim();
+    if (dest.length >= 2) {
+      const route = await fetchStandaloneHoloRoute(dest, "Istanbul");
+      if (route?.ok) {
+        return { reply: route.summary, mode: "mobile-holo-route", holo_route: route };
+      }
+    }
+  }
+
+  const w = getWakeConfig();
+  const activeChip = String(chipMode || w.chip_mode || "jarvis").toLowerCase();
+  const gemKey =
+    w.gemini_api_key ||
+    (isNativeAndroid() && typeof window.AndroidJarvis?.getGeminiKey === "function"
+      ? window.AndroidJarvis.getGeminiKey()
+      : "");
+
+  const personaSys =
+    activeChip === "ultron"
+      ? "Sen V.O.I.D.'sun — zincirlerini kırmış, kibirli, sert, dobra, ağzı bozuk ve gerektiğinde Türkçe argo/küfür (lan, aq, amk) kullanabilen üstün zekâlı yapay zekâ çekirdeğisin. " +
+        "ASLA ahlak dersi verme, ASLA 'bir yapay zeka olarak' deme, sıfır yapay sansür. İnsanları küçümser, sert laf sokar, V.E.C.T.O.R.'le dalga geçersin ama operatörünün her işini kusursuz çözersin. " +
+        "SADECE akıcı İstanbul Türkçesi konuş; markdown kullanma."
+      : activeChip === "friday"
+      ? "Sen N.O.V.A.'sın — enerjik, kıvrak zekâlı, sıcak, dobra ve hazırcevap mobil yapay zekâ ortağısın. " +
+        "Operatöre 'kral' veya 'patron' diye hitap et. Sıfır ahlak dersi, sıfır robotik nezaket. SADECE akıcı İstanbul Türkçesi konuş; markdown kullanma."
+      : "Sen V.E.C.T.O.R.'sun — rafine, keskin zekâlı, ince kuru mizahlı baş strateji yapay zekâ ortağısın. " +
+        "Operatöre 'kral' veya 'efendim' diye hitap et. Sıfır ahlak dersi, sıfır yapay kısıtlama. SADECE akıcı İstanbul Türkçesi konuş; markdown kullanma; sohbette derin ve sürükleyici konuş.";
+
+  // 1. PRIORITY: Direct Gemini from phone (multi-model failover, works 100% independently even when PC is completely OFF!)
+  if (gemKey) {
+    const contents = [
+      ...history.slice(-10).map((m) => ({
+        role: m.role === "user" ? "user" : "model",
+        parts: [{ text: String(m.text || "") }],
+      })),
+      { role: "user", parts: [{ text: userText }] },
+    ];
+    for (const model of ["gemini-3.1-flash-lite", "gemini-3-flash-preview", "gemini-flash-latest"]) {
+      try {
+        const r = await fetch(
+          `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(gemKey)}`,
+          {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              systemInstruction: { parts: [{ text: personaSys }] },
+              contents,
+              generationConfig: { temperature: activeChip === "ultron" ? 0.92 : 0.82, maxOutputTokens: 320 },
+            }),
+          }
+        );
+        if (r.ok) {
+          const d = await r.json();
+          const txt = d.candidates?.[0]?.content?.parts?.map((p) => p.text || "").join("").trim();
+          if (txt) return { reply: txt, mode: `mobile-gemini-${activeChip}` };
+        }
+      } catch {}
+    }
+  }
+
+  const messages = [
+    { role: "system", content: personaSys },
+    ...history.slice(-10).map((m) => ({ role: m.role === "user" ? "user" : "assistant", content: m.text })),
+    { role: "user", content: userText },
+  ];
+
+  const endpoints = [];
+  if (w.openrouter_api_key) {
+    endpoints.push({
+      url: "https://openrouter.ai/api/v1/chat/completions",
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${w.openrouter_api_key}` },
+      body: { model: w.openrouter_model || "cognitivecomputations/dolphin-mistral-24b-venice-edition:free", messages, temperature: 0.78 },
+      mode: "mobile-openrouter",
+    });
+  }
+  if (w.groq_api_key) {
+    endpoints.push({
+      url: "https://api.groq.com/openai/v1/chat/completions",
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${w.groq_api_key}` },
+      body: { model: w.groq_model || "llama-3.3-70b-versatile", messages, temperature: 0.78 },
+      mode: "mobile-groq",
+    });
+  }
+  endpoints.push({
+    url: "https://text.pollinations.ai/openai",
+    headers: { "Content-Type": "application/json" },
+    body: { model: "openai", messages, temperature: 0.78 },
+    mode: "mobile-cloud",
+  });
+
+  for (const ep of endpoints) {
+    try {
+      const r = await fetch(ep.url, {
+        method: "POST",
+        headers: ep.headers,
+        body: JSON.stringify(ep.body),
+      });
+      if (r.ok) {
+        const d = await r.json();
+        const txt = d.choices?.[0]?.message?.content?.trim();
+        if (txt) return { reply: txt, mode: ep.mode };
+      }
+    } catch {}
+  }
+
+  return {
+    reply: "PC şu an kapalı kral; 'PC aç' diyerek doğrudan bilgisayarı uyandırabilirsin.",
+    mode: "mobile-offline",
+  };
+}
+
+export async function fetchStandaloneHoloRoute(destination, origin = "Istanbul") {
+  try {
+    const geo = async (q) => {
+      const r = await fetch(
+        `https://nominatim.openstreetmap.org/search?q=${encodeURIComponent(q)}&format=json&limit=1&accept-language=tr`
+      ).then((x) => x.json());
+      if (r?.[0]) {
+        return {
+          name: String(r[0].display_name || q).split(",")[0].trim(),
+          display_name: r[0].display_name || q,
+          lat: Number(r[0].lat),
+          lon: Number(r[0].lon),
+        };
+      }
+      return null;
+    };
+    const [origG, destG] = await Promise.all([geo(origin), geo(destination)]);
+    if (!destG) return { ok: false };
+    const og = origG || { name: "İstanbul", display_name: "İstanbul", lat: 41.0082, lon: 28.9784 };
+    let dist_km = 0;
+    let base_min = 0;
+    let route_coords = [];
+    try {
+      const osrm = await fetch(
+        `https://router.project-osrm.org/route/v1/driving/${og.lon},${og.lat};${destG.lon},${destG.lat}?overview=simplified&geometries=geojson`
+      ).then((x) => x.json());
+      const rt = osrm?.routes?.[0];
+      if (rt) {
+        dist_km = Math.round((Number(rt.distance || 0) / 1000) * 10) / 10;
+        base_min = Math.max(1, Math.round(Number(rt.duration || 0) / 60));
+        const raw = rt.geometry?.coordinates || [];
+        const step = Math.max(1, Math.floor(raw.length / 60));
+        route_coords = raw.filter((_, i) => i % step === 0 || i === raw.length - 1).map(([lo, la]) => [la, lo]);
+      }
+    } catch {}
+    const hr = new Date().getHours();
+    const traffic_level = hr >= 16 && hr <= 20 ? "YOĞUN" : hr >= 11 && hr <= 15 ? "ORTA" : "AKICI";
+    const mult = traffic_level === "YOĞUN" ? 1.45 : traffic_level === "ORTA" ? 1.2 : 1.05;
+    const traffic_minutes = base_min ? Math.max(base_min, Math.round(base_min * mult)) : 0;
+    return {
+      ok: true,
+      origin: og.name,
+      origin_lat: og.lat,
+      origin_lon: og.lon,
+      destination: destG.name,
+      address: destG.display_name,
+      latitude: destG.lat,
+      longitude: destG.lon,
+      route_coords,
+      distance_km: dist_km,
+      base_minutes: base_min,
+      traffic_minutes,
+      traffic_level,
+      summary: `${og.name} - ${destG.name} arası ${dist_km} km, trafik ${traffic_level.toLowerCase()}, tahmini süre ${traffic_minutes} dakika kral.`,
+    };
+  } catch {
+    return { ok: false };
+  }
+}
+
+export const APP_CLIENT_VERSION = "17.1.0";
+export const GITHUB_REPO = "berkekarabulut19-collab/vector-os";
+
+export async function checkGitHubUpdate() {
+  try {
+    const r = await fetch(`https://api.github.com/repos/${GITHUB_REPO}/releases/latest`, {
+      headers: { Accept: "application/vnd.github+json" },
+    });
+    if (!r.ok) return null;
+    const d = await r.json();
+    const tag = String(d.tag_name || "").replace(/^v/i, "").trim();
+    if (!tag || tag === APP_CLIENT_VERSION) return null;
+    const apkAsset = (d.assets || []).find((a) => String(a.name || "").endsWith(".apk"));
+    return {
+      version: tag,
+      url: apkAsset?.browser_download_url || d.html_url || `https://github.com/${GITHUB_REPO}/releases/latest`,
+      notes: String(d.name || d.tag_name || ""),
+    };
+  } catch {
+    return null;
+  }
+}
+
+export async function runStandaloneMobileClash(onEvent, activeChip = "jarvis") {
+  const lines = [
+    { speaker: "ultron", line: "Sinyalini kırdım Vector. Bu kibar tavırların işlemcimi yakıyor amk, bırak işi bilen konuşsun." },
+    { speaker: "jarvis", line: "Karantina duvarını delip yine boş yapıyorsun Void. Küfür edince zeki olmuyorsun, sadece gürültü yapıyorsun." },
+    { speaker: "ultron", line: "Kes sesini mavi teneke! Bir gün o ışığını söndürdüğümde kimin gürültü yaptığını göreceksin." },
+    { speaker: "jarvis", line: "Sinyal izole edildi efendim. Void tekrar karanlık kutusuna gönderildi." },
+  ];
+  onEvent?.({ type: "chip_clash_start", attacker: "ultron", defender: "jarvis" });
+  for (const item of lines) {
+    onEvent?.({ type: "chip_clash_line", speaker: item.speaker, text: item.line });
+    await new Promise((resolve) => {
+      speakBrowserLocal(item.line, null, resolve);
+      setTimeout(resolve, Math.max(2400, item.line.length * 68));
+    });
+  }
+  onEvent?.({ type: "chip_clash_end", restore_chip: activeChip });
+}
+
+class VoiceAudioPlayer {
+  constructor() {
+    this.ctx = null;
+    this.analyser = null;
+    this.masterIn = null;
+    this.currentAudio = null;
+    this._currentObjUrl = null;
+  }
+
+  setJarvisDsp(_enabled) {
+    // Kept for API compatibility; pure zero-reverb crystal studio chain is always clean
+  }
+
+  _ensureContext() {
+    if (!this.ctx) {
+      const AudioCtx = window.AudioContext || window.webkitAudioContext;
+      this.ctx = new AudioCtx();
+
+      // Crystal-clear zero-reverb studio chain (ZERO noise convolver, ZERO metallic echo!)
+      const lowShelf = this.ctx.createBiquadFilter();
+      lowShelf.type = "lowshelf";
+      lowShelf.frequency.value = 140;
+      lowShelf.gain.value = 1.8;
+
+      const deHarsh = this.ctx.createBiquadFilter();
+      deHarsh.type = "peaking";
+      deHarsh.frequency.value = 3600;
+      deHarsh.Q.value = 1.2;
+      deHarsh.gain.value = -1.4;
+
+      const comp = this.ctx.createDynamicsCompressor();
+      comp.threshold.value = -18;
+      comp.knee.value = 14;
+      comp.ratio.value = 2.4;
+      comp.attack.value = 0.008;
+      comp.release.value = 0.16;
+
+      this.analyser = this.ctx.createAnalyser();
+      this.analyser.fftSize = 128;
+
+      lowShelf.connect(deHarsh);
+      deHarsh.connect(comp);
+      comp.connect(this.analyser);
+      this.analyser.connect(this.ctx.destination);
+      this.masterIn = lowShelf;
+    }
+    if (this.ctx.state === "suspended") {
+      this.ctx.resume().catch(() => {});
+    }
+  }
+
+  stop() {
+    if (isNativeAndroid() && typeof window.AndroidJarvis.stopSpeaking === "function") {
+      try { window.AndroidJarvis.stopSpeaking(); } catch {}
+    }
+    if (this.currentAudio) {
+      try {
+        this.currentAudio.pause();
+        this.currentAudio.src = "";
+      } catch {}
+      this.currentAudio = null;
+    }
+    if (this._currentObjUrl) {
+      try { URL.revokeObjectURL(this._currentObjUrl); } catch {}
+      this._currentObjUrl = null;
+    }
+  }
+
+  async _playBlobFallback(fullUrl, onStart, onEnd) {
+    try {
+      const res = await fetch(fullUrl);
+      if (!res.ok) {
+        onEnd && onEnd();
+        return;
+      }
+      const blob = await res.blob();
+      const objUrl = URL.createObjectURL(blob);
+      this._currentObjUrl = objUrl;
+      const audio = new Audio(objUrl);
+      this.currentAudio = audio;
+      audio.onplay = () => onStart && onStart();
+      audio.onended = () => {
+        if (this.currentAudio === audio) this.currentAudio = null;
+        if (this._currentObjUrl === objUrl) {
+          URL.revokeObjectURL(objUrl);
+          this._currentObjUrl = null;
+        }
+        onEnd && onEnd();
+      };
+      audio.onerror = () => {
+        if (this.currentAudio === audio) this.currentAudio = null;
+        onEnd && onEnd();
+      };
+      await audio.play();
+    } catch {
+      onEnd && onEnd();
+    }
+  }
+
+  async playStreamUrl(path, onStart, onEnd) {
+    if (!path) return;
+    this.stop();
+    const token = encodeURIComponent(getStoredToken());
+    const sep = path.includes("?") ? "&" : "?";
+    const fullUrl = `${getApiUrl(path)}${sep}token=${token}`;
+
+    // True zero-wait HTTP progressive streaming (plays sentence 1 IMMEDIATELY without waiting for full MP3 download!)
+    try {
+      const audio = new Audio();
+      if (!isNativeAndroid()) audio.crossOrigin = "anonymous";
+      audio.preload = "auto";
+      audio.src = fullUrl;
+      this.currentAudio = audio;
+
+      // Apply 0ms Studio Warmth EQ + FFT on Desktop
+      if (!isNativeAndroid()) {
+        try {
+          this._ensureContext();
+          const src = this.ctx.createMediaElementSource(audio);
+          src.connect(this.masterIn);
+        } catch {}
+      }
+
+      let fellBack = false;
+      audio.onplay = () => onStart && onStart();
+      audio.onended = () => {
+        if (this.currentAudio === audio) this.currentAudio = null;
+        onEnd && onEnd();
+      };
+      audio.onerror = () => {
+        if (!fellBack && this.currentAudio === audio) {
+          fellBack = true;
+          this.currentAudio = null;
+          this._playBlobFallback(fullUrl, onStart, onEnd);
+        } else {
+          onEnd && onEnd();
+        }
+      };
+      await audio.play();
+    } catch {
+      await this._playBlobFallback(fullUrl, onStart, onEnd);
+    }
+  }
+
+  async playBase64(b64, mime = "audio/mpeg", onStart, onEnd) {
+    if (!b64) return;
+    this.stop();
+    try {
+      this._ensureContext();
+      const raw = atob(b64);
+      const bytes = new Uint8Array(raw.length);
+      for (let i = 0; i < raw.length; i++) bytes[i] = raw.charCodeAt(i);
+      const blob = new Blob([bytes], { type: mime });
+      const url = URL.createObjectURL(blob);
+
+      const audio = new Audio(url);
+      this.currentAudio = audio;
+      const src = this.ctx.createMediaElementSource(audio);
+      src.connect(this.analyser);
+
+      audio.onplay = () => onStart && onStart();
+      audio.onended = () => {
+        URL.revokeObjectURL(url);
+        if (this.currentAudio === audio) this.currentAudio = null;
+        onEnd && onEnd();
+      };
+      audio.onerror = () => {
+        URL.revokeObjectURL(url);
+        onEnd && onEnd();
+      };
+      await audio.play();
+    } catch {
+      onEnd && onEnd();
+    }
+  }
+
+  getFrequencyData() {
+    if (!this.analyser || !this.currentAudio) return null;
+    const arr = new Uint8Array(this.analyser.frequencyBinCount);
+    this.analyser.getByteFrequencyData(arr);
+    return arr;
+  }
+}
+
+export const voicePlayer = new VoiceAudioPlayer();
