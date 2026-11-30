@@ -224,7 +224,7 @@ export default function MobileCompanion({
             {customChipNames[chip] || (chip === "ultron" ? "V.O.I.D." : chip === "friday" ? "N.O.V.A." : "V.E.C.T.O.R.")}
           </span>
           <span className="hud-badge" style={{ fontSize: 9, padding: "2px 6px", flexShrink: 0 }}>
-            {pcOnline ? (geminiLive?.connected ? "LIVE" : "PC BAĞLI") : "MOBİL"}
+            {pcOnline ? (geminiLive?.connected ? "LIVE" : "PC") : "v17.4"}
           </span>
         </div>
 
@@ -250,10 +250,16 @@ export default function MobileCompanion({
             style={{ padding: "5px 7px" }}
             onClick={() => {
               buzz();
-              if (window.AndroidJarvis?.reconnectLivePc) window.AndroidJarvis.reconnectLivePc();
-              else window.location.reload();
+              if (window.AndroidJarvis?.forceOtaSync) {
+                notify("GitHub OTA kontrol ediliyor...");
+                window.AndroidJarvis.forceOtaSync();
+              } else if (window.AndroidJarvis?.reconnectLivePc) {
+                window.AndroidJarvis.reconnectLivePc();
+              } else {
+                window.location.reload();
+              }
             }}
-            title="Yenile / OTA"
+            title="GitHub OTA Güncelle"
           >
             <RotateCcw size={13} />
           </button>
@@ -354,13 +360,44 @@ export default function MobileCompanion({
                 style={{
                   maxWidth: 340,
                   textAlign: "center",
-                  fontSize: 13,
+                  fontSize: 13.5,
                   lineHeight: 1.45,
                   color: "var(--text-bright)",
-                  padding: "0 10px",
+                  padding: "8px 14px",
+                  borderRadius: 10,
+                  background: "rgba(3, 14, 24, 0.72)",
+                  border: "1px solid var(--border-hud)",
                 }}
               >
                 {subtitleText}
+              </div>
+
+              {/* Quick 1-Tap Chip Switcher (V.E.C.T.O.R. / N.O.V.A. / V.O.I.D.) */}
+              <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+                {[
+                  { id: "jarvis", lbl: "V.E.C.T.O.R.", cls: "active" },
+                  { id: "friday", lbl: "N.O.V.A.", cls: "friday" },
+                  { id: "ultron", lbl: "V.O.I.D.", cls: "ultron" },
+                ].map((c) => (
+                  <button
+                    key={c.id}
+                    type="button"
+                    className={`hud-btn ${chip === c.id ? c.cls : ""}`}
+                    style={{ padding: "4px 9px", fontSize: 10 }}
+                    onClick={() => {
+                      buzz();
+                      onSwitchChip?.(c.id);
+                      if (geminiLive?.connected) {
+                        geminiLive.stopLive();
+                        const w = getWakeConfig();
+                        const dk = w.gemini_api_key || window.AndroidJarvis?.getGeminiKey?.() || "";
+                        setTimeout(() => (pcOnline ? geminiLive.startLive() : dk && geminiLive.startLive({ directKey: dk, chip: c.id })), 320);
+                      }
+                    }}
+                  >
+                    {c.lbl}
+                  </button>
+                ))}
               </div>
             </div>
 

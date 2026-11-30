@@ -588,9 +588,12 @@ public class MainActivity extends Activity {
         HttpURLConnection conn = null;
         try {
             conn = (HttpURLConnection) new URL(rawUrl).openConnection();
-            conn.setConnectTimeout(4500);
-            conn.setReadTimeout(7000);
+            conn.setInstanceFollowRedirects(true);
+            conn.setConnectTimeout(5000);
+            conn.setReadTimeout(8000);
             conn.setRequestMethod("GET");
+            conn.setRequestProperty("User-Agent", "VECTOR-OS-Android/17.4");
+            conn.setRequestProperty("Cache-Control", "no-cache");
             if (conn.getResponseCode() != 200) return null;
             try (InputStream is = conn.getInputStream(); ByteArrayOutputStream bos = new ByteArrayOutputStream()) {
                 byte[] buf = new byte[8192];
@@ -628,23 +631,34 @@ public class MainActivity extends Activity {
         }
     }
 
-    private void syncWebBundleFromGitHub(final boolean reloadIfUpdated) {
+    private boolean syncWebBundleFromGitHub(final boolean reloadIfUpdated) {
         try {
-            String base = "https://raw.githubusercontent.com/berkekarabulut19-collab/vector-os/main/frontend/dist/";
-            byte[] htmlBytes = httpGetBytes(base + "index.html?t=" + System.currentTimeMillis());
-            if (htmlBytes == null || htmlBytes.length < 120) return;
+            // 1. Resolve latest commit SHA from GitHub API (bypasses CDN 5-min stale cache!)
+            String ref = "main";
+            byte[] commitBytes = httpGetBytes("https://api.github.com/repos/berkekarabulut19-collab/vector-os/commits/main");
+            if (commitBytes != null && commitBytes.length > 20) {
+                try {
+                    JSONObject cObj = new JSONObject(new String(commitBytes, StandardCharsets.UTF_8));
+                    String sha = cObj.optString("sha", "");
+                    if (sha.length() >= 12) ref = sha;
+                } catch (Exception ignored) {
+                }
+            }
+            String base = "https://raw.githubusercontent.com/berkekarabulut19-collab/vector-os/" + ref + "/frontend/dist/";
+            byte[] htmlBytes = httpGetBytes(base + "index.html");
+            if (htmlBytes == null || htmlBytes.length < 120) return false;
             String html = new String(htmlBytes, StandardCharsets.UTF_8);
             Matcher mJs = Pattern.compile("assets/(index-[^\"']+\\.js)").matcher(html);
             Matcher mCss = Pattern.compile("assets/(index-[^\"']+\\.css)").matcher(html);
-            if (!mJs.find()) return;
+            if (!mJs.find()) return false;
             String jsRel = "assets/" + mJs.group(1);
             String cssRel = mCss.find() ? ("assets/" + mCss.group(1)) : "";
 
             String prevJs = prefs.getString("ota_js_rel", "");
-            if (jsRel.equals(prevJs) && readOtaFile(jsRel) != null) return;
+            if (jsRel.equals(prevJs) && readOtaFile(jsRel) != null) return false;
 
             byte[] jsBytes = httpGetBytes(base + jsRel);
-            if (jsBytes == null || jsBytes.length < 10000) return;
+            if (jsBytes == null || jsBytes.length < 10000) return false;
             writeOtaFile(jsRel, jsBytes);
             if (!cssRel.isEmpty()) {
                 byte[] cssBytes = httpGetBytes(base + cssRel);
@@ -656,11 +670,14 @@ public class MainActivity extends Activity {
             if (reloadIfUpdated) {
                 runOnUiThread(() -> {
                     if (webView != null) {
+                        webView.clearCache(true);
                         webView.loadUrl("http://127.0.0.1:" + LOCAL_PORT + "/?mode=mobile&ota=" + System.currentTimeMillis());
                     }
                 });
             }
+            return true;
         } catch (Exception ignored) {
+            return false;
         }
     }
 
@@ -1353,6 +1370,27 @@ public class MainActivity extends Activity {
         @JavascriptInterface
         public String getGeminiKey() {
             return prefs.getString("gemini_api_key", "");
+        }
+
+        @JavascriptInterface
+        public void saveGeminiKey(String key) {
+            if (key != null) {
+                prefs.edit().putString("gemini_api_key", key.trim()).apply();
+            }
+        }
+
+        @JavascriptInterface
+        public void forceOtaSync() {
+            new Thread(() -> {
+                boolean updated = syncWebBundleFromGitHub(true);
+                if (!updated) {
+                    runOnUiThread(() -> {
+                        if (webView != null) {
+                            webView.evaluateJavascript("window.__onOtaStatus && window.__onOtaStatus('Güncel sürümdesin!');", null);
+                        }
+                    });
+                }
+            }, "ForceOtaSync").start();
         }
 
         @JavascriptInterface
