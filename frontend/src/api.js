@@ -740,7 +740,7 @@ export async function fetchStandaloneHoloRoute(destination, origin = "Istanbul")
   }
 }
 
-export const APP_CLIENT_VERSION = "17.3.1";
+export const APP_CLIENT_VERSION = "17.3.2";
 export const GITHUB_REPO = "berkekarabulut19-collab/vector-os";
 
 export async function checkGitHubUpdate() {

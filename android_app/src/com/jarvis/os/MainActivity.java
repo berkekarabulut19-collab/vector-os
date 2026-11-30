@@ -741,6 +741,18 @@ public class MainActivity extends Activity {
             if (path.equals("/") || path.isEmpty()) path = "/index.html";
             if (path.startsWith("/")) path = path.substring(1);
 
+            // NEVER serve index.html for /api/* calls on the offline local asset server!
+            if (path.startsWith("api/") || path.startsWith("ws/")) {
+                OutputStream out404 = s.getOutputStream();
+                byte[] b404 = "{\"ok\":false,\"offline\":true}".getBytes(StandardCharsets.UTF_8);
+                String h404 = "HTTP/1.1 404 Not Found\r\nContent-Type: application/json\r\nContent-Length: "
+                        + b404.length + "\r\nConnection: close\r\n\r\n";
+                out404.write(h404.getBytes(StandardCharsets.UTF_8));
+                out404.write(b404);
+                out404.flush();
+                return;
+            }
+
             byte[] body = readOtaFile(path);
             if (body == null) body = readAsset("www/" + path);
             if (body == null) {

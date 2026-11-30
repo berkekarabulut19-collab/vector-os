@@ -49,15 +49,15 @@ export default function OnboardingModal({ open, onComplete }) {
   };
 
   const handleFinish = (e) => {
-    e.preventDefault();
-    saveWakeConfig({
-      operator_name: name.trim() || "Operatör",
-      chip_mode: chip,
-      ...(gemKey.trim() ? { gemini_api_key: gemKey.trim() } : {}),
-    });
-    if (pcUrl.trim()) setServerBase(pcUrl.trim());
-    if (pcToken.trim()) setStoredToken(pcToken.trim());
+    if (e && typeof e.preventDefault === "function") e.preventDefault();
     try {
+      saveWakeConfig({
+        operator_name: name.trim() || "Operatör",
+        chip_mode: chip,
+        ...(gemKey.trim() ? { gemini_api_key: gemKey.trim() } : {}),
+      });
+      if (pcUrl.trim()) setServerBase(pcUrl.trim());
+      if (pcToken.trim()) setStoredToken(pcToken.trim());
       localStorage.setItem("vector_onboarding_done", "1");
     } catch {}
     onComplete?.({ chip, name: name.trim() || "Operatör" });
@@ -91,7 +91,7 @@ export default function OnboardingModal({ open, onComplete }) {
       >
         <div style={{ textAlign: "center" }}>
           <div className="mono" style={{ fontSize: 18, fontWeight: 900, color: "var(--cyan)", letterSpacing: "0.24em" }}>
-            V.E.C.T.O.R. OS <span style={{ fontSize: 10, color: "#00f5a0", letterSpacing: "0.08em" }}>v17.3.1 OTA</span>
+            V.E.C.T.O.R. OS <span style={{ fontSize: 10, color: "#00f5a0", letterSpacing: "0.08em" }}>v17.3.2</span>
           </div>
           <div style={{ fontSize: 11.5, color: "#94a3b8", marginTop: 3 }}>
             Ücretsiz, PC'den bağımsız kişisel yapay zekâ çekirdeğin
@@ -203,7 +203,7 @@ export default function OnboardingModal({ open, onComplete }) {
           </div>
         )}
 
-        <button type="submit" className="hud-btn active" style={{ padding: 11, fontSize: 13 }}>
+        <button type="button" className="hud-btn active" style={{ padding: 12, fontSize: 13.5 }} onClick={handleFinish}>
           <Rocket size={15} /> SİSTEMİ BAŞLAT
         </button>
       </form>

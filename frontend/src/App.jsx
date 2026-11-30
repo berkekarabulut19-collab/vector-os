@@ -126,6 +126,7 @@ export default function App() {
   const [activeGame, setActiveGame] = useState("");
   const [carCockpit, setCarCockpit] = useState({ open: false, device: "Araç Bluetooth" });
   const [onboardingOpen, setOnboardingOpen] = useState(false);
+  const onboardingDismissedRef = useRef(false);
   const [updateInfo, setUpdateInfo] = useState(null);
   const [clashState, setClashState] = useState(null); // { active, attacker, defender, speaker, text, topic }
 
@@ -228,7 +229,11 @@ export default function App() {
 
   const checkPcHealth = useCallback(async () => {
     const bootMeta = await bootstrapNativeDefaults();
-    if (bootMeta?.public_release && localStorage.getItem("vector_onboarding_done") !== "1") {
+    if (
+      bootMeta?.public_release &&
+      !onboardingDismissedRef.current &&
+      localStorage.getItem("vector_onboarding_done") !== "1"
+    ) {
       setOnboardingOpen(true);
     }
     if (isNativeAndroid() && !authed && getStoredToken()) {
@@ -993,9 +998,10 @@ export default function App() {
       <OnboardingModal
         open={onboardingOpen}
         onComplete={({ chip: chosenChip }) => {
+          onboardingDismissedRef.current = true;
           setChip(chosenChip);
           setOnboardingOpen(false);
-          checkPcHealth();
+          setPcOnline(false);
         }}
       />
 
