@@ -67,7 +67,9 @@ public class JarvisAutoSenderService extends AccessibilityService {
     private AccessibilityNodeInfo findSendButton(AccessibilityNodeInfo root) {
         String[] ids = new String[]{
                 "com.whatsapp:id/send",
-                "com.whatsapp.w4b:id/send"
+                "com.whatsapp:id/send_button",
+                "com.whatsapp.w4b:id/send",
+                "com.whatsapp.w4b:id/send_button"
         };
         for (String id : ids) {
             List<AccessibilityNodeInfo> nodes = root.findAccessibilityNodeInfosByViewId(id);
@@ -85,6 +87,23 @@ public class JarvisAutoSenderService extends AccessibilityService {
                     if (n != null && n.isClickable() && n.isEnabled()) return n;
                 }
             }
+        }
+        return findByContentDesc(root);
+    }
+
+    private AccessibilityNodeInfo findByContentDesc(AccessibilityNodeInfo node) {
+        if (node == null) return null;
+        CharSequence cd = node.getContentDescription();
+        if (cd != null && node.isClickable() && node.isEnabled()) {
+            String low = cd.toString().toLowerCase();
+            if (low.equals("gönder") || low.equals("send") || low.contains("gönder")) {
+                return node;
+            }
+        }
+        int count = node.getChildCount();
+        for (int i = 0; i < count; i++) {
+            AccessibilityNodeInfo found = findByContentDesc(node.getChild(i));
+            if (found != null) return found;
         }
         return null;
     }

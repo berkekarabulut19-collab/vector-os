@@ -224,7 +224,7 @@ export default function MobileCompanion({
             {customChipNames[chip] || (chip === "ultron" ? "V.O.I.D." : chip === "friday" ? "N.O.V.A." : "V.E.C.T.O.R.")}
           </span>
           <span className="hud-badge" style={{ fontSize: 9, padding: "2px 6px", flexShrink: 0 }}>
-            {pcOnline ? (geminiLive?.connected ? "LIVE" : "PC") : geminiLive?.connected ? "LIVE" : "v17.7"}
+            {pcOnline ? (geminiLive?.connected ? "LIVE" : "PC") : geminiLive?.connected ? "LIVE" : "v17.8"}
           </span>
         </div>
 

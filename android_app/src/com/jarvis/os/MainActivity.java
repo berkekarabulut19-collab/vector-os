@@ -698,6 +698,34 @@ public class MainActivity extends Activity {
         return d;
     }
 
+    private String foldTurkish(String s) {
+        if (s == null) return "";
+        String t = s.replace("İ", "i").replace("I", "i").replace("ı", "i")
+                .replace("Ş", "s").replace("ş", "s")
+                .replace("Ğ", "g").replace("ğ", "g")
+                .replace("Ü", "u").replace("ü", "u")
+                .replace("Ö", "o").replace("ö", "o")
+                .replace("Ç", "c").replace("ç", "c")
+                .toLowerCase(Locale.US);
+        return t.replaceAll("[^a-z0-9 ]", " ").replaceAll("\\s+", " ").trim();
+    }
+
+    private int levenshtein(String a, String b) {
+        int m = a.length(), n = b.length();
+        int[] prev = new int[n + 1];
+        int[] cur = new int[n + 1];
+        for (int j = 0; j <= n; j++) prev[j] = j;
+        for (int i = 1; i <= m; i++) {
+            cur[0] = i;
+            for (int j = 1; j <= n; j++) {
+                int cost = a.charAt(i - 1) == b.charAt(j - 1) ? 0 : 1;
+                cur[j] = Math.min(Math.min(cur[j - 1] + 1, prev[j] + 1), prev[j - 1] + cost);
+            }
+            int[] tmp = prev; prev = cur; cur = tmp;
+        }
+        return prev[n];
+    }
+
     private String lookupContactPhone(String nameOrPhone) {
         if (nameOrPhone == null) return "";
         String digitsOnly = nameOrPhone.replaceAll("[^0-9]", "");
@@ -705,10 +733,25 @@ public class MainActivity extends Activity {
 
         if (Build.VERSION.SDK_INT >= 23 &&
                 checkSelfPermission(Manifest.permission.READ_CONTACTS) != PackageManager.PERMISSION_GRANTED) {
+            runOnUiThread(() -> requestPermissions(
+                    new String[]{Manifest.permission.READ_CONTACTS, Manifest.permission.SEND_SMS, Manifest.permission.CALL_PHONE},
+                    REQ_PERMS));
             return "";
         }
 
-        String q = nameOrPhone.replace("İ", "i").replace("I", "ı").toLowerCase(new Locale("tr", "TR")).trim();
+        String qFull = foldTurkish(nameOrPhone);
+        if (qFull.isEmpty()) return "";
+        // Build Turkish stem variants ("anneme" -> "annem", "anne"; "ahmete" -> "ahmet"; "aliye" -> "ali")
+        ArrayList<String> variants = new ArrayList<>();
+        variants.add(qFull);
+        String[] suffixes = new String[]{"ye", "ya", "yi", "yu", "e", "a", "i", "u", "me", "ma", "im", "um", "m"};
+        for (String suf : suffixes) {
+            if (qFull.length() > suf.length() + 2 && qFull.endsWith(suf)) {
+                String stem = qFull.substring(0, qFull.length() - suf.length()).trim();
+                if (!variants.contains(stem)) variants.add(stem);
+            }
+        }
+
         Cursor c = null;
         try {
             c = getContentResolver().query(
@@ -719,20 +762,38 @@ public class MainActivity extends Activity {
                     },
                     null, null, null
             );
-            String partialMatch = "";
+            String bestNum = "";
+            int bestScore = 0;
             if (c != null) {
                 while (c.moveToNext()) {
                     String cname = c.getString(0);
                     String cnum = c.getString(1);
                     if (cname == null || cnum == null) continue;
-                    String low = cname.replace("İ", "i").replace("I", "ı").toLowerCase(new Locale("tr", "TR")).trim();
-                    if (low.equals(q)) return normalizeTrPhone(cnum);
-                    if (partialMatch.isEmpty() && (low.contains(q) || q.contains(low))) {
-                        partialMatch = normalizeTrPhone(cnum);
+                    String low = foldTurkish(cname);
+                    if (low.isEmpty()) continue;
+                    String[] words = low.split(" ");
+                    int score = 0;
+                    for (String v : variants) {
+                        if (low.equals(v)) { score = Math.max(score, 100); break; }
+                        if (low.startsWith(v + " ") || low.startsWith(v)) score = Math.max(score, 85);
+                        if (low.contains(v) || (v.length() >= 3 && v.contains(low))) score = Math.max(score, 75);
+                        for (String w : words) {
+                            if (w.equals(v)) score = Math.max(score, 92);
+                            else if (w.length() >= 3 && v.length() >= 3) {
+                                int d = levenshtein(w, v);
+                                if (d == 1) score = Math.max(score, 70);
+                                else if (d == 2 && v.length() >= 5) score = Math.max(score, 55);
+                            }
+                        }
+                    }
+                    if (score > bestScore) {
+                        bestScore = score;
+                        bestNum = normalizeTrPhone(cnum);
+                        if (bestScore >= 100) return bestNum;
                     }
                 }
             }
-            return partialMatch;
+            return bestScore >= 55 ? bestNum : "";
         } catch (Exception ignored) {
             return "";
         } finally {
@@ -1213,15 +1274,21 @@ public class MainActivity extends Activity {
 
         @JavascriptInterface
         public boolean sendWhatsAppMessage(final String contactOrPhone, final String message) {
+            if (message == null || message.trim().isEmpty()) return false;
+            // 1. ZERO-SCREEN PRIORITY: If this contact has a recent WhatsApp notification, reply 100% silently in background without opening WhatsApp!
+            if (JarvisNotificationService.replyToSender(getApplicationContext(), contactOrPhone, message.trim())) {
+                vibrate(35);
+                return true;
+            }
             final String phone = lookupContactPhone(contactOrPhone);
-            // Arm one-shot AccessibilityService to click Send and snap right back to V.E.C.T.O.R.!
+            // NEVER pop open WhatsApp on screen with an empty contact picker if contact wasn't found!
+            if (phone.isEmpty()) return false;
+            // 2. Arm one-shot AccessibilityService to click Send and snap right back to V.E.C.T.O.R.!
             JarvisAutoSenderService.armAutoSend();
             runOnUiThread(() -> {
                 try {
-                    String encoded = URLEncoder.encode(message != null ? message : "", "UTF-8");
-                    String url = !phone.isEmpty()
-                            ? "https://api.whatsapp.com/send?phone=" + phone.replace("+", "") + "&text=" + encoded
-                            : "https://api.whatsapp.com/send?text=" + encoded;
+                    String encoded = URLEncoder.encode(message.trim(), "UTF-8");
+                    String url = "https://api.whatsapp.com/send?phone=" + phone.replace("+", "") + "&text=" + encoded;
                     Intent i = new Intent(Intent.ACTION_VIEW, Uri.parse(url));
                     i.setPackage("com.whatsapp");
                     i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
@@ -1234,7 +1301,7 @@ public class MainActivity extends Activity {
                 } catch (Exception ignored) {
                 }
             });
-            return !phone.isEmpty();
+            return true;
         }
 
         @JavascriptInterface
