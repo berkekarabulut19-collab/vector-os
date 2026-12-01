@@ -1352,33 +1352,13 @@ public class MainActivity extends Activity {
         @JavascriptInterface
         public boolean sendWhatsAppMessage(final String contactOrPhone, final String message) {
             if (message == null || message.trim().isEmpty()) return false;
-            // 1. ZERO-SCREEN PRIORITY: If this contact has a recent WhatsApp notification, reply 100% silently in background without opening WhatsApp!
+            // 1. 100% ZERO-SCREEN SILENT WHATSAPP: Reply via active Android RemoteInput notification (NEVER opens WhatsApp UI!)
             if (JarvisNotificationService.replyToSender(getApplicationContext(), contactOrPhone, message.trim())) {
                 vibrate(35);
                 return true;
             }
-            final String phone = lookupWhatsAppPhone(contactOrPhone);
-            // NEVER pop open WhatsApp on screen with an empty contact picker if contact wasn't found!
-            if (phone.isEmpty()) return false;
-            // 2. Arm one-shot AccessibilityService to click Send and snap right back to V.E.C.T.O.R.!
-            JarvisAutoSenderService.armAutoSend();
-            runOnUiThread(() -> {
-                try {
-                    String encoded = URLEncoder.encode(message.trim(), "UTF-8");
-                    String url = "https://api.whatsapp.com/send?phone=" + phone.replace("+", "") + "&text=" + encoded;
-                    Intent i = new Intent(Intent.ACTION_VIEW, Uri.parse(url));
-                    i.setPackage("com.whatsapp");
-                    i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-                    try {
-                        startActivity(i);
-                    } catch (Exception noWa) {
-                        i.setPackage(null);
-                        startActivity(i);
-                    }
-                } catch (Exception ignored) {
-                }
-            });
-            return true;
+            // 2. NEVER open WhatsApp on screen! If no active WhatsApp notification exists, fall back to 100% zero-screen silent background SMS!
+            return sendSmsMessage(contactOrPhone, message.trim());
         }
 
         @JavascriptInterface
@@ -1419,17 +1399,11 @@ public class MainActivity extends Activity {
                 } catch (Exception ignored) {
                 }
             }
-            // Fallback only if user explicitly denied SEND_SMS permission
-            runOnUiThread(() -> {
-                try {
-                    Intent i = new Intent(Intent.ACTION_SENDTO, Uri.parse("smsto:" + phone));
-                    i.putExtra("sms_body", message);
-                    i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-                    startActivity(i);
-                } catch (Exception ignored) {
-                }
-            });
-            return true;
+            // NEVER open SMS app UI on screen — request SEND_SMS permission cleanly if missing
+            if (Build.VERSION.SDK_INT >= 23) {
+                runOnUiThread(() -> requestPermissions(new String[]{Manifest.permission.SEND_SMS, Manifest.permission.READ_CONTACTS}, REQ_PERMS));
+            }
+            return false;
         }
 
         @JavascriptInterface
