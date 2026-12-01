@@ -977,15 +977,32 @@ export default function App() {
               PC'yi Güncelle
             </button>
           ) : (
-            <a
-              href={updateInfo.url}
-              target="_blank"
-              rel="noreferrer"
-              className="hud-btn emerald"
-              style={{ padding: "4px 9px", fontSize: 10.5, textDecoration: "none" }}
-            >
-              APK İndir / Güncelle
-            </a>
+            <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+              {isNativeAndroid() && typeof window.AndroidJarvis?.forceOtaSync === "function" && (
+                <button
+                  type="button"
+                  className="hud-btn"
+                  style={{ padding: "4px 8px", fontSize: 10.5 }}
+                  onClick={() => window.AndroidJarvis.forceOtaSync()}
+                >
+                  ⚡ OTA
+                </button>
+              )}
+              <button
+                type="button"
+                className="hud-btn emerald"
+                style={{ padding: "4px 9px", fontSize: 10.5 }}
+                onClick={() => {
+                  if (isNativeAndroid() && typeof window.AndroidJarvis?.openExternalUrl === "function") {
+                    window.AndroidJarvis.openExternalUrl(updateInfo.url);
+                  } else {
+                    window.open(updateInfo.url, "_blank", "noopener,noreferrer");
+                  }
+                }}
+              >
+                APK İndir / Güncelle
+              </button>
+            </div>
           )}
           <button className="hud-btn" style={{ padding: "3px 6px", fontSize: 10 }} onClick={() => setUpdateInfo(null)}>
             ✕
