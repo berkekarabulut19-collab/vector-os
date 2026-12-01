@@ -691,10 +691,11 @@ export default function App() {
     },
     onChipChanged: (ch) => {
       setChip(ch);
+      saveWakeConfig({ chip_mode: ch });
       setAutoInsertChip(ch);
       setChipDockOpen(true);
-      // Seamlessly hot-swap Gemini Live voice (Charon <-> Aoede <-> Fenrir) when switched mid-conversation!
-      setTimeout(() => geminiLive?.reconnectForChip?.(), 450);
+      // Seamlessly hot-swap Gemini Live voice (Orus <-> Aoede <-> Algenib) when switched mid-conversation!
+      setTimeout(() => geminiLive?.reconnectForChip?.(true, ch), 450);
     },
     onOpenBrowser: (u) => openInAppBrowser(u),
     onHoloRoute: (data) => {

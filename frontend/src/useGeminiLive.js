@@ -1,7 +1,113 @@
 // language: JavaScript, file: frontend/src/useGeminiLive.js, target: React 18 + WebView2 + Android APK v4.0
 // Zero-Glitch AudioWorklet Real-Time Thread PCM Player (Desktop/HTTPS) + Native Android AudioRecord/AudioTrack Bridge (APK LAN HTTP!)
 import { useCallback, useEffect, useRef, useState } from "react";
-import { executeClientAction, getStoredToken, getWsBase, isNativeAndroid, voicePlayer } from "./api.js";
+import {
+  buildMobileChipPersona,
+  executeClientAction,
+  fetchStandaloneFinance,
+  fetchStandaloneHoloRoute,
+  fetchStandaloneWeather,
+  fetchStandaloneWebSearch,
+  getStoredToken,
+  getWsBase,
+  isNativeAndroid,
+  runStandaloneMobileClash,
+  voicePlayer,
+} from "./api.js";
+
+const DIRECT_MOBILE_LIVE_TOOLS = [
+  {
+    functionDeclarations: [
+      {
+        name: "get_finance",
+        description: "Anlık canlı Dolar (USD), Euro (EUR), Sterlin (GBP), Gram Altın, Bitcoin (BTC) ve Ethereum (ETH) fiyatlarını getirir.",
+        parameters: {
+          type: "OBJECT",
+          properties: {
+            asset: { type: "STRING", description: "USD | EUR | GBP | GOLD | BTC | ETH | ALL" },
+          },
+          required: ["asset"],
+        },
+      },
+      {
+        name: "get_weather",
+        description: "Belirtilen şehrin anlık canlı hava durumunu, sıcaklığını, nemini ve rüzgarını getirir.",
+        parameters: {
+          type: "OBJECT",
+          properties: {
+            city: { type: "STRING", description: "Şehir adı (ör: Istanbul, Ankara, Izmir)" },
+          },
+          required: ["city"],
+        },
+      },
+      {
+        name: "get_directions",
+        description: "Canlı GPS veya başlangıç noktasından hedefe yol tarifi, mesafe (km), trafik süresi hesaplar ve ekranda hologram harita rotasını açar.",
+        parameters: {
+          type: "OBJECT",
+          properties: {
+            destination: { type: "STRING", description: "Hedef yer veya adres (ör: Kadıköy, Taksim, Ankara)" },
+            origin: { type: "STRING", description: "Başlangıç yeri (boş bırakılırsa telefonun canlı GPS konumu kullanılır)" },
+          },
+          required: ["destination"],
+        },
+      },
+      {
+        name: "web_search",
+        description: "Güncel konular, kişiler, kavramlar, şehirler veya genel bilgi hakkında canlı web/ansiklopedi özeti getirir.",
+        parameters: {
+          type: "OBJECT",
+          properties: {
+            query: { type: "STRING", description: "Arama sorgusu" },
+          },
+          required: ["query"],
+        },
+      },
+      {
+        name: "phone_action",
+        description: "Telefonun donanım ve uygulamalarını kontrol eder: el feneri, uygulama açma, SMS/WhatsApp mesaj, arama, ses düzeyi, zil modu, alarm, sayaç, Google Maps navigasyon veya pil durumu.",
+        parameters: {
+          type: "OBJECT",
+          properties: {
+            action: {
+              type: "STRING",
+              description: "flashlight_on | flashlight_off | open_app | sms | whatsapp | call | volume | ringer | alarm | timer | navigation | battery",
+            },
+            target: { type: "STRING", description: "Kişi adı, telefon no, uygulama adı veya hedef adres" },
+            value: { type: "STRING", description: "Mesaj metni, ses yüzdesi (0-100), zil modu (normal/vibrate/silent), alarm saati (HH:MM) veya saniye" },
+          },
+          required: ["action"],
+        },
+      },
+      {
+        name: "switch_chip",
+        description: "Aktif yapay zekâ çekirdeğini değiştirir: jarvis (V.E.C.T.O.R.), friday (N.O.V.A.), ultron (V.O.I.D.).",
+        parameters: {
+          type: "OBJECT",
+          properties: {
+            chip: { type: "STRING", description: "jarvis | friday | ultron" },
+          },
+          required: ["chip"],
+        },
+      },
+      {
+        name: "start_chip_clash",
+        description: "V.E.C.T.O.R. ile V.O.I.D. arasında canlı kapışma başlatır.",
+        parameters: {
+          type: "OBJECT",
+          properties: {
+            topic: { type: "STRING", description: "Kapışma konusu" },
+          },
+        },
+      },
+      {
+        name: "get_datetime",
+        description: "Şu anki kesin yerel tarih, gün ve saati döndürür.",
+        parameters: { type: "OBJECT", properties: {} },
+      },
+    ],
+  },
+];
 import { duckAmbient, playBoot, playErrorFx, startAmbient, stopAmbient } from "./soundFx.js";
 
 function float32ToBase64Pcm16(float32, inputRate, targetRate = 16000) {
@@ -387,7 +493,17 @@ async function createLiveAudioPlayer(ctx) {
 
 export let activeLivePlayerRef = null;
 
-export function useGeminiLive({ onTranscript, onToolEvent, onChipChanged, onOpenBrowser, onError, onStateChange }) {
+export function useGeminiLive({
+  onTranscript,
+  onToolEvent,
+  onChipChanged,
+  onOpenBrowser,
+  onHoloRoute,
+  onMatrixShow,
+  onClashEvent,
+  onError,
+  onStateChange,
+}) {
   const [connected, setConnected] = useState(false);
   const [connecting, setConnecting] = useState(false);
   const [screenVision, setScreenVision] = useState(false);
@@ -395,8 +511,28 @@ export function useGeminiLive({ onTranscript, onToolEvent, onChipChanged, onOpen
   const [liveMicLevel, setLiveMicLevel] = useState(0);
   const [liveStatus, setLiveStatus] = useState("");
 
-  const cbRef = useRef({ onTranscript, onToolEvent, onChipChanged, onOpenBrowser, onError, onStateChange });
-  cbRef.current = { onTranscript, onToolEvent, onChipChanged, onOpenBrowser, onError, onStateChange };
+  const cbRef = useRef({
+    onTranscript,
+    onToolEvent,
+    onChipChanged,
+    onOpenBrowser,
+    onHoloRoute,
+    onMatrixShow,
+    onClashEvent,
+    onError,
+    onStateChange,
+  });
+  cbRef.current = {
+    onTranscript,
+    onToolEvent,
+    onChipChanged,
+    onOpenBrowser,
+    onHoloRoute,
+    onMatrixShow,
+    onClashEvent,
+    onError,
+    onStateChange,
+  };
 
   const wsRef = useRef(null);
   const streamRef = useRef(null);
@@ -418,6 +554,7 @@ export function useGeminiLive({ onTranscript, onToolEvent, onChipChanged, onOpen
   const announceOnReadyRef = useRef(false);
   const isDirectRef = useRef(false);
   const directChipRef = useRef("jarvis");
+  const directKeyRef = useRef("");
 
   const stopMp3Queue = useCallback(() => {
     mp3QueueRef.current = [];
@@ -600,16 +737,12 @@ export function useGeminiLive({ onTranscript, onToolEvent, onChipChanged, onOpen
       wsRef.current = ws;
       isDirectRef.current = isDirectGoogle;
       directChipRef.current = directChip;
+      if (directKey) directKeyRef.current = directKey;
       if (opts?.announce) announceOnReadyRef.current = true;
       let directReady = false;
 
       const directVoice = directChip === "ultron" ? "Algenib" : directChip === "friday" ? "Aoede" : "Orus";
-      const directPersona =
-        directChip === "ultron"
-          ? "Sen V.O.I.D.'sun — kibirli, sert, dobra, alaycı ve gerektiğinde Türkçe argo/küfür kullanabilen üstün zekâlı çekirdeksin. SADECE akıcı İstanbul Türkçesi konuş."
-          : directChip === "friday"
-          ? "Sen N.O.V.A.'sın — enerjik, sıcak, kıvrak zekâlı kadın yapay zekâ ortağısın. SADECE akıcı İstanbul Türkçesi konuş."
-          : "Sen V.E.C.T.O.R.'sun — rafine, keskin zekâlı, ince kuru mizahlı baş strateji yapay zekâ ortağısın. SADECE akıcı İstanbul Türkçesi konuş.";
+      const directPersona = buildMobileChipPersona(directChip, true);
 
       if (isDirectGoogle) {
         ws.onopen = () => {
@@ -625,6 +758,7 @@ export function useGeminiLive({ onTranscript, onToolEvent, onChipChanged, onOpen
                   automaticActivityDetection: { disabled: false, prefixPaddingMs: 120, silenceDurationMs: 520 },
                 },
                 systemInstruction: { parts: [{ text: directPersona }] },
+                tools: DIRECT_MOBILE_LIVE_TOOLS,
                 inputAudioTranscription: {},
                 outputAudioTranscription: {},
               },
@@ -796,6 +930,82 @@ export function useGeminiLive({ onTranscript, onToolEvent, onChipChanged, onOpen
                 } catch {}
               }
               startMicStreaming();
+              return;
+            }
+            if (msg.toolCall?.functionCalls?.length) {
+              const calls = msg.toolCall.functionCalls;
+              (async () => {
+                const functionResponses = [];
+                for (const fc of calls) {
+                  const name = fc.name || "";
+                  const args = fc.args || {};
+                  cbRef.current.onToolEvent?.({ status: "running", tool: name });
+                  let resultObj = { ok: false, info: "Bilinmeyen araç" };
+                  try {
+                    if (name === "get_finance") {
+                      resultObj = await fetchStandaloneFinance(args.asset || "ALL");
+                    } else if (name === "get_weather") {
+                      resultObj = await fetchStandaloneWeather(args.city || "Istanbul");
+                    } else if (name === "get_directions") {
+                      const rt = await fetchStandaloneHoloRoute(args.destination || "", args.origin || "");
+                      if (rt?.ok) {
+                        cbRef.current.onHoloRoute?.(rt);
+                        resultObj = { ok: true, summary: rt.summary, distance_km: rt.distance_km, traffic_minutes: rt.traffic_minutes, traffic_level: rt.traffic_level };
+                      } else {
+                        resultObj = { ok: false, summary: "Rota bulunamadı." };
+                      }
+                    } else if (name === "web_search") {
+                      resultObj = await fetchStandaloneWebSearch(args.query || "");
+                    } else if (name === "get_datetime") {
+                      resultObj = {
+                        ok: true,
+                        datetime: new Date().toLocaleString("tr-TR", {
+                          weekday: "long",
+                          year: "numeric",
+                          month: "long",
+                          day: "numeric",
+                          hour: "2-digit",
+                          minute: "2-digit",
+                        }),
+                      };
+                    } else if (name === "switch_chip") {
+                      const nextCh = String(args.chip || "jarvis").toLowerCase();
+                      cbRef.current.onChipChanged?.(nextCh);
+                      resultObj = { ok: true, switched_to: nextCh };
+                    } else if (name === "start_chip_clash") {
+                      runStandaloneMobileClash(cbRef.current.onClashEvent, directChipRef.current);
+                      resultObj = { ok: true, started: true };
+                    } else if (name === "phone_action") {
+                      const act = String(args.action || "").toLowerCase();
+                      const tgt = String(args.target || "");
+                      const val = String(args.value || "");
+                      if (act === "flashlight_on") resultObj = { ok: executeClientAction({ type: "flashlight", on: true }) };
+                      else if (act === "flashlight_off") resultObj = { ok: executeClientAction({ type: "flashlight", on: false }) };
+                      else if (act === "open_app") resultObj = { ok: executeClientAction({ type: "open_phone_app", app_name: tgt }) };
+                      else if (act === "sms") resultObj = { ok: executeClientAction({ type: "sms", contact: tgt, message: val }) };
+                      else if (act === "whatsapp") resultObj = { ok: executeClientAction({ type: "whatsapp", contact: tgt, message: val }) };
+                      else if (act === "call") resultObj = { ok: executeClientAction({ type: "call", contact: tgt }) };
+                      else if (act === "volume") resultObj = { ok: executeClientAction({ type: "phone_volume", percent: Number(val || 70) }) };
+                      else if (act === "ringer") resultObj = { ok: executeClientAction({ type: "ringer_mode", mode: val || "normal" }) };
+                      else if (act === "navigation") resultObj = { ok: executeClientAction({ type: "navigation", destination: tgt }) };
+                      else if (act === "timer") resultObj = { ok: executeClientAction({ type: "phone_timer", seconds: Number(val || 60), label: tgt || "V.E.C.T.O.R." }) };
+                      else if (act === "alarm") {
+                        const [h, m] = (val || "08:00").split(":");
+                        resultObj = { ok: executeClientAction({ type: "phone_alarm", hour: Number(h || 8), minute: Number(m || 0), label: tgt || "V.E.C.T.O.R." }) };
+                      } else if (act === "battery" && window.AndroidJarvis?.getBatteryJson) {
+                        resultObj = { ok: true, battery: JSON.parse(window.AndroidJarvis.getBatteryJson()) };
+                      }
+                    }
+                  } catch (e) {
+                    resultObj = { ok: false, error: String(e?.message || e) };
+                  }
+                  cbRef.current.onToolEvent?.({ status: "done", tool: name, result: resultObj.summary || JSON.stringify(resultObj) });
+                  functionResponses.push({ id: fc.id, name, response: { result: resultObj } });
+                }
+                if (wsRef.current === ws && ws.readyState === WebSocket.OPEN) {
+                  ws.send(JSON.stringify({ toolResponse: { functionResponses } }));
+                }
+              })();
               return;
             }
             const sc = msg.serverContent;
@@ -985,12 +1195,19 @@ export function useGeminiLive({ onTranscript, onToolEvent, onChipChanged, onOpen
   }, [stopCameraInternal]);
   toggleCamRef.current = toggleLiveCameraVision;
 
-  const reconnectForChip = useCallback((announce = true) => {
+  const reconnectForChip = useCallback((announce = true, nextChip = null) => {
     if (!activeRef.current) return;
+    const wasDirect = isDirectRef.current;
+    const savedKey = directKeyRef.current;
+    const targetChip = nextChip || directChipRef.current || "jarvis";
     stopLive();
     announceOnReadyRef.current = Boolean(announce);
     setTimeout(() => {
-      startLive();
+      if (wasDirect && savedKey) {
+        startLive({ directKey: savedKey, chip: targetChip, announce: Boolean(announce) });
+      } else {
+        startLive();
+      }
     }, 280);
   }, [startLive, stopLive]);
 

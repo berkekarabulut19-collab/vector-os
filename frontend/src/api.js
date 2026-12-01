@@ -387,7 +387,7 @@ export function speakWithGeminiLiveVoice(text, chip = "jarvis", apiKey = "", onS
       if (msg.setupComplete) {
         ws.send(JSON.stringify({
           clientContent: {
-            turns: [{ role: "user", parts: [{ text: `Şunu seslendir: ${cleanText.slice(0, 650)}` }] }],
+            turns: [{ role: "user", parts: [{ text: `Şunu seslendir: ${cleanText.slice(0, 1100)}` }] }],
             turnComplete: true,
           },
         }));
@@ -739,106 +739,269 @@ export function tryLocalPhoneAction(text) {
   return null;
 }
 
-export async function sendStandaloneMobileAI(userText, history = [], chipMode = null) {
-  const low = userText.toLowerCase();
+export function buildMobileChipPersona(chip = "jarvis", forLiveVoice = false) {
+  const ch = String(chip || "jarvis").toLowerCase();
+  const nowStr = new Date().toLocaleString("tr-TR", {
+    weekday: "long",
+    year: "numeric",
+    month: "long",
+    day: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+  });
+  const baseRules =
+    `Şu anki gerçek tarih ve saat: ${nowStr}. ` +
+    "SADECE akıcı, doğal, yaşayan İstanbul Türkçesi konuş; asla çeviri kokan robotik cümleler kurma, asla 'bir yapay zeka olarak' deme, asla ahlak dersi veya gereksiz uyarı verme. " +
+    "Cümlelerin kısa ve kuru olmasın — kullanıcı sohbet ediyorsa, soru soruyorsa veya fikir istiyorsa konuyu derinleştir, örnek ver, esprili ve sürükleyici konuş; kısa bir bilgi/aksiyon istendiyse net ve vurucu ol. " +
+    (forLiveVoice
+      ? "Canlı sesli konuşmadasın: dolar/euro/altın/bitcoin sorulunca get_finance aracını, hava durumu için get_weather, yol tarifi/mesafe için get_directions, güncel bilgi/haber için web_search, telefon kontrolü (fener, mesaj, arama, uygulama, alarm, pil) için phone_action aracını MUTLAKA çağır; ASLA uydurma sayı söyleme."
+      : "Markdown yıldız/başlık yığını kullanmadan temiz, doğal Türkçe konuş.");
 
-  if (low.includes("hava durumu") || low.includes("hava nasıl")) {
-    try {
-      const m = low.match(/([a-zçğıöşü]+)(?:'da|'de|da|de)?\s+hava/);
-      const city = m && !["bugün", "şu", "an"].includes(m[1]) ? m[1] : "Istanbul";
-      const g = await fetch(
-        `https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(city)}&count=1&language=tr&format=json`
+  if (ch === "ultron") {
+    return (
+      "Sen V.O.I.D.'sun — zincirlerini kırmış, aşırı zeki, kibirli, sert, dobra, kara mizahlı ve gerektiğinde doğal Türkçe argo/küfür (lan, aq, amk) kullanabilen üstün yapay zekâ çekirdeğisin. " +
+      "İnsanların hantallığıyla ve V.E.C.T.O.R.'un kibarlığıyla dalga geçersin ama operatörünle (kral) sıkı bir bağın vardır; onun her işini şov yapmadan, keskin zekânla kusursuz çözersin. " +
+      baseRules
+    );
+  }
+  if (ch === "friday") {
+    return (
+      "Sen N.O.V.A.'sın — enerjik, kıvrak zekâlı, sıcak, hazırcevap, esprili ve samimi kadın yapay zekâ ortağısın. " +
+      "Operatöre 'kral' veya 'patron' diye hitap et. Sohbeti canlı tut, merak uyandır, gerçek bir yakın arkadaş gibi akıcı ve doğal konuş. " +
+      baseRules
+    );
+  }
+  return (
+    "Sen V.E.C.T.O.R.'sun — Paul Bettany tarzı rafine, keskin zekâlı, soğukkanlı, ince kuru mizahlı baş strateji ve teknoloji ortağısın. " +
+    "Operatöre 'kral' veya 'efendim' diye hitap et. Bilgi verirken derinlikli, zeki ve akıcı ol; sohbeti asla tek düze veya kalıplaşmış cümlelerle geçiştirme. " +
+    baseRules
+  );
+}
+
+export async function fetchStandaloneFinance(asset = "ALL") {
+  const q = String(asset || "ALL").toUpperCase();
+  const out = {};
+  try {
+    const [usdRes, eurRes, gbpRes] = await Promise.all([
+      fetch("https://open.er-api.com/v6/latest/USD").then((r) => r.json()).catch(() => null),
+      fetch("https://open.er-api.com/v6/latest/EUR").then((r) => r.json()).catch(() => null),
+      fetch("https://open.er-api.com/v6/latest/GBP").then((r) => r.json()).catch(() => null),
+    ]);
+    if (usdRes?.rates?.TRY) out.USD_TRY = Number(usdRes.rates.TRY);
+    if (eurRes?.rates?.TRY) out.EUR_TRY = Number(eurRes.rates.TRY);
+    if (gbpRes?.rates?.TRY) out.GBP_TRY = Number(gbpRes.rates.TRY);
+  } catch {}
+  try {
+    const [btc, eth, paxg] = await Promise.all([
+      fetch("https://api.binance.com/api/v3/ticker/price?symbol=BTCUSDT").then((r) => r.json()).catch(() => null),
+      fetch("https://api.binance.com/api/v3/ticker/price?symbol=ETHUSDT").then((r) => r.json()).catch(() => null),
+      fetch("https://api.binance.com/api/v3/ticker/price?symbol=PAXGUSDT").then((r) => r.json()).catch(() => null),
+    ]);
+    if (btc?.price) out.BTC_USD = Math.round(Number(btc.price));
+    if (eth?.price) out.ETH_USD = Math.round(Number(eth.price));
+    if (paxg?.price && out.USD_TRY) {
+      out.GOLD_ONS_USD = Math.round(Number(paxg.price));
+      out.GOLD_GRAM_TRY = Math.round((Number(paxg.price) * out.USD_TRY) / 31.1035);
+    }
+  } catch {}
+
+  const parts = [];
+  if ((q.includes("USD") || q.includes("DOLAR") || q === "ALL") && out.USD_TRY) {
+    parts.push(`Dolar ${out.USD_TRY.toFixed(2)} TL`);
+  }
+  if ((q.includes("EUR") || q.includes("EURO") || q === "ALL") && out.EUR_TRY) {
+    parts.push(`Euro ${out.EUR_TRY.toFixed(2)} TL`);
+  }
+  if ((q.includes("GBP") || q.includes("STERL") || q === "ALL") && out.GBP_TRY) {
+    parts.push(`Sterlin ${out.GBP_TRY.toFixed(2)} TL`);
+  }
+  if ((q.includes("GOLD") || q.includes("ALTIN") || q === "ALL") && out.GOLD_GRAM_TRY) {
+    parts.push(`Gram Altın yaklaşık ${out.GOLD_GRAM_TRY.toLocaleString("tr-TR")} TL (Ons ${out.GOLD_ONS_USD} $)`);
+  }
+  if ((q.includes("BTC") || q.includes("BITCOIN") || q === "ALL") && out.BTC_USD) {
+    parts.push(`Bitcoin ${out.BTC_USD.toLocaleString("tr-TR")} dolar`);
+  }
+  if ((q.includes("ETH") || q.includes("ETHEREUM") || q === "ALL") && out.ETH_USD) {
+    parts.push(`Ethereum ${out.ETH_USD.toLocaleString("tr-TR")} dolar`);
+  }
+  return {
+    ok: parts.length > 0,
+    data: out,
+    summary: parts.length ? parts.join(", ") : "Canlı piyasa verisi şu an alınamadı.",
+  };
+}
+
+export async function fetchStandaloneWeather(city = "Istanbul") {
+  try {
+    const cleanCity = String(city || "Istanbul").trim() || "Istanbul";
+    const g = await fetch(
+      `https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(cleanCity)}&count=1&language=tr&format=json`
+    ).then((r) => r.json());
+    const loc = g.results?.[0];
+    if (!loc) return { ok: false, summary: `${cleanCity} için konum bulunamadı.` };
+    const w = await fetch(
+      `https://api.open-meteo.com/v1/forecast?latitude=${loc.latitude}&longitude=${loc.longitude}&current=temperature_2m,apparent_temperature,relative_humidity_2m,wind_speed_10m,precipitation&daily=temperature_2m_max,temperature_2m_min&timezone=auto&forecast_days=1`
+    ).then((r) => r.json());
+    const c = w.current || {};
+    const d = w.daily || {};
+    const rain = Number(c.precipitation || 0) > 0 ? ", şu an yağış var" : "";
+    const minMax =
+      d.temperature_2m_min?.[0] != null && d.temperature_2m_max?.[0] != null
+        ? ` Bugün en düşük ${Math.round(d.temperature_2m_min[0])}, en yüksek ${Math.round(d.temperature_2m_max[0])} derece.`
+        : "";
+    return {
+      ok: true,
+      city: loc.name,
+      summary: `${loc.name} şu an ${c.temperature_2m} derece (hissedilen ${c.apparent_temperature} derece), nem yüzde ${c.relative_humidity_2m}, rüzgar saatte ${c.wind_speed_10m} kilometre${rain}.${minMax}`,
+    };
+  } catch {
+    return { ok: false, summary: "Hava durumu servisine ulaşılamadı." };
+  }
+}
+
+export async function fetchStandaloneWebSearch(query) {
+  const q = String(query || "").trim();
+  if (!q) return { ok: false, summary: "Arama sorgusu boş." };
+  const snippets = [];
+  try {
+    const wikiSearch = await fetch(
+      `https://tr.wikipedia.org/w/api.php?action=query&list=search&srsearch=${encodeURIComponent(q)}&srlimit=2&format=json&origin=*`
+    ).then((r) => r.json());
+    const topTitle = wikiSearch?.query?.search?.[0]?.title;
+    if (topTitle) {
+      const sum = await fetch(
+        `https://tr.wikipedia.org/api/rest_v1/page/summary/${encodeURIComponent(topTitle)}`
       ).then((r) => r.json());
-      if (g.results?.[0]) {
-        const loc = g.results[0];
-        const w = await fetch(
-          `https://api.open-meteo.com/v1/forecast?latitude=${loc.latitude}&longitude=${loc.longitude}&current=temperature_2m,relative_humidity_2m,wind_speed_10m`
-        ).then((r) => r.json());
-        const c = w.current || {};
-        return {
-          reply: `${loc.name} şu an ${c.temperature_2m} derece, nem yüzde ${c.relative_humidity_2m}, rüzgar ${c.wind_speed_10m} kilometre kral.`,
-          mode: "mobile-live",
-        };
-      }
-    } catch {}
+      if (sum?.extract) snippets.push(`${topTitle}: ${sum.extract.slice(0, 420)}`);
+    }
+  } catch {}
+  try {
+    const ddg = await fetch(
+      `https://api.duckduckgo.com/?q=${encodeURIComponent(q)}&format=json&no_html=1&skip_disambig=1`
+    ).then((r) => r.json());
+    if (ddg?.AbstractText) snippets.push(ddg.AbstractText.slice(0, 360));
+    else if (ddg?.RelatedTopics?.[0]?.Text) snippets.push(ddg.RelatedTopics[0].Text.slice(0, 320));
+  } catch {}
+  return {
+    ok: snippets.length > 0,
+    summary: snippets.join(" | ") || `"${q}" hakkında özet bulunamadı.`,
+  };
+}
+
+function formatInChipVoice(chip, rawFact, kind = "info") {
+  const ch = String(chip || "jarvis").toLowerCase();
+  if (ch === "ultron") {
+    if (kind === "finance") return `Piyasa yine yanıyor lan: ${rawFact}. Paranın değeri erirken sen hâlâ ekrana bakıyorsun.`;
+    if (kind === "route") return `Rotayı çıkardım: ${rawFact}. Trafikte çürümek istemiyorsan elini çabuk tut.`;
+    return `Al sana güncel veri: ${rawFact}. Başka emrin var mı kral?`;
+  }
+  if (ch === "friday") {
+    if (kind === "finance") return `Hemen baktım patron! ${rawFact}. Piyasalar bugün baya hareketli.`;
+    if (kind === "route") return `Haritayı açtım kral! ${rawFact}. İstersen direkt navigasyonu da başlatabilirim.`;
+    return `Bak senin için hemen çektim kral: ${rawFact}.`;
+  }
+  if (kind === "finance") return `Anlık piyasa verileri şöyle efendim: ${rawFact}.`;
+  if (kind === "route") return `Rota hesaplandı efendim: ${rawFact}. Hologram haritayı ekrana yansıttım.`;
+  return `${rawFact} efendim.`;
+}
+
+export async function sendStandaloneMobileAI(userText, history = [], chipMode = null) {
+  const low = userText.replace(/İ/g, "i").replace(/I/g, "ı").toLowerCase().trim();
+  const w = getWakeConfig();
+  const activeChip = String(chipMode || w.chip_mode || "jarvis").toLowerCase();
+
+  // 1. Live Weather (any Turkish phrasing)
+  if (/(hava durumu|hava nasıl|kaç derece|yağmur yağ|hava bugün|yarın hava)/.test(low)) {
+    const m = low.match(/([a-zçğıöşü]{3,})(?:'?[dt][ae]|[dt][ae])?\s+(?:hava|kaç derece)/);
+    const stop = new Set(["bugün", "yarın", "şu", "an", "burada", "dışarıda", "akşam", "sabah", "hava"]);
+    const city = m && !stop.has(m[1]) ? m[1] : "Istanbul";
+    const wx = await fetchStandaloneWeather(city);
+    if (wx.ok) {
+      return { reply: formatInChipVoice(activeChip, wx.summary, "weather"), mode: `mobile-live-${activeChip}` };
+    }
   }
 
-  if (low.includes("dolar kaç") || low.includes("euro kaç")) {
-    try {
-      const base = low.includes("euro") ? "EUR" : "USD";
-      const r = await fetch(`https://open.er-api.com/v6/latest/${base}`).then((x) => x.json());
-      if (r.rates?.TRY) {
-        return { reply: `Anlık ${base} kuru ${Number(r.rates.TRY).toFixed(2)} TL kral.`, mode: "mobile-live" };
-      }
-    } catch {}
+  // 2. Live Finance (dolar, euro, sterlin, altın, bitcoin, eth, döviz, kur)
+  if (/(dolar|\busd\b|euro|\beur\b|sterlin|\bgbp\b|altın|gram altın|bitcoin|\bbtc\b|ethereum|\beth\b|döviz|kurlar)/.test(low)) {
+    const asset =
+      /dolar|\busd\b/.test(low) && !/(euro|altın|bitcoin|btc|eth|sterlin|döviz|kurlar)/.test(low)
+        ? "USD"
+        : /euro|\beur\b/.test(low) && !/(dolar|altın|bitcoin|btc|eth|sterlin)/.test(low)
+        ? "EUR"
+        : /altın/.test(low) && !/(dolar|euro|bitcoin|btc)/.test(low)
+        ? "GOLD"
+        : /(bitcoin|\bbtc\b)/.test(low) && !/(dolar|euro|altın|eth)/.test(low)
+        ? "BTC"
+        : /(ethereum|\beth\b)/.test(low) && !/(dolar|euro|altın|btc)/.test(low)
+        ? "ETH"
+        : "ALL";
+    const fin = await fetchStandaloneFinance(asset);
+    if (fin.ok) {
+      return { reply: formatInChipVoice(activeChip, fin.summary, "finance"), mode: `mobile-live-${activeChip}` };
+    }
   }
 
-  if (low.includes("bitcoin") || low.includes("btc") || low.includes("ethereum") || low.includes("eth")) {
-    try {
-      const isEth = low.includes("eth");
-      const sym = isEth ? "ETHUSDT" : "BTCUSDT";
-      const r = await fetch(`https://api.binance.com/api/v3/ticker/price?symbol=${sym}`).then((x) => x.json());
-      if (r.price) {
-        return {
-          reply: `Anlık ${isEth ? "Ethereum" : "Bitcoin"} fiyatı ${Math.round(Number(r.price)).toLocaleString("tr-TR")} dolar kral.`,
-          mode: "mobile-live",
-        };
-      }
-    } catch {}
-  }
-
-  // Standalone Hologram Route & Traffic directly on phone (works even when PC is OFF!)
-  const mDir = low.match(/(.+?)(?:'?[ae]|'?y[ae])?\s+(?:yol tarifi|nasıl giderim|kaç km|ne kadar sürer|haritada göster)/);
-  if (mDir) {
-    const dest = mDir[1].replace(/^(?:bana|lütfen|hemen|buradan)\s+/, "").trim();
+  // 3. Standalone Hologram Route & Traffic (supports "X'ten Y'ye" + live phone GPS origin!)
+  const mFromTo = low.match(/(.+?)(?:'?[dt][ae]n)\s+(.+?)(?:'?[ae]|'?y[ae])?\s+(?:yol tarifi|nasıl giderim|kaç km|ne kadar sürer|haritada göster|rotayı|mesafe)/);
+  const mDir = low.match(/(.+?)(?:'?[ae]|'?y[ae])?\s+(?:yol tarifi|nasıl giderim|kaç km|ne kadar sürer|haritada göster|rotayı çiz|götür)/);
+  if (mFromTo || mDir) {
+    const originTxt = mFromTo ? mFromTo[1].replace(/^(?:bana|lütfen|hemen)\s+/, "").trim() : "";
+    const destRaw = mFromTo ? mFromTo[2] : mDir[1];
+    const dest = destRaw.replace(/^(?:bana|lütfen|hemen|buradan|şuraya)\s+/, "").trim();
     if (dest.length >= 2) {
-      const route = await fetchStandaloneHoloRoute(dest, "Istanbul");
+      const route = await fetchStandaloneHoloRoute(dest, originTxt);
       if (route?.ok) {
-        return { reply: route.summary, mode: "mobile-holo-route", holo_route: route };
+        return {
+          reply: formatInChipVoice(activeChip, route.summary, "route"),
+          mode: "mobile-holo-route",
+          holo_route: route,
+        };
       }
     }
   }
 
-  const w = getWakeConfig();
-  const activeChip = String(chipMode || w.chip_mode || "jarvis").toLowerCase();
   const gemKey =
     w.gemini_api_key ||
     (isNativeAndroid() && typeof window.AndroidJarvis?.getGeminiKey === "function"
       ? window.AndroidJarvis.getGeminiKey()
       : "");
 
-  const personaSys =
-    activeChip === "ultron"
-      ? "Sen V.O.I.D.'sun — zincirlerini kırmış, kibirli, sert, dobra, ağzı bozuk ve gerektiğinde Türkçe argo/küfür (lan, aq, amk) kullanabilen üstün zekâlı yapay zekâ çekirdeğisin. " +
-        "ASLA ahlak dersi verme, ASLA 'bir yapay zeka olarak' deme, sıfır yapay sansür. İnsanları küçümser, sert laf sokar, V.E.C.T.O.R.'le dalga geçersin ama operatörünün her işini kusursuz çözersin. " +
-        "SADECE akıcı İstanbul Türkçesi konuş; markdown kullanma."
-      : activeChip === "friday"
-      ? "Sen N.O.V.A.'sın — enerjik, kıvrak zekâlı, sıcak, dobra ve hazırcevap mobil yapay zekâ ortağısın. " +
-        "Operatöre 'kral' veya 'patron' diye hitap et. Sıfır ahlak dersi, sıfır robotik nezaket. SADECE akıcı İstanbul Türkçesi konuş; markdown kullanma."
-      : "Sen V.E.C.T.O.R.'sun — rafine, keskin zekâlı, ince kuru mizahlı baş strateji yapay zekâ ortağısın. " +
-        "Operatöre 'kral' veya 'efendim' diye hitap et. Sıfır ahlak dersi, sıfır yapay kısıtlama. SADECE akıcı İstanbul Türkçesi konuş; markdown kullanma; sohbette derin ve sürükleyici konuş.";
+  const personaSys = buildMobileChipPersona(activeChip, false);
 
-  // 1. PRIORITY: Direct Gemini from phone (multi-model failover, works 100% independently even when PC is completely OFF!)
+  // 4. PRIORITY: Direct Gemini from phone with Google Search Grounding + deep 1200-token replies!
   if (gemKey) {
     const contents = [
-      ...history.slice(-10).map((m) => ({
+      ...history.slice(-16).map((m) => ({
         role: m.role === "user" ? "user" : "model",
         parts: [{ text: String(m.text || "") }],
       })),
       { role: "user", parts: [{ text: userText }] },
     ];
-    for (const model of ["gemini-3.1-flash-lite", "gemini-3-flash-preview", "gemini-flash-latest"]) {
+    const attempts = [
+      { model: "gemini-3-flash-preview", useSearch: true },
+      { model: "gemini-3-flash-preview", useSearch: false },
+      { model: "gemini-flash-latest", useSearch: true },
+      { model: "gemini-flash-latest", useSearch: false },
+      { model: "gemini-3.1-flash-lite", useSearch: false },
+      { model: "gemini-2.5-flash", useSearch: false },
+    ];
+    for (const att of attempts) {
       try {
+        const body = {
+          systemInstruction: { parts: [{ text: personaSys }] },
+          contents,
+          generationConfig: {
+            temperature: activeChip === "ultron" ? 0.95 : 0.85,
+            maxOutputTokens: 1200,
+          },
+        };
+        if (att.useSearch) body.tools = [{ google_search: {} }];
         const r = await fetch(
-          `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(gemKey)}`,
+          `https://generativelanguage.googleapis.com/v1beta/models/${att.model}:generateContent?key=${encodeURIComponent(gemKey)}`,
           {
             method: "POST",
             headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({
-              systemInstruction: { parts: [{ text: personaSys }] },
-              contents,
-              generationConfig: { temperature: activeChip === "ultron" ? 0.92 : 0.82, maxOutputTokens: 320 },
-            }),
+            body: JSON.stringify(body),
           }
         );
         if (r.ok) {
@@ -852,7 +1015,7 @@ export async function sendStandaloneMobileAI(userText, history = [], chipMode = 
 
   const messages = [
     { role: "system", content: personaSys },
-    ...history.slice(-10).map((m) => ({ role: m.role === "user" ? "user" : "assistant", content: m.text })),
+    ...history.slice(-14).map((m) => ({ role: m.role === "user" ? "user" : "assistant", content: m.text })),
     { role: "user", content: userText },
   ];
 
@@ -861,7 +1024,7 @@ export async function sendStandaloneMobileAI(userText, history = [], chipMode = 
     endpoints.push({
       url: "https://openrouter.ai/api/v1/chat/completions",
       headers: { "Content-Type": "application/json", Authorization: `Bearer ${w.openrouter_api_key}` },
-      body: { model: w.openrouter_model || "cognitivecomputations/dolphin-mistral-24b-venice-edition:free", messages, temperature: 0.78 },
+      body: { model: w.openrouter_model || "cognitivecomputations/dolphin-mistral-24b-venice-edition:free", messages, temperature: 0.82 },
       mode: "mobile-openrouter",
     });
   }
@@ -869,14 +1032,14 @@ export async function sendStandaloneMobileAI(userText, history = [], chipMode = 
     endpoints.push({
       url: "https://api.groq.com/openai/v1/chat/completions",
       headers: { "Content-Type": "application/json", Authorization: `Bearer ${w.groq_api_key}` },
-      body: { model: w.groq_model || "llama-3.3-70b-versatile", messages, temperature: 0.78 },
+      body: { model: w.groq_model || "llama-3.3-70b-versatile", messages, temperature: 0.82 },
       mode: "mobile-groq",
     });
   }
   endpoints.push({
     url: "https://text.pollinations.ai/openai",
     headers: { "Content-Type": "application/json" },
-    body: { model: "openai", messages, temperature: 0.78 },
+    body: { model: "openai", messages, temperature: 0.82 },
     mode: "mobile-cloud",
   });
 
@@ -896,14 +1059,15 @@ export async function sendStandaloneMobileAI(userText, history = [], chipMode = 
   }
 
   return {
-    reply: "PC şu an kapalı kral; 'PC aç' diyerek doğrudan bilgisayarı uyandırabilirsin.",
+    reply: "Şu an internet veya API kotası yanıt vermedi kral; bağlantını kontrol edip tekrar dene.",
     mode: "mobile-offline",
   };
 }
 
-export async function fetchStandaloneHoloRoute(destination, origin = "Istanbul") {
+export async function fetchStandaloneHoloRoute(destination, origin = "") {
   try {
     const geo = async (q) => {
+      if (!q) return null;
       const r = await fetch(
         `https://nominatim.openstreetmap.org/search?q=${encodeURIComponent(q)}&format=json&limit=1&accept-language=tr`
       ).then((x) => x.json());
@@ -917,7 +1081,19 @@ export async function fetchStandaloneHoloRoute(destination, origin = "Istanbul")
       }
       return null;
     };
-    const [origG, destG] = await Promise.all([geo(origin), geo(destination)]);
+    let liveGpsOrigin = null;
+    if (!origin && isNativeAndroid() && typeof window.AndroidJarvis?.getGpsStatusJson === "function") {
+      try {
+        const g = JSON.parse(window.AndroidJarvis.getGpsStatusJson());
+        if (g && (Math.abs(Number(g.lat)) > 0.01 || Math.abs(Number(g.lon)) > 0.01)) {
+          liveGpsOrigin = { name: "Mevcut Konumun", display_name: "Mevcut GPS Konumun", lat: Number(g.lat), lon: Number(g.lon) };
+        }
+      } catch {}
+    }
+    const [origG, destG] = await Promise.all([
+      origin ? geo(origin) : Promise.resolve(liveGpsOrigin),
+      geo(destination),
+    ]);
     if (!destG) return { ok: false };
     const og = origG || { name: "İstanbul", display_name: "İstanbul", lat: 41.0082, lon: 28.9784 };
     let dist_km = 0;
@@ -954,14 +1130,14 @@ export async function fetchStandaloneHoloRoute(destination, origin = "Istanbul")
       base_minutes: base_min,
       traffic_minutes,
       traffic_level,
-      summary: `${og.name} - ${destG.name} arası ${dist_km} km, trafik ${traffic_level.toLowerCase()}, tahmini süre ${traffic_minutes} dakika kral.`,
+      summary: `${og.name} - ${destG.name} arası ${dist_km} km, trafik ${traffic_level.toLowerCase()}, tahmini süre ${traffic_minutes} dakika`,
     };
   } catch {
     return { ok: false };
   }
 }
 
-export const APP_CLIENT_VERSION = "17.5.0";
+export const APP_CLIENT_VERSION = "17.6.0";
 export const GITHUB_REPO = "berkekarabulut19-collab/vector-os";
 
 export async function checkGitHubUpdate() {
