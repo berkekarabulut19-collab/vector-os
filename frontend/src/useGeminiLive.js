@@ -2,10 +2,13 @@
 // Zero-Glitch AudioWorklet Real-Time Thread PCM Player (Desktop/HTTPS) + Native Android AudioRecord/AudioTrack Bridge (APK LAN HTTP!)
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
+  addMobileMemory,
   buildMobileChipPersona,
   executeClientAction,
+  fetchStandaloneEarthquakes,
   fetchStandaloneFinance,
   fetchStandaloneHoloRoute,
+  fetchStandaloneNews,
   fetchStandaloneWeather,
   fetchStandaloneWebSearch,
   getStoredToken,
@@ -104,6 +107,32 @@ const DIRECT_MOBILE_LIVE_TOOLS = [
         name: "get_datetime",
         description: "Şu anki kesin yerel tarih, gün ve saati döndürür.",
         parameters: { type: "OBJECT", properties: {} },
+      },
+      {
+        name: "get_earthquakes",
+        description: "Türkiye'deki son canlı depremleri (Kandilli/AFAD) büyüklük ve yer bilgisiyle getirir.",
+        parameters: { type: "OBJECT", properties: {} },
+      },
+      {
+        name: "get_news",
+        description: "Türkiye'den canlı son dakika haber başlıklarını getirir (isteğe bağlı konu: spor, ekonomi, teknoloji).",
+        parameters: {
+          type: "OBJECT",
+          properties: {
+            topic: { type: "STRING", description: "Konu (boş bırakılırsa genel gündem)" },
+          },
+        },
+      },
+      {
+        name: "save_memory",
+        description: "Kullanıcının adını, şehrini, tercihlerini veya 'aklımda tut / unutma' dediği bilgileri kalıcı telefon hafızasına kaydeder.",
+        parameters: {
+          type: "OBJECT",
+          properties: {
+            fact: { type: "STRING", description: "Hatırlanacak bilgi" },
+          },
+          required: ["fact"],
+        },
       },
     ],
   },
@@ -956,6 +985,13 @@ export function useGeminiLive({
                       }
                     } else if (name === "web_search") {
                       resultObj = await fetchStandaloneWebSearch(args.query || "");
+                    } else if (name === "get_earthquakes") {
+                      resultObj = await fetchStandaloneEarthquakes(4);
+                    } else if (name === "get_news") {
+                      resultObj = await fetchStandaloneNews(args.topic || "");
+                    } else if (name === "save_memory") {
+                      const ok = addMobileMemory(args.fact || "");
+                      resultObj = { ok, saved: args.fact || "" };
                     } else if (name === "get_datetime") {
                       resultObj = {
                         ok: true,

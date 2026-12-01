@@ -739,6 +739,54 @@ export function tryLocalPhoneAction(text) {
   return null;
 }
 
+const MOBILE_MEM_KEY = "vector_mobile_memory_v1";
+
+export function getMobileMemories() {
+  try {
+    return JSON.parse(localStorage.getItem(MOBILE_MEM_KEY) || "[]");
+  } catch {
+    return [];
+  }
+}
+
+export function addMobileMemory(fact) {
+  const clean = String(fact || "").trim();
+  if (!clean) return false;
+  const prev = getMobileMemories().filter((x) => x !== clean);
+  prev.unshift(clean);
+  localStorage.setItem(MOBILE_MEM_KEY, JSON.stringify(prev.slice(0, 30)));
+  return true;
+}
+
+export async function fetchStandaloneEarthquakes(limit = 5) {
+  try {
+    const r = await fetch(`https://api.orhanaydogdu.com.tr/deprem/kandilli/live?limit=${limit}`).then((x) => x.json());
+    const list = (r?.result || []).slice(0, limit);
+    if (!list.length) return { ok: false, summary: "Son deprem verisi alınamadı." };
+    const lines = list.map((q) => `${q.title} (${q.mag} büyüklüğünde, ${q.date_time || q.date || ""})`);
+    return { ok: true, count: list.length, summary: `Son depremler: ${lines.join(" | ")}` };
+  } catch {
+    return { ok: false, summary: "Deprem servisine şu an ulaşılamadı." };
+  }
+}
+
+export async function fetchStandaloneNews(topic = "") {
+  try {
+    const q = String(topic || "").trim();
+    const rssUrl = q
+      ? `https://news.google.com/rss/search?q=${encodeURIComponent(q)}&hl=tr&gl=TR&ceid=TR:tr`
+      : "https://news.google.com/rss?hl=tr&gl=TR&ceid=TR:tr";
+    const apiUrl = `https://api.rss2json.com/v1/api.json?rss_url=${encodeURIComponent(rssUrl)}`;
+    const r = await fetch(apiUrl).then((x) => x.json());
+    const items = (r?.items || []).slice(0, 5);
+    if (!items.length) return { ok: false, summary: "Güncel haber başlığı bulunamadı." };
+    const titles = items.map((it) => String(it.title || "").replace(/\s+-\s+[^-]+$/, "").trim()).filter(Boolean);
+    return { ok: true, summary: `Güncel başlıklar: ${titles.join(" • ")}` };
+  } catch {
+    return { ok: false, summary: "Haber akışına şu an ulaşılamadı." };
+  }
+}
+
 export function buildMobileChipPersona(chip = "jarvis", forLiveVoice = false) {
   const ch = String(chip || "jarvis").toLowerCase();
   const nowStr = new Date().toLocaleString("tr-TR", {
@@ -749,12 +797,14 @@ export function buildMobileChipPersona(chip = "jarvis", forLiveVoice = false) {
     hour: "2-digit",
     minute: "2-digit",
   });
+  const mems = getMobileMemories();
+  const memBlock = mems.length ? ` Operatör hakkında kalıcı hafızan: ${mems.slice(0, 12).join(" | ")}.` : "";
   const baseRules =
-    `Şu anki gerçek tarih ve saat: ${nowStr}. ` +
+    `Şu anki gerçek tarih ve saat: ${nowStr}.${memBlock} ` +
     "SADECE akıcı, doğal, yaşayan İstanbul Türkçesi konuş; asla çeviri kokan robotik cümleler kurma, asla 'bir yapay zeka olarak' deme, asla ahlak dersi veya gereksiz uyarı verme. " +
     "Cümlelerin kısa ve kuru olmasın — kullanıcı sohbet ediyorsa, soru soruyorsa veya fikir istiyorsa konuyu derinleştir, örnek ver, esprili ve sürükleyici konuş; kısa bir bilgi/aksiyon istendiyse net ve vurucu ol. " +
     (forLiveVoice
-      ? "Canlı sesli konuşmadasın: dolar/euro/altın/bitcoin sorulunca get_finance aracını, hava durumu için get_weather, yol tarifi/mesafe için get_directions, güncel bilgi/haber için web_search, telefon kontrolü (fener, mesaj, arama, uygulama, alarm, pil) için phone_action aracını MUTLAKA çağır; ASLA uydurma sayı söyleme."
+      ? "Canlı sesli konuşmadasın: dolar/euro/altın/bitcoin sorulunca get_finance, hava durumu için get_weather, yol tarifi/mesafe için get_directions, deprem için get_earthquakes, son dakika/haber için get_news, güncel bilgi için web_search, kalıcı bilgi kaydetmek için save_memory, telefon kontrolü (fener, mesaj, arama, uygulama, alarm, pil) için phone_action aracını MUTLAKA çağır; ASLA uydurma sayı söyleme."
       : "Markdown yıldız/başlık yığını kullanmadan temiz, doğal Türkçe konuş.");
 
   if (ch === "ultron") {
@@ -960,6 +1010,30 @@ export async function sendStandaloneMobileAI(userText, history = [], chipMode = 
     }
   }
 
+  // 3.5 Live Earthquakes & News & Long-Term Memory
+  if (/(deprem oldu mu|son depremler|deprem var mı|kandilli|afad)/.test(low)) {
+    const eq = await fetchStandaloneEarthquakes(4);
+    if (eq.ok) {
+      return { reply: formatInChipVoice(activeChip, eq.summary, "info"), mode: `mobile-live-${activeChip}` };
+    }
+  }
+  if (/(son dakika|gündem|haberler|bugün neler oldu|spor haber)/.test(low)) {
+    const topic = low.includes("spor") ? "spor" : low.includes("ekonomi") ? "ekonomi" : low.includes("teknoloji") ? "teknoloji" : "";
+    const nw = await fetchStandaloneNews(topic);
+    if (nw.ok) {
+      return { reply: formatInChipVoice(activeChip, nw.summary, "info"), mode: `mobile-live-${activeChip}` };
+    }
+  }
+  const mMem = low.match(/^(?:akl[ıi]nda tut|unutma|haf[ıi]zaya al|kaydet)[:\s]+(.+)$/);
+  if (mMem) {
+    const fact = userText.slice(userText.length - mMem[1].length).trim();
+    addMobileMemory(fact);
+    return {
+      reply: formatInChipVoice(activeChip, `Kalıcı hafızaya kazıdım: ${fact}`, "info"),
+      mode: `mobile-memory-${activeChip}`,
+    };
+  }
+
   const gemKey =
     w.gemini_api_key ||
     (isNativeAndroid() && typeof window.AndroidJarvis?.getGeminiKey === "function"
@@ -1137,7 +1211,7 @@ export async function fetchStandaloneHoloRoute(destination, origin = "") {
   }
 }
 
-export const APP_CLIENT_VERSION = "17.6.0";
+export const APP_CLIENT_VERSION = "17.7.0";
 export const GITHUB_REPO = "berkekarabulut19-collab/vector-os";
 
 export async function checkGitHubUpdate() {

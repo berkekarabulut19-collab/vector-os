@@ -224,7 +224,7 @@ export default function MobileCompanion({
             {customChipNames[chip] || (chip === "ultron" ? "V.O.I.D." : chip === "friday" ? "N.O.V.A." : "V.E.C.T.O.R.")}
           </span>
           <span className="hud-badge" style={{ fontSize: 9, padding: "2px 6px", flexShrink: 0 }}>
-            {pcOnline ? (geminiLive?.connected ? "LIVE" : "PC") : geminiLive?.connected ? "LIVE" : "v17.6"}
+            {pcOnline ? (geminiLive?.connected ? "LIVE" : "PC") : geminiLive?.connected ? "LIVE" : "v17.7"}
           </span>
         </div>
 
@@ -399,6 +399,30 @@ export default function MobileCompanion({
                   </button>
                 ))}
               </div>
+            </div>
+
+            {/* 1-Tap Live Action Pills (Finance, Weather, Route, Quake, News) */}
+            <div style={{ width: "100%", display: "flex", gap: 6, overflowX: "auto", paddingBottom: 2, flexShrink: 0 }}>
+              {[
+                { lbl: "💵 Dolar & Altın", cmd: "Dolar, euro, gram altın ve bitcoin kaç oldu?" },
+                { lbl: "🌤️ Hava", cmd: "İstanbul hava durumu nasıl?" },
+                { lbl: "🗺️ Yol Tarifi", cmd: "Kadıköy yol tarifi" },
+                { lbl: "🌋 Deprem", cmd: "Son depremler neler?" },
+                { lbl: "📰 Gündem", cmd: "Bugün son dakika haberler neler?" },
+              ].map((q) => (
+                <button
+                  key={q.lbl}
+                  type="button"
+                  className="hud-btn"
+                  style={{ padding: "5px 9px", fontSize: 10, whiteSpace: "nowrap", flexShrink: 0 }}
+                  onClick={() => {
+                    buzz();
+                    onSendCommand(q.cmd, "mobile");
+                  }}
+                >
+                  {q.lbl}
+                </button>
+              ))}
             </div>
 
             <form
