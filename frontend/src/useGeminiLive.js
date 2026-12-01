@@ -68,7 +68,7 @@ const DIRECT_MOBILE_LIVE_TOOLS = [
       },
       {
         name: "phone_action",
-        description: "Telefonun donanım ve uygulamalarını kontrol eder: el feneri, uygulama açma, SMS/WhatsApp mesaj, arama, ses düzeyi, zil modu, alarm, sayaç, Google Maps navigasyon veya pil durumu.",
+        description: "Telefonun donanım ve uygulamalarını kontrol eder: el feneri, uygulama açma, SMS (ekran açmadan sessiz arka plan — varsayılan 'mesaj at'), WhatsApp (sadece kullanıcı özellikle WhatsApp derse), arama, ses düzeyi, zil modu, alarm, sayaç, Google Maps navigasyon veya pil durumu.",
         parameters: {
           type: "OBJECT",
           properties: {

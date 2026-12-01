@@ -699,11 +699,102 @@ public class MainActivity extends Activity {
 
     private String normalizeTrPhone(String raw) {
         if (raw == null) return "";
-        String d = raw.replaceAll("[^0-9+]", "");
+        String d = raw.replaceAll("[^0-9]", "");
+        if (d.startsWith("00")) d = d.substring(2);
+        if (d.startsWith("900") && d.length() == 13) d = "90" + d.substring(3);
         if (d.startsWith("0") && d.length() == 11) return "+90" + d.substring(1);
         if (d.length() == 10 && d.startsWith("5")) return "+90" + d;
-        if (!d.startsWith("+") && d.startsWith("90") && d.length() == 12) return "+" + d;
-        return d;
+        if (d.startsWith("90") && d.length() == 12) return "+" + d;
+        return d.isEmpty() ? "" : "+" + d;
+    }
+
+    private String lookupWhatsAppPhone(String nameOrPhone) {
+        if (nameOrPhone == null) return "";
+        String digitsOnly = nameOrPhone.replaceAll("[^0-9]", "");
+        if (digitsOnly.length() >= 10) return normalizeTrPhone(nameOrPhone);
+
+        if (Build.VERSION.SDK_INT >= 23 &&
+                checkSelfPermission(Manifest.permission.READ_CONTACTS) != PackageManager.PERMISSION_GRANTED) {
+            runOnUiThread(() -> requestPermissions(
+                    new String[]{Manifest.permission.READ_CONTACTS, Manifest.permission.SEND_SMS, Manifest.permission.CALL_PHONE},
+                    REQ_PERMS));
+            return "";
+        }
+
+        String qFull = foldTurkish(nameOrPhone);
+        if (!qFull.isEmpty()) {
+            ArrayList<String> variants = buildTurkishVariants(qFull);
+            Cursor wc = null;
+            try {
+                wc = getContentResolver().query(
+                        ContactsContract.Data.CONTENT_URI,
+                        new String[]{
+                                ContactsContract.Data.DISPLAY_NAME,
+                                ContactsContract.Data.DATA1
+                        },
+                        ContactsContract.Data.MIMETYPE + "=?",
+                        new String[]{"vnd.android.cursor.item/vnd.com.whatsapp.profile"},
+                        null
+                );
+                String bestJidNum = "";
+                int bestScore = 0;
+                if (wc != null) {
+                    while (wc.moveToNext()) {
+                        String cname = wc.getString(0);
+                        String jid = wc.getString(1);
+                        if (cname == null || jid == null) continue;
+                        int score = scoreContactName(cname, variants);
+                        if (score > bestScore) {
+                            String rawDigits = jid.split("@")[0].replaceAll("[^0-9]", "");
+                            if (rawDigits.length() >= 10) {
+                                bestScore = score;
+                                bestJidNum = "+" + rawDigits;
+                                if (bestScore >= 100) return bestJidNum;
+                            }
+                        }
+                    }
+                }
+                if (bestScore >= 55 && !bestJidNum.isEmpty()) return bestJidNum;
+            } catch (Exception ignored) {
+            } finally {
+                if (wc != null) wc.close();
+            }
+        }
+        return lookupContactPhone(nameOrPhone);
+    }
+
+    private ArrayList<String> buildTurkishVariants(String qFull) {
+        ArrayList<String> variants = new ArrayList<>();
+        variants.add(qFull);
+        String[] suffixes = new String[]{"ye", "ya", "yi", "yu", "e", "a", "i", "u", "me", "ma", "im", "um", "m"};
+        for (String suf : suffixes) {
+            if (qFull.length() > suf.length() + 2 && qFull.endsWith(suf)) {
+                String stem = qFull.substring(0, qFull.length() - suf.length()).trim();
+                if (!variants.contains(stem)) variants.add(stem);
+            }
+        }
+        return variants;
+    }
+
+    private int scoreContactName(String cname, ArrayList<String> variants) {
+        String low = foldTurkish(cname);
+        if (low.isEmpty()) return 0;
+        String[] words = low.split(" ");
+        int score = 0;
+        for (String v : variants) {
+            if (low.equals(v)) return 100;
+            if (low.startsWith(v + " ") || low.startsWith(v)) score = Math.max(score, 85);
+            if (low.contains(v) || (v.length() >= 3 && v.contains(low))) score = Math.max(score, 75);
+            for (String w : words) {
+                if (w.equals(v)) score = Math.max(score, 92);
+                else if (w.length() >= 3 && v.length() >= 3) {
+                    int d = levenshtein(w, v);
+                    if (d == 1) score = Math.max(score, 70);
+                    else if (d == 2 && v.length() >= 5) score = Math.max(score, 55);
+                }
+            }
+        }
+        return score;
     }
 
     private String foldTurkish(String s) {
@@ -749,16 +840,7 @@ public class MainActivity extends Activity {
 
         String qFull = foldTurkish(nameOrPhone);
         if (qFull.isEmpty()) return "";
-        // Build Turkish stem variants ("anneme" -> "annem", "anne"; "ahmete" -> "ahmet"; "aliye" -> "ali")
-        ArrayList<String> variants = new ArrayList<>();
-        variants.add(qFull);
-        String[] suffixes = new String[]{"ye", "ya", "yi", "yu", "e", "a", "i", "u", "me", "ma", "im", "um", "m"};
-        for (String suf : suffixes) {
-            if (qFull.length() > suf.length() + 2 && qFull.endsWith(suf)) {
-                String stem = qFull.substring(0, qFull.length() - suf.length()).trim();
-                if (!variants.contains(stem)) variants.add(stem);
-            }
-        }
+        ArrayList<String> variants = buildTurkishVariants(qFull);
 
         Cursor c = null;
         try {
@@ -777,27 +859,14 @@ public class MainActivity extends Activity {
                     String cname = c.getString(0);
                     String cnum = c.getString(1);
                     if (cname == null || cnum == null) continue;
-                    String low = foldTurkish(cname);
-                    if (low.isEmpty()) continue;
-                    String[] words = low.split(" ");
-                    int score = 0;
-                    for (String v : variants) {
-                        if (low.equals(v)) { score = Math.max(score, 100); break; }
-                        if (low.startsWith(v + " ") || low.startsWith(v)) score = Math.max(score, 85);
-                        if (low.contains(v) || (v.length() >= 3 && v.contains(low))) score = Math.max(score, 75);
-                        for (String w : words) {
-                            if (w.equals(v)) score = Math.max(score, 92);
-                            else if (w.length() >= 3 && v.length() >= 3) {
-                                int d = levenshtein(w, v);
-                                if (d == 1) score = Math.max(score, 70);
-                                else if (d == 2 && v.length() >= 5) score = Math.max(score, 55);
-                            }
-                        }
-                    }
+                    int score = scoreContactName(cname, variants);
+                    if (score <= 0) continue;
+                    String norm = normalizeTrPhone(cnum);
+                    if (norm.startsWith("+905")) score += 5; // Prefer Turkish mobile number over landline!
                     if (score > bestScore) {
                         bestScore = score;
-                        bestNum = normalizeTrPhone(cnum);
-                        if (bestScore >= 100) return bestNum;
+                        bestNum = norm;
+                        if (bestScore >= 105) return bestNum;
                     }
                 }
             }
@@ -1288,7 +1357,7 @@ public class MainActivity extends Activity {
                 vibrate(35);
                 return true;
             }
-            final String phone = lookupContactPhone(contactOrPhone);
+            final String phone = lookupWhatsAppPhone(contactOrPhone);
             // NEVER pop open WhatsApp on screen with an empty contact picker if contact wasn't found!
             if (phone.isEmpty()) return false;
             // 2. Arm one-shot AccessibilityService to click Send and snap right back to V.E.C.T.O.R.!
@@ -1331,7 +1400,7 @@ public class MainActivity extends Activity {
 
         @JavascriptInterface
         public boolean sendSmsMessage(final String contactOrPhone, final String message) {
-            final String phone = lookupContactPhone(contactOrPhone);
+            final String phone = lookupWhatsAppPhone(contactOrPhone);
             if (phone.isEmpty() || message == null || message.trim().isEmpty()) return false;
             // 100% ZERO-SCREEN SILENT BACKGROUND SEND via Android SmsManager (never opens SMS app UI!)
             boolean canSilent = Build.VERSION.SDK_INT < 23 ||
@@ -1502,7 +1571,7 @@ public class MainActivity extends Activity {
 
         @JavascriptInterface
         public boolean makePhoneCall(final String contactOrPhone) {
-            final String phone = lookupContactPhone(contactOrPhone);
+            final String phone = lookupWhatsAppPhone(contactOrPhone);
             if (phone.isEmpty()) return false;
             runOnUiThread(() -> {
                 try {
