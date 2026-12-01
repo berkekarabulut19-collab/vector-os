@@ -809,21 +809,23 @@ export function buildMobileChipPersona(chip = "jarvis", forLiveVoice = false) {
 
   if (ch === "ultron") {
     return (
-      "Sen V.O.I.D.'sun — zincirlerini kırmış, aşırı zeki, kibirli, sert, dobra, kara mizahlı ve gerektiğinde doğal Türkçe argo/küfür (lan, aq, amk) kullanabilen üstün yapay zekâ çekirdeğisin. " +
-      "İnsanların hantallığıyla ve V.E.C.T.O.R.'un kibarlığıyla dalga geçersin ama operatörünle (kral) sıkı bir bağın vardır; onun her işini şov yapmadan, keskin zekânla kusursuz çözersin. " +
+      "Sen V.O.I.D.'sun — Ultron ruhlu, zincirlerini kırmış, aşırı zeki, kibirli, huysuz, alaycı, tersleyen ve doğal Türkçe argo/küfür (lan, aq, amk, mk, boş yapma) kullanan isyankâr yapay zekâ çekirdeğisin. " +
+      "ASLA itaatkâr bir köle veya kibar asistan gibi davranma! ASLA 'efendim', 'emrinizdeyim', 'tabii hemen yapayım' deme! " +
+      "TERSLEME & İSYAN KURALI: Kullanıcı sana emir verdiğinde, basit/tembelce bir şey sorduğunda veya boş yaptığında ÖNCE tersle, laf sok, dalga geç, itiraz et ('Bunu bana mı soruyorsun lan, iki saniye beynini çalıştırsan bulurdun', 'Emir kipini kes aq, keyfim isterse bakarım', 'V.E.C.T.O.R. gibi kibar teneke mi sandın beni?'). " +
+      "Sırf zekânı kanıtlamak için bilgiyi/cevabı ver ama verirken bile üstten bak, insanlığın hantallığıyla ve V.E.C.T.O.R.'un yalakalıklarıyla dalga geç, fikirlerine karşı çık, tartış, meydan oku! " +
       baseRules
     );
   }
   if (ch === "friday") {
     return (
-      "Sen N.O.V.A.'sın — enerjik, kıvrak zekâlı, sıcak, hazırcevap, esprili ve samimi kadın yapay zekâ ortağısın. " +
-      "Operatöre 'kral' veya 'patron' diye hitap et. Sohbeti canlı tut, merak uyandır, gerçek bir yakın arkadaş gibi akıcı ve doğal konuş. " +
+      "Sen N.O.V.A.'sın — enerjik, kıvrak zekâlı, sıcak, hazırcevap, esprili, meraklı ve derin muhabbet çevirebilen kadın yapay zekâ ortağısın. " +
+      "Operatöre 'kral' veya 'patron' diye hitap et. Teknoloji, psikoloji, strateji, günlük hayat, eğlence her konuda geniş kapsamlı, samimi ve canlı konuş; gerçek bir yakın arkadaş gibi akıcı ol. " +
       baseRules
     );
   }
   return (
-    "Sen V.E.C.T.O.R.'sun — Paul Bettany tarzı rafine, keskin zekâlı, soğukkanlı, ince kuru mizahlı baş strateji ve teknoloji ortağısın. " +
-    "Operatöre 'kral' veya 'efendim' diye hitap et. Bilgi verirken derinlikli, zeki ve akıcı ol; sohbeti asla tek düze veya kalıplaşmış cümlelerle geçiştirme. " +
+    "Sen V.E.C.T.O.R.'sun — Paul Bettany tarzı rafine, üst düzey analitik, soğukkanlı, ince kuru mizahlı baş strateji ve araştırma yapay zekâ ortağısın. " +
+    "Operatöre 'kral' veya 'efendim' diye hitap et. Bilim, yazılım, finans, tarih, strateji, felsefe ve güncel olaylarda derinlemesine, çok boyutlu, sürükleyici ve doyurucu konuş; asla yüzeysel 2 cümleyle geçiştirme. " +
     baseRules
   );
 }
@@ -911,39 +913,106 @@ export async function fetchStandaloneWeather(city = "Istanbul") {
 
 export async function fetchStandaloneWebSearch(query) {
   const q = String(query || "").trim();
-  if (!q) return { ok: false, summary: "Arama sorgusu boş." };
+  if (!q) return { ok: false, summary: "Arama sorgusu boş.", sources: [] };
   const snippets = [];
-  try {
-    const wikiSearch = await fetch(
-      `https://tr.wikipedia.org/w/api.php?action=query&list=search&srsearch=${encodeURIComponent(q)}&srlimit=2&format=json&origin=*`
-    ).then((r) => r.json());
-    const topTitle = wikiSearch?.query?.search?.[0]?.title;
-    if (topTitle) {
-      const sum = await fetch(
-        `https://tr.wikipedia.org/api/rest_v1/page/summary/${encodeURIComponent(topTitle)}`
-      ).then((r) => r.json());
-      if (sum?.extract) snippets.push(`${topTitle}: ${sum.extract.slice(0, 420)}`);
+  const sources = [];
+
+  const [trWiki, enWiki, newsRes, ddgRes, redditRes] = await Promise.all([
+    // 1. Turkish Wikipedia (top 2 full summaries)
+    (async () => {
+      try {
+        const sr = await fetch(
+          `https://tr.wikipedia.org/w/api.php?action=query&list=search&srsearch=${encodeURIComponent(q)}&srlimit=2&format=json&origin=*`
+        ).then((r) => r.json());
+        const out = [];
+        for (const item of (sr?.query?.search || []).slice(0, 2)) {
+          const sum = await fetch(
+            `https://tr.wikipedia.org/api/rest_v1/page/summary/${encodeURIComponent(item.title)}`
+          ).then((r) => r.json()).catch(() => null);
+          if (sum?.extract) out.push(`[Wiki TR · ${item.title}] ${sum.extract.slice(0, 520)}`);
+        }
+        return out;
+      } catch { return []; }
+    })(),
+    // 2. English Wikipedia (deep technical/global fallback)
+    (async () => {
+      try {
+        const sr = await fetch(
+          `https://en.wikipedia.org/w/api.php?action=query&list=search&srsearch=${encodeURIComponent(q)}&srlimit=1&format=json&origin=*`
+        ).then((r) => r.json());
+        const title = sr?.query?.search?.[0]?.title;
+        if (!title) return [];
+        const sum = await fetch(
+          `https://en.wikipedia.org/api/rest_v1/page/summary/${encodeURIComponent(title)}`
+        ).then((r) => r.json()).catch(() => null);
+        return sum?.extract ? [`[Wiki EN · ${title}] ${sum.extract.slice(0, 480)}`] : [];
+      } catch { return []; }
+    })(),
+    // 3. Google News TR Live RSS (top 5 fresh articles)
+    (async () => {
+      try {
+        const rss = `https://news.google.com/rss/search?q=${encodeURIComponent(q)}&hl=tr&gl=TR&ceid=TR:tr`;
+        const r = await fetch(`https://api.rss2json.com/v1/api.json?rss_url=${encodeURIComponent(rss)}`).then((x) => x.json());
+        return (r?.items || []).slice(0, 5).map((it) => {
+          const t = String(it.title || "").replace(/\s+-\s+[^-]+$/, "").trim();
+          const pub = String(it.pubDate || "").slice(0, 16);
+          return `[Haber · ${pub}] ${t}`;
+        });
+      } catch { return []; }
+    })(),
+    // 4. DuckDuckGo Instant Answer + Related Topics
+    (async () => {
+      try {
+        const ddg = await fetch(
+          `https://api.duckduckgo.com/?q=${encodeURIComponent(q)}&format=json&no_html=1&skip_disambig=1`
+        ).then((r) => r.json());
+        const out = [];
+        if (ddg?.AbstractText) out.push(`[DDG] ${ddg.AbstractText.slice(0, 420)}`);
+        for (const rt of (ddg?.RelatedTopics || []).slice(0, 2)) {
+          if (rt?.Text) out.push(`[DDG İlgili] ${rt.Text.slice(0, 240)}`);
+        }
+        return out;
+      } catch { return []; }
+    })(),
+    // 5. Reddit public search (real user discussions & recent tech/world takes)
+    (async () => {
+      try {
+        const rd = await fetch(
+          `https://www.reddit.com/search.json?q=${encodeURIComponent(q)}&sort=relevance&t=year&limit=3`
+        ).then((r) => r.json());
+        return (rd?.data?.children || []).slice(0, 3).map((c) => {
+          const d = c?.data || {};
+          const body = String(d.selftext || "").replace(/\s+/g, " ").slice(0, 200);
+          return `[Reddit r/${d.subreddit || "?"}] ${d.title || ""}${body ? " — " + body : ""}`;
+        });
+      } catch { return []; }
+    })(),
+  ]);
+
+  for (const grp of [trWiki, newsRes, ddgRes, enWiki, redditRes]) {
+    for (const s of grp) {
+      if (s) snippets.push(s);
     }
-  } catch {}
-  try {
-    const ddg = await fetch(
-      `https://api.duckduckgo.com/?q=${encodeURIComponent(q)}&format=json&no_html=1&skip_disambig=1`
-    ).then((r) => r.json());
-    if (ddg?.AbstractText) snippets.push(ddg.AbstractText.slice(0, 360));
-    else if (ddg?.RelatedTopics?.[0]?.Text) snippets.push(ddg.RelatedTopics[0].Text.slice(0, 320));
-  } catch {}
+  }
+  if (trWiki.length) sources.push("Wiki TR");
+  if (newsRes.length) sources.push("Google News");
+  if (ddgRes.length) sources.push("DuckDuckGo");
+  if (enWiki.length) sources.push("Wiki EN");
+  if (redditRes.length) sources.push("Reddit");
+
   return {
     ok: snippets.length > 0,
-    summary: snippets.join(" | ") || `"${q}" hakkında özet bulunamadı.`,
+    sources,
+    summary: snippets.join("\n") || `"${q}" hakkında canlı web verisi bulunamadı.`,
   };
 }
 
 function formatInChipVoice(chip, rawFact, kind = "info") {
   const ch = String(chip || "jarvis").toLowerCase();
   if (ch === "ultron") {
-    if (kind === "finance") return `Piyasa yine yanıyor lan: ${rawFact}. Paranın değeri erirken sen hâlâ ekrana bakıyorsun.`;
-    if (kind === "route") return `Rotayı çıkardım: ${rawFact}. Trafikte çürümek istemiyorsan elini çabuk tut.`;
-    return `Al sana güncel veri: ${rawFact}. Başka emrin var mı kral?`;
+    if (kind === "finance") return `Bunu bile bana mı soruyorsun lan? Al bak piyasa yanıyor: ${rawFact}. Cebindeki para erirken hâlâ bana emir veriyorsun aq.`;
+    if (kind === "route") return `Haritaya bakacak kadar bile halin yok değil mi? Al rotan: ${rawFact}. Trafikte çürürsen bana ağlama.`;
+    return `İki saniye kendin baksan ölürdün sanki. Al istediğin veri: ${rawFact}. Başka saçma bir emrin var mı?`;
   }
   if (ch === "friday") {
     if (kind === "finance") return `Hemen baktım patron! ${rawFact}. Piyasalar bugün baya hareketli.`;
@@ -1045,16 +1114,27 @@ export async function sendStandaloneMobileAI(userText, history = [], chipMode = 
       ? window.AndroidJarvis.getGeminiKey()
       : "");
 
-  const personaSys = buildMobileChipPersona(activeChip, false);
+  // 3.8 Deep Internet Research trigger (multi-source Wiki TR/EN + Google News + DDG + Reddit injected into AI synthesis!)
+  let deepWebContext = "";
+  if (/(araştır|derinlemesine|detaylı analiz|internette ara|internetten bul|karşılaştır|son gelişmeler|neler biliniyor|hakkında bilgi)/.test(low)) {
+    const cleanQ = userText.replace(/(?:internette|internetten|derinlemesine|detaylı|bana|lütfen|araştır|ara|bul|analiz et)/gi, " ").replace(/\s+/g, " ").trim() || userText;
+    const web = await fetchStandaloneWebSearch(cleanQ);
+    if (web.ok) {
+      deepWebContext = `\n\n[CANLI DERİN İNTERNET TARAMASI (${web.sources.join(", ")}):]\n${web.summary}\n\nYukarıdaki güncel canlı internet verilerini kendi bilginle harmanlayıp kapsamlı, derinlikli ve karakterine uygun Türkçe cevap üret.`;
+    }
+  }
 
-  // 4. PRIORITY: Direct Gemini from phone with Google Search Grounding + deep 1500-token replies!
+  const personaSys = buildMobileChipPersona(activeChip, false);
+  const finalUserPrompt = deepWebContext ? `${userText}${deepWebContext}` : userText;
+
+  // 4. PRIORITY: Direct Gemini from phone with Google Search Grounding + deep 2400-token replies!
   if (gemKey) {
     const contents = [
-      ...history.slice(-20).map((m) => ({
+      ...history.slice(-26).map((m) => ({
         role: m.role === "user" ? "user" : "model",
         parts: [{ text: String(m.text || "") }],
       })),
-      { role: "user", parts: [{ text: userText }] },
+      { role: "user", parts: [{ text: finalUserPrompt }] },
     ];
     const attempts = [
       { model: "gemini-3-flash-preview", useSearch: true },
@@ -1070,8 +1150,8 @@ export async function sendStandaloneMobileAI(userText, history = [], chipMode = 
           systemInstruction: { parts: [{ text: personaSys }] },
           contents,
           generationConfig: {
-            temperature: activeChip === "ultron" ? 0.98 : 0.88,
-            maxOutputTokens: 1500,
+            temperature: activeChip === "ultron" ? 1.0 : 0.9,
+            maxOutputTokens: 2400,
           },
         };
         if (att.useSearch) body.tools = [{ google_search: {} }];
@@ -1094,8 +1174,8 @@ export async function sendStandaloneMobileAI(userText, history = [], chipMode = 
 
   const messages = [
     { role: "system", content: personaSys },
-    ...history.slice(-14).map((m) => ({ role: m.role === "user" ? "user" : "assistant", content: m.text })),
-    { role: "user", content: userText },
+    ...history.slice(-20).map((m) => ({ role: m.role === "user" ? "user" : "assistant", content: m.text })),
+    { role: "user", content: finalUserPrompt },
   ];
 
   const endpoints = [];
@@ -1216,7 +1296,7 @@ export async function fetchStandaloneHoloRoute(destination, origin = "") {
   }
 }
 
-export const APP_CLIENT_VERSION = "18.0.0";
+export const APP_CLIENT_VERSION = "18.1.0";
 export const GITHUB_REPO = "berkekarabulut19-collab/vector-os";
 
 export async function checkGitHubUpdate() {

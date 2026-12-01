@@ -224,7 +224,7 @@ export default function MobileCompanion({
             {customChipNames[chip] || (chip === "ultron" ? "V.O.I.D." : chip === "friday" ? "N.O.V.A." : "V.E.C.T.O.R.")}
           </span>
           <span className="hud-badge" style={{ fontSize: 9, padding: "2px 6px", flexShrink: 0 }}>
-            {pcOnline ? (geminiLive?.connected ? "LIVE" : "PC") : geminiLive?.connected ? "LIVE" : "v18.0"}
+            {pcOnline ? (geminiLive?.connected ? "LIVE" : "PC") : geminiLive?.connected ? "LIVE" : "v18.1"}
           </span>
         </div>
 
@@ -401,9 +401,10 @@ export default function MobileCompanion({
               </div>
             </div>
 
-            {/* 1-Tap Live Action Pills (Finance, Weather, Route, Quake, News) */}
+            {/* 1-Tap Live Action Pills (Deep Research, Finance, Weather, Route, Quake, News) */}
             <div style={{ width: "100%", display: "flex", gap: 6, overflowX: "auto", paddingBottom: 2, flexShrink: 0 }}>
               {[
+                { lbl: "🔍 Derin Araştır", cmd: "Yapay zeka dünyasındaki son gelişmeleri internette derinlemesine araştır ve analiz et" },
                 { lbl: "💵 Dolar & Altın", cmd: "Dolar, euro, gram altın ve bitcoin kaç oldu?" },
                 { lbl: "🌤️ Hava", cmd: "İstanbul hava durumu nasıl?" },
                 { lbl: "🗺️ Yol Tarifi", cmd: "Kadıköy yol tarifi" },
