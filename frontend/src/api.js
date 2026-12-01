@@ -387,7 +387,7 @@ export function speakWithGeminiLiveVoice(text, chip = "jarvis", apiKey = "", onS
       if (msg.setupComplete) {
         ws.send(JSON.stringify({
           clientContent: {
-            turns: [{ role: "user", parts: [{ text: `Şunu seslendir: ${cleanText.slice(0, 1100)}` }] }],
+            turns: [{ role: "user", parts: [{ text: `Şunu seslendir: ${trimForSpeech(cleanText, 760)}` }] }],
             turnComplete: true,
           },
         }));
@@ -737,6 +737,27 @@ export function tryLocalPhoneAction(text) {
     }
   }
   return null;
+}
+
+function trimForSpeech(text, maxChars = 760) {
+  const s = String(text || "").trim();
+  if (s.length <= maxChars) return s;
+  const cut = s.slice(0, maxChars);
+  const lastStop = Math.max(cut.lastIndexOf("."), cut.lastIndexOf("!"), cut.lastIndexOf("?"));
+  return lastStop > 200 ? cut.slice(0, lastStop + 1) : cut;
+}
+
+async function fetchJsonTimeout(url, ms = 4200) {
+  const ctrl = new AbortController();
+  const tid = setTimeout(() => ctrl.abort(), ms);
+  try {
+    const r = await fetch(url, { signal: ctrl.signal });
+    return r.ok ? await r.json() : null;
+  } catch {
+    return null;
+  } finally {
+    clearTimeout(tid);
+  }
 }
 
 const MOBILE_MEM_KEY = "vector_mobile_memory_v1";
@@ -1114,13 +1135,19 @@ export async function sendStandaloneMobileAI(userText, history = [], chipMode = 
       ? window.AndroidJarvis.getGeminiKey()
       : "");
 
-  // 3.8 Deep Internet Research trigger (multi-source Wiki TR/EN + Google News + DDG + Reddit injected into AI synthesis!)
+  // 3.8 Universal Always-Current Deep Internet Research (automatically scans live web for ANY factual/current question!)
   let deepWebContext = "";
-  if (/(araştır|derinlemesine|detaylı analiz|internette ara|internetten bul|karşılaştır|son gelişmeler|neler biliniyor|hakkında bilgi)/.test(low)) {
-    const cleanQ = userText.replace(/(?:internette|internetten|derinlemesine|detaylı|bana|lütfen|araştır|ara|bul|analiz et)/gi, " ").replace(/\s+/g, " ").trim() || userText;
+  const looksFactualOrCurrent =
+    /(araştır|derinlemesine|detaylı|internette|internetten|karşılaştır|son gelişme|neler biliniyor|hakkında|nedir|kimdir|nerede|ne zaman|kaç para|fiyatı|maç|skor|lig|seçim|çıkış tarihi|özellikleri|en iyi|hangisi|ne oldu|2025|2026|bugün|dün|yarın|güncel)/.test(low) ||
+    (userText.includes("?") && userText.length >= 12);
+  if (looksFactualOrCurrent) {
+    const cleanQ = userText
+      .replace(/(?:internette|internetten|derinlemesine|detaylı|bana|lütfen|araştır|ara|bul|analiz et|söyle|anlat)/gi, " ")
+      .replace(/\s+/g, " ")
+      .trim() || userText;
     const web = await fetchStandaloneWebSearch(cleanQ);
     if (web.ok) {
-      deepWebContext = `\n\n[CANLI DERİN İNTERNET TARAMASI (${web.sources.join(", ")}):]\n${web.summary}\n\nYukarıdaki güncel canlı internet verilerini kendi bilginle harmanlayıp kapsamlı, derinlikli ve karakterine uygun Türkçe cevap üret.`;
+      deepWebContext = `\n\n[CANLI DERİN İNTERNET TARAMASI (${web.sources.join(", ")}):]\n${web.summary}\n\nYukarıdaki canlı internet verilerini kendi bilginle harmanlayıp eksiksiz, güncel ve karakterine uygun Türkçe cevap ver.`;
     }
   }
 
@@ -1296,7 +1323,7 @@ export async function fetchStandaloneHoloRoute(destination, origin = "") {
   }
 }
 
-export const APP_CLIENT_VERSION = "18.1.0";
+export const APP_CLIENT_VERSION = "18.2.0";
 export const GITHUB_REPO = "berkekarabulut19-collab/vector-os";
 
 export async function checkGitHubUpdate() {

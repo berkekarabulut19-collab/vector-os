@@ -1,8 +1,8 @@
 // language: JavaScript, file: frontend/src/components/HoloRouteModal.jsx, target: React 18
-// Cinematic Holographic In-App Route & Live Traffic Projection Overlay (ZERO external browser popups!)
+// Stark-Grade 3D Holographic Interactive Route, Satellite & Live Traffic Projection Overlay
 import React, { useMemo, useState } from "react";
-import { X, Navigation, MapPin, Clock, Activity, Search } from "lucide-react";
-import { apiFetch, fetchStandaloneHoloRoute, getApiUrl, getStoredToken, isEmbeddedLocalOrigin, isNativeAndroid } from "../api.js";
+import { X, Navigation, MapPin, Clock, Activity, Search, Plus, Minus, Layers, Box, Compass } from "lucide-react";
+import { apiFetch, fetchStandaloneHoloRoute, isEmbeddedLocalOrigin, isNativeAndroid } from "../api.js";
 
 function projectWebMercator(lat, lon, zoom) {
   const n = 2 ** zoom;
@@ -26,23 +26,43 @@ function chooseZoom(minLat, maxLat, minLon, maxLon) {
   return 13;
 }
 
+function tileUrlForLayer(layer, z, x, y) {
+  const maxT = 2 ** z;
+  const tx = ((x % maxT) + maxT) % maxT;
+  const ty = Math.max(0, Math.min(maxT - 1, y));
+  if (layer === "sat") {
+    return `https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/${z}/${ty}/${tx}`;
+  }
+  const sub = ["a", "b", "c", "d"][(tx + ty) & 3];
+  return `https://${sub}.basemaps.cartocdn.com/dark_all/${z}/${tx}/${ty}.png`;
+}
+
 export default function HoloRouteModal({ routeData, chip = "jarvis", onUpdateRoute, onClose }) {
   const [query, setQuery] = useState("");
   const [loading, setLoading] = useState(false);
+  const [errMsg, setErrMsg] = useState("");
+  const [zoomOffset, setZoomOffset] = useState(0);
+  const [layer, setLayer] = useState("holo"); // holo | sat | dark
+  const [tilt3d, setTilt3d] = useState(true);
 
   const accent = chip === "ultron" ? "#ff2a4a" : chip === "friday" ? "#ff9f1c" : "#00e5ff";
   const accentGlow =
     chip === "ultron"
-      ? "rgba(255,42,74,0.45)"
+      ? "rgba(255,42,74,0.48)"
       : chip === "friday"
-      ? "rgba(255,159,28,0.42)"
-      : "rgba(0,229,255,0.42)";
+      ? "rgba(255,159,28,0.44)"
+      : "rgba(0,229,255,0.45)";
+
   const mapFilter =
-    chip === "ultron"
-      ? "sepia(1) hue-rotate(312deg) saturate(4.2) brightness(0.75) contrast(1.28)"
+    layer === "sat"
+      ? "saturate(1.15) contrast(1.12) brightness(0.86)"
+      : layer === "dark"
+      ? "contrast(1.18) brightness(0.95)"
+      : chip === "ultron"
+      ? "sepia(1) hue-rotate(312deg) saturate(4.4) brightness(0.76) contrast(1.32)"
       : chip === "friday"
-      ? "sepia(1) hue-rotate(355deg) saturate(3.2) brightness(0.8) contrast(1.22)"
-      : "sepia(1) hue-rotate(142deg) saturate(3.2) brightness(0.82) contrast(1.24)";
+      ? "sepia(1) hue-rotate(355deg) saturate(3.4) brightness(0.82) contrast(1.25)"
+      : "sepia(1) hue-rotate(142deg) saturate(3.6) brightness(0.84) contrast(1.28)";
 
   const geo = useMemo(() => {
     if (!routeData) return null;
@@ -70,12 +90,12 @@ export default function HoloRouteModal({ routeData, chip = "jarvis", onUpdateRou
     }
     const midLat = (minLat + maxLat) / 2;
     const midLon = (minLon + maxLon) / 2;
-    const zoom = chooseZoom(minLat, maxLat, minLon, maxLon);
+    const baseZoom = chooseZoom(minLat, maxLat, minLon, maxLon);
+    const zoom = Math.max(4, Math.min(16, baseZoom + zoomOffset));
     const center = projectWebMercator(midLat, midLon, zoom);
     const baseTx = Math.floor(center.x);
     const baseTy = Math.floor(center.y);
 
-    // 5x3 tile grid centered around (baseTx, baseTy) -> 1280x768 virtual space
     const tileCols = [-2, -1, 0, 1, 2];
     const tileRows = [-1, 0, 1];
     const leftX = baseTx - 2;
@@ -97,7 +117,7 @@ export default function HoloRouteModal({ routeData, chip = "jarvis", onUpdateRou
     const endPt = svgPts[svgPts.length - 1];
 
     return { zoom, baseTx, baseTy, tileCols, tileRows, totalW, totalH, polyStr, startPt, endPt };
-  }, [routeData]);
+  }, [routeData, zoomOffset]);
 
   if (!routeData || !geo) return null;
 
@@ -109,10 +129,18 @@ export default function HoloRouteModal({ routeData, chip = "jarvis", onUpdateRou
   const lvl = String(routeData.traffic_level || "ORTA").toUpperCase();
   const lvlColor = lvl.includes("YOĞUN") ? "#ff3b5c" : lvl.includes("AKICI") ? "#00f5a0" : "#ffb020";
 
+  const etaClock = (() => {
+    const mins = Number(routeData.traffic_minutes || routeData.base_minutes || 0);
+    if (!mins) return "";
+    const d = new Date(Date.now() + mins * 60000);
+    return d.toLocaleTimeString("tr-TR", { hour: "2-digit", minute: "2-digit" });
+  })();
+
   const handleQuickRoute = async (e) => {
     e.preventDefault();
     if (!query.trim() || loading) return;
     setLoading(true);
+    setErrMsg("");
     try {
       const res = isEmbeddedLocalOrigin()
         ? await fetchStandaloneHoloRoute(query.trim())
@@ -121,11 +149,31 @@ export default function HoloRouteModal({ routeData, chip = "jarvis", onUpdateRou
             body: JSON.stringify({ destination: query.trim() }),
           }).catch(() => fetchStandaloneHoloRoute(query.trim()));
       if (res?.ok) {
+        setZoomOffset(0);
         onUpdateRoute?.(res);
         setQuery("");
+      } else {
+        setErrMsg(`"${query.trim()}" haritada bulunamadı.`);
       }
-    } catch {}
+    } catch {
+      setErrMsg("Rota hesaplanamadı, bağlantını kontrol et.");
+    }
     setLoading(false);
+  };
+
+  const openMapsNav = () => {
+    const dest = routeData.destination || `${routeData.latitude},${routeData.longitude}`;
+    if (isNativeAndroid() && typeof window.AndroidJarvis?.openNavigation === "function") {
+      window.AndroidJarvis.openNavigation(dest);
+    } else if (isNativeAndroid() && typeof window.AndroidJarvis?.openExternalUrl === "function") {
+      window.AndroidJarvis.openExternalUrl(`https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(dest)}`);
+    } else {
+      window.open(`https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(dest)}`, "_blank", "noopener,noreferrer");
+    }
+  };
+
+  const cycleLayer = () => {
+    setLayer((prev) => (prev === "holo" ? "sat" : prev === "sat" ? "dark" : "holo"));
   };
 
   return (
@@ -137,25 +185,25 @@ export default function HoloRouteModal({ routeData, chip = "jarvis", onUpdateRou
         position: "fixed",
         inset: 0,
         zIndex: 92,
-        background: "rgba(2, 6, 12, 0.72)",
-        backdropFilter: "blur(10px)",
+        background: "rgba(2, 6, 12, 0.78)",
+        backdropFilter: "blur(12px)",
         display: "flex",
         alignItems: "center",
         justifyContent: "center",
-        padding: 14,
+        padding: 10,
       }}
     >
       <div
         style={{
-          width: "min(920px, 96vw)",
-          maxHeight: "90vh",
+          width: "min(960px, 97vw)",
+          maxHeight: "93vh",
           display: "flex",
           flexDirection: "column",
-          borderRadius: 14,
+          borderRadius: 16,
           overflow: "hidden",
-          background: "linear-gradient(160deg, rgba(4, 14, 22, 0.94), rgba(2, 7, 13, 0.97))",
+          background: "linear-gradient(160deg, rgba(4, 14, 24, 0.96), rgba(2, 7, 14, 0.98))",
           border: `1.5px solid ${accent}`,
-          boxShadow: `0 0 42px ${accentGlow}, inset 0 0 28px rgba(0, 229, 255, 0.08)`,
+          boxShadow: `0 0 48px ${accentGlow}, inset 0 0 32px rgba(0, 229, 255, 0.08)`,
           position: "relative",
         }}
       >
@@ -165,21 +213,21 @@ export default function HoloRouteModal({ routeData, chip = "jarvis", onUpdateRou
             display: "flex",
             alignItems: "center",
             justifyContent: "space-between",
-            padding: "11px 16px",
+            padding: "10px 14px",
             borderBottom: `1px solid ${accent}44`,
-            background: "rgba(0, 12, 20, 0.78)",
-            gap: 10,
+            background: "rgba(0, 12, 22, 0.86)",
+            gap: 8,
           }}
         >
-          <div style={{ display: "flex", alignItems: "center", gap: 10, minWidth: 0 }}>
-            <Navigation size={16} color={accent} />
+          <div style={{ display: "flex", alignItems: "center", gap: 9, minWidth: 0 }}>
+            <Compass size={17} color={accent} style={{ flexShrink: 0 }} />
             <div style={{ minWidth: 0 }}>
               <div
                 className="mono"
                 style={{
                   fontSize: 12,
                   fontWeight: 800,
-                  letterSpacing: "0.18em",
+                  letterSpacing: "0.14em",
                   color: "#fff",
                   whiteSpace: "nowrap",
                   overflow: "hidden",
@@ -191,12 +239,12 @@ export default function HoloRouteModal({ routeData, chip = "jarvis", onUpdateRou
               {routeData.address && (
                 <div
                   style={{
-                    fontSize: 10.5,
+                    fontSize: 10,
                     color: "#94a3b8",
                     whiteSpace: "nowrap",
                     overflow: "hidden",
                     textOverflow: "ellipsis",
-                    maxWidth: 520,
+                    maxWidth: 460,
                   }}
                 >
                   {routeData.address}
@@ -205,154 +253,235 @@ export default function HoloRouteModal({ routeData, chip = "jarvis", onUpdateRou
             </div>
           </div>
 
-          <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+          <div style={{ display: "flex", alignItems: "center", gap: 6, flexShrink: 0 }}>
             <span
               className="mono"
               style={{
-                fontSize: 10,
+                fontSize: 9.5,
                 fontWeight: 800,
-                padding: "3px 9px",
+                padding: "3px 8px",
                 borderRadius: 99,
                 border: `1px solid ${lvlColor}`,
                 color: lvlColor,
-                background: `${lvlColor}18`,
+                background: `${lvlColor}1a`,
               }}
             >
               TRAFİK: {lvl}
             </span>
-            <button className="hud-btn" style={{ padding: "5px 8px" }} onClick={onClose} title="Kapat (ESC)">
+            <button className="hud-btn" style={{ padding: "5px 8px" }} onClick={onClose} title="Kapat">
               <X size={14} />
             </button>
           </div>
         </div>
 
-        {/* Holographic 3D-Tilt Map Stage with Real OSRM Neon Polyline */}
+        {/* Interactive 3D Hologram Map Stage */}
         <div
           style={{
             position: "relative",
             width: "100%",
-            aspectRatio: "16 / 8.2",
-            minHeight: 240,
-            maxHeight: "52vh",
+            minHeight: 280,
+            height: "min(48vh, 420px)",
             overflow: "hidden",
-            background: "#020810",
+            background: "radial-gradient(circle at center, #061826 0%, #020810 100%)",
+            perspective: "920px",
           }}
         >
-          {/* CartoDB Dark Matter Tiles via Local Proxy */}
           <div
             style={{
               position: "absolute",
-              inset: 0,
-              display: "grid",
-              gridTemplateColumns: "repeat(5, 1fr)",
-              gridTemplateRows: "repeat(3, 1fr)",
-              filter: mapFilter,
-              opacity: 0.9,
+              inset: tilt3d ? "-8% -4%" : 0,
+              transform: tilt3d ? "rotateX(22deg) scale(1.08)" : "none",
+              transformOrigin: "center 62%",
+              transition: "transform 0.4s cubic-bezier(0.22, 1, 0.36, 1)",
             }}
           >
-            {geo.tileRows.map((dy) =>
-              geo.tileCols.map((dx) => (
-                <img
-                  key={`${geo.zoom}-${geo.baseTx + dx}-${geo.baseTy + dy}`}
-                  src={
-                    isEmbeddedLocalOrigin()
-                      ? `https://a.basemaps.cartocdn.com/dark_all/${geo.zoom}/${geo.baseTx + dx}/${geo.baseTy + dy}.png`
-                      : getApiUrl(
-                          `/api/map/tile/${geo.zoom}/${geo.baseTx + dx}/${geo.baseTy + dy}.png?token=${encodeURIComponent(
-                            getStoredToken()
-                          )}`
-                        )
-                  }
-                  alt=""
-                  draggable={false}
-                  style={{ width: "100%", height: "100%", objectFit: "cover", display: "block" }}
-                />
-              ))
-            )}
+            {/* Multi-Layer Map Tiles with automatic CDN failover */}
+            <div
+              style={{
+                position: "absolute",
+                inset: 0,
+                display: "grid",
+                gridTemplateColumns: "repeat(5, 1fr)",
+                gridTemplateRows: "repeat(3, 1fr)",
+                filter: mapFilter,
+                opacity: 0.94,
+              }}
+            >
+              {geo.tileRows.map((dy) =>
+                geo.tileCols.map((dx) => (
+                  <img
+                    key={`${layer}-${geo.zoom}-${geo.baseTx + dx}-${geo.baseTy + dy}`}
+                    src={tileUrlForLayer(layer, geo.zoom, geo.baseTx + dx, geo.baseTy + dy)}
+                    onError={(e) => {
+                      if (!e.currentTarget.dataset.fb) {
+                        e.currentTarget.dataset.fb = "1";
+                        e.currentTarget.src = tileUrlForLayer("dark", geo.zoom, geo.baseTx + dx, geo.baseTy + dy);
+                      }
+                    }}
+                    alt=""
+                    draggable={false}
+                    style={{ width: "100%", height: "100%", objectFit: "cover", display: "block" }}
+                  />
+                ))
+              )}
+            </div>
+
+            {/* Neon Hologram Grid & Scanline Overlay */}
+            <div
+              style={{
+                position: "absolute",
+                inset: 0,
+                backgroundImage: `linear-gradient(${accent}18 1px, transparent 1px), linear-gradient(90deg, ${accent}18 1px, transparent 1px)`,
+                backgroundSize: "30px 30px",
+                pointerEvents: "none",
+              }}
+            />
+
+            {/* SVG Real OSRM Vector Route + Animated Energy Pulse + Radar Sweep + Pin Labels */}
+            <svg
+              viewBox={`0 0 ${geo.totalW} ${geo.totalH}`}
+              preserveAspectRatio="none"
+              style={{ position: "absolute", inset: 0, width: "100%", height: "100%", pointerEvents: "none" }}
+            >
+              <defs>
+                <filter id="holoGlow" x="-30%" y="-30%" width="160%" height="160%">
+                  <feGaussianBlur stdDeviation="6" result="blur" />
+                  <feMerge>
+                    <feMergeNode in="blur" />
+                    <feMergeNode in="SourceGraphic" />
+                  </feMerge>
+                </filter>
+                <radialGradient id="radarCone">
+                  <stop offset="0%" stopColor={accent} stopOpacity="0.34" />
+                  <stop offset="100%" stopColor={accent} stopOpacity="0" />
+                </radialGradient>
+              </defs>
+
+              {!isTrafficOnly && (
+                <>
+                  {/* Outer Plasma Aura */}
+                  <polyline
+                    points={geo.polyStr}
+                    fill="none"
+                    stroke={accent}
+                    strokeWidth="15"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    opacity="0.32"
+                    filter="url(#holoGlow)"
+                  />
+                  {/* Crisp White Vector Core */}
+                  <polyline
+                    points={geo.polyStr}
+                    fill="none"
+                    stroke="#ffffff"
+                    strokeWidth="5"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    opacity="0.95"
+                  />
+                  {/* Animated High-Speed Flow */}
+                  <polyline
+                    points={geo.polyStr}
+                    fill="none"
+                    stroke={accent}
+                    strokeWidth="5.5"
+                    strokeDasharray="18 14"
+                    strokeLinecap="round"
+                  >
+                    <animate attributeName="stroke-dashoffset" from="64" to="0" dur="0.95s" repeatCount="indefinite" />
+                  </polyline>
+
+                  {/* Origin Pin */}
+                  <circle cx={geo.startPt.x} cy={geo.startPt.y} r="15" fill="rgba(0,0,0,0.72)" stroke="#00f5a0" strokeWidth="3.5" />
+                  <circle cx={geo.startPt.x} cy={geo.startPt.y} r="6" fill="#00f5a0" />
+                </>
+              )}
+
+              {/* Destination Animated Radar Rings */}
+              <circle cx={geo.endPt.x} cy={geo.endPt.y} r="64" fill="url(#radarCone)" opacity="0.55">
+                <animate attributeName="r" values="24;84;24" dur="2.6s" repeatCount="indefinite" />
+                <animate attributeName="opacity" values="0.7;0.05;0.7" dur="2.6s" repeatCount="indefinite" />
+              </circle>
+              <circle cx={geo.endPt.x} cy={geo.endPt.y} r="28" fill="none" stroke={accent} strokeWidth="2.2" opacity="0.65">
+                <animate attributeName="r" values="14;40;14" dur="1.9s" repeatCount="indefinite" />
+                <animate attributeName="opacity" values="0.9;0.1;0.9" dur="1.9s" repeatCount="indefinite" />
+              </circle>
+              <circle cx={geo.endPt.x} cy={geo.endPt.y} r="15" fill="rgba(0,0,0,0.8)" stroke={accent} strokeWidth="4" />
+              <circle cx={geo.endPt.x} cy={geo.endPt.y} r="6" fill="#ffffff" />
+            </svg>
           </div>
 
-          {/* Neon Hologram Scan Grid */}
+          {/* Floating Interactive Map Controls (Zoom, Layer, 3D Tilt) */}
+          <div style={{ position: "absolute", top: 10, right: 10, display: "flex", flexDirection: "column", gap: 6, zIndex: 4 }}>
+            <button
+              type="button"
+              className="hud-btn"
+              style={{ padding: "6px 8px", background: "rgba(2,10,18,0.88)" }}
+              onClick={() => setZoomOffset((z) => Math.min(4, z + 1))}
+              title="Yakınlaştır"
+            >
+              <Plus size={13} />
+            </button>
+            <button
+              type="button"
+              className="hud-btn"
+              style={{ padding: "6px 8px", background: "rgba(2,10,18,0.88)" }}
+              onClick={() => setZoomOffset((z) => Math.max(-3, z - 1))}
+              title="Uzaklaştır"
+            >
+              <Minus size={13} />
+            </button>
+            <button
+              type="button"
+              className={`hud-btn ${layer === "sat" ? "emerald" : ""}`}
+              style={{ padding: "6px 8px", fontSize: 9.5, background: "rgba(2,10,18,0.88)" }}
+              onClick={cycleLayer}
+              title="Katman Değiştir (HOLO / UYDU / GECE)"
+            >
+              <Layers size={12} /> {layer === "holo" ? "HOLO" : layer === "sat" ? "UYDU" : "GECE"}
+            </button>
+            <button
+              type="button"
+              className={`hud-btn ${tilt3d ? "active" : ""}`}
+              style={{ padding: "6px 8px", fontSize: 9.5, background: "rgba(2,10,18,0.88)" }}
+              onClick={() => setTilt3d((v) => !v)}
+              title="3D Hologram Açısı"
+            >
+              <Box size={12} /> 3D
+            </button>
+          </div>
+
+          {/* HUD Corner Reticle Telemetry */}
           <div
+            className="mono"
             style={{
               position: "absolute",
-              inset: 0,
-              backgroundImage: `linear-gradient(${accent}14 1px, transparent 1px), linear-gradient(90deg, ${accent}14 1px, transparent 1px)`,
-              backgroundSize: "34px 34px",
-              pointerEvents: "none",
+              top: 10,
+              left: 12,
+              fontSize: 9.5,
+              color: accent,
+              background: "rgba(2,10,18,0.72)",
+              padding: "3px 8px",
+              borderRadius: 6,
+              border: `1px solid ${accent}44`,
             }}
-          />
-
-          {/* SVG Real GPS Route Polyline + Animated Energy Flow + Pins */}
-          <svg
-            viewBox={`0 0 ${geo.totalW} ${geo.totalH}`}
-            preserveAspectRatio="none"
-            style={{ position: "absolute", inset: 0, width: "100%", height: "100%", pointerEvents: "none" }}
           >
-            <defs>
-              <filter id="holoGlow" x="-30%" y="-30%" width="160%" height="160%">
-                <feGaussianBlur stdDeviation="5" result="blur" />
-                <feMerge>
-                  <feMergeNode in="blur" />
-                  <feMergeNode in="SourceGraphic" />
-                </feMerge>
-              </filter>
-            </defs>
-
-            {!isTrafficOnly && (
-              <>
-                {/* Outer neon aura */}
-                <polyline
-                  points={geo.polyStr}
-                  fill="none"
-                  stroke={accent}
-                  strokeWidth="12"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  opacity="0.28"
-                  filter="url(#holoGlow)"
-                />
-                {/* Crisp core route */}
-                <polyline
-                  points={geo.polyStr}
-                  fill="none"
-                  stroke="#ffffff"
-                  strokeWidth="4.5"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  opacity="0.92"
-                />
-                {/* Animated telemetry dash */}
-                <polyline
-                  points={geo.polyStr}
-                  fill="none"
-                  stroke={accent}
-                  strokeWidth="5"
-                  strokeDasharray="16 14"
-                  strokeLinecap="round"
-                >
-                  <animate attributeName="stroke-dashoffset" from="60" to="0" dur="1.1s" repeatCount="indefinite" />
-                </polyline>
-
-                {/* Origin Node */}
-                <circle cx={geo.startPt.x} cy={geo.startPt.y} r="13" fill="rgba(0,0,0,0.65)" stroke="#00f5a0" strokeWidth="3.5" />
-                <circle cx={geo.startPt.x} cy={geo.startPt.y} r="5" fill="#00f5a0" />
-              </>
-            )}
-
-            {/* Destination Radar Target */}
-            <circle cx={geo.endPt.x} cy={geo.endPt.y} r="28" fill="none" stroke={accent} strokeWidth="2" opacity="0.55">
-              <animate attributeName="r" values="14;34;14" dur="2.1s" repeatCount="indefinite" />
-              <animate attributeName="opacity" values="0.85;0.1;0.85" dur="2.1s" repeatCount="indefinite" />
-            </circle>
-            <circle cx={geo.endPt.x} cy={geo.endPt.y} r="14" fill="rgba(0,0,0,0.75)" stroke={accent} strokeWidth="3.5" />
-            <circle cx={geo.endPt.x} cy={geo.endPt.y} r="5.5" fill="#ffffff" />
-          </svg>
-
-          {/* Corner HUD Reticle Marks */}
-          <div style={{ position: "absolute", top: 10, left: 12, fontSize: 10, color: accent }} className="mono">
-            HOLO-NAV // OSRM LIVE VECTOR
+            HOLO-NAV v2 // Z{geo.zoom} · {layer.toUpperCase()}
           </div>
-          <div style={{ position: "absolute", bottom: 10, right: 12, fontSize: 10, color: "#94a3b8" }} className="mono">
+          <div
+            className="mono"
+            style={{
+              position: "absolute",
+              bottom: 10,
+              left: 12,
+              fontSize: 9.5,
+              color: "#cbd5e1",
+              background: "rgba(2,10,18,0.72)",
+              padding: "3px 8px",
+              borderRadius: 6,
+            }}
+          >
             {Number(routeData.latitude || 0).toFixed(4)}°N · {Number(routeData.longitude || 0).toFixed(4)}°E
           </div>
         </div>
@@ -360,14 +489,14 @@ export default function HoloRouteModal({ routeData, chip = "jarvis", onUpdateRou
         {/* Telemetry Strip + Quick Search */}
         <div
           style={{
-            padding: "12px 16px",
+            padding: "11px 14px",
             display: "flex",
             flexWrap: "wrap",
             alignItems: "center",
             justifyContent: "space-between",
             gap: 10,
             borderTop: `1px solid ${accent}33`,
-            background: "rgba(3, 10, 18, 0.92)",
+            background: "rgba(3, 10, 18, 0.96)",
           }}
         >
           <div style={{ display: "flex", alignItems: "center", gap: 14, flexWrap: "wrap" }}>
@@ -376,8 +505,8 @@ export default function HoloRouteModal({ routeData, chip = "jarvis", onUpdateRou
                 <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
                   <MapPin size={14} color={accent} />
                   <div>
-                    <div className="mono" style={{ fontSize: 9, color: "#94a3b8" }}>MESAFE</div>
-                    <div className="mono" style={{ fontSize: 15, fontWeight: 800, color: "#fff" }}>
+                    <div className="mono" style={{ fontSize: 8.5, color: "#94a3b8" }}>MESAFE</div>
+                    <div className="mono" style={{ fontSize: 14.5, fontWeight: 800, color: "#fff" }}>
                       {routeData.distance_km} km
                     </div>
                   </div>
@@ -385,17 +514,17 @@ export default function HoloRouteModal({ routeData, chip = "jarvis", onUpdateRou
                 <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
                   <Clock size={14} color="#00f5a0" />
                   <div>
-                    <div className="mono" style={{ fontSize: 9, color: "#94a3b8" }}>NORMAL</div>
-                    <div className="mono" style={{ fontSize: 15, fontWeight: 800, color: "#e2e8f0" }}>
-                      {routeData.base_minutes} dk
+                    <div className="mono" style={{ fontSize: 8.5, color: "#94a3b8" }}>VARIŞ</div>
+                    <div className="mono" style={{ fontSize: 14.5, fontWeight: 800, color: "#00f5a0" }}>
+                      {etaClock || `${routeData.base_minutes} dk`}
                     </div>
                   </div>
                 </div>
                 <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
                   <Activity size={14} color={lvlColor} />
                   <div>
-                    <div className="mono" style={{ fontSize: 9, color: "#94a3b8" }}>TRAFİKLİ ETA</div>
-                    <div className="mono" style={{ fontSize: 15, fontWeight: 800, color: lvlColor }}>
+                    <div className="mono" style={{ fontSize: 8.5, color: "#94a3b8" }}>TRAFİKLİ SÜRE</div>
+                    <div className="mono" style={{ fontSize: 14.5, fontWeight: 800, color: lvlColor }}>
                       {routeData.traffic_minutes} dk
                     </div>
                   </div>
@@ -403,34 +532,34 @@ export default function HoloRouteModal({ routeData, chip = "jarvis", onUpdateRou
               </>
             )}
             {isTrafficOnly && (
-              <div style={{ fontSize: 12.5, color: "#e2e8f0", maxWidth: 460 }}>{routeData.summary}</div>
+              <div style={{ fontSize: 12, color: "#e2e8f0", maxWidth: 460 }}>{routeData.summary}</div>
             )}
           </div>
 
-          <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+          <div style={{ display: "flex", alignItems: "center", gap: 7, flexWrap: "wrap" }}>
             <form onSubmit={handleQuickRoute} style={{ display: "flex", alignItems: "center", gap: 6 }}>
               <input
                 className="hud-input"
-                style={{ width: 175, padding: "6px 10px", fontSize: 11.5 }}
-                placeholder="Başka hedef yaz..."
+                style={{ width: 160, padding: "6px 9px", fontSize: 11.5 }}
+                placeholder="Hedef ara..."
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
               />
-              <button type="submit" className="hud-btn active" style={{ padding: "6px 10px", fontSize: 11 }} disabled={loading}>
+              <button type="submit" className="hud-btn active" style={{ padding: "6px 9px", fontSize: 11 }} disabled={loading}>
                 <Search size={12} /> {loading ? "..." : "Rota"}
               </button>
             </form>
 
-            {isNativeAndroid() && routeData.destination && (
-              <button
-                className="hud-btn emerald"
-                style={{ padding: "6px 10px", fontSize: 11 }}
-                onClick={() => window.AndroidJarvis?.openNavigation?.(routeData.destination)}
-              >
-                <Navigation size={12} /> Navigasyon
-              </button>
-            )}
+            <button className="hud-btn emerald" style={{ padding: "6px 10px", fontSize: 11 }} onClick={openMapsNav}>
+              <Navigation size={12} /> Navigasyon
+            </button>
           </div>
+
+          {errMsg && (
+            <div style={{ width: "100%", fontSize: 11, color: "#ff5c7a" }} className="mono">
+              {errMsg}
+            </div>
+          )}
         </div>
       </div>
     </div>

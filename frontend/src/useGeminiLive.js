@@ -57,7 +57,7 @@ const DIRECT_MOBILE_LIVE_TOOLS = [
       },
       {
         name: "web_search",
-        description: "Güncel konular, kişiler, kavramlar, şehirler veya genel bilgi hakkında canlı web/ansiklopedi özeti getirir.",
+        description: "Her türlü güncel olay, maç skoru, ürün fiyatı, kişi, teknoloji, tarih veya bilgi sorusunda 5 canlı kaynaktan (Wiki TR/EN, Google News, DuckDuckGo, Reddit) derin internet taraması yapar. Güncel veya emin olmadığın HER soruda MUTLAKA çağır.",
         parameters: {
           type: "OBJECT",
           properties: {
