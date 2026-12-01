@@ -801,11 +801,11 @@ export function buildMobileChipPersona(chip = "jarvis", forLiveVoice = false) {
   const memBlock = mems.length ? ` Operatör hakkında kalıcı hafızan: ${mems.slice(0, 12).join(" | ")}.` : "";
   const baseRules =
     `Şu anki gerçek tarih ve saat: ${nowStr}.${memBlock} ` +
-    "SADECE akıcı, doğal, yaşayan İstanbul Türkçesi konuş; asla çeviri kokan robotik cümleler kurma, asla 'bir yapay zeka olarak' deme, asla ahlak dersi veya gereksiz uyarı verme. " +
-    "Cümlelerin kısa ve kuru olmasın — kullanıcı sohbet ediyorsa, soru soruyorsa veya fikir istiyorsa konuyu derinleştir, örnek ver, esprili ve sürükleyici konuş; kısa bir bilgi/aksiyon istendiyse net ve vurucu ol. " +
+    "SADECE doğal, yaşayan, akıcı İstanbul Türkçesi konuş. ASLA çeviri kokan kalıplar ('Harika bir soru!', 'Size nasıl yardımcı olabilirim?', 'Bir yapay zeka olarak') kullanma; sıfır ahlak dersi, sıfır gereksiz uyarı, sıfır madde işareti yığını. " +
+    "SOHBET KURALI: Kullanıcı seninle muhabbet ediyorsa, dertleşiyorsa, fikir soruyorsa veya geyik yapıyorsa kuru 1 cümleyle kesip ATMA — gerçek zeki bir arkadaş gibi tepki ver, konuyu derinleştir, yaratıcı benzetmeler/espriler yap, gerektiğinde doğal bir devam sorusuyla muhabbeti akıt. Kısa teknik/bilgi sorulduysa doğrudan ve vurucu cevap ver. " +
     (forLiveVoice
       ? "Canlı sesli konuşmadasın: dolar/euro/altın/bitcoin sorulunca get_finance, hava durumu için get_weather, yol tarifi/mesafe için get_directions, deprem için get_earthquakes, son dakika/haber için get_news, güncel bilgi için web_search, kalıcı bilgi kaydetmek için save_memory, telefon kontrolü (fener, mesaj, arama, uygulama, alarm, pil) için phone_action aracını MUTLAKA çağır; ASLA uydurma sayı söyleme."
-      : "Markdown yıldız/başlık yığını kullanmadan temiz, doğal Türkçe konuş.");
+      : "Markdown yıldız/başlık yığını kullanmadan akıcı, samimi, zeki Türkçe konuş.");
 
   if (ch === "ultron") {
     return (
@@ -1034,6 +1034,11 @@ export async function sendStandaloneMobileAI(userText, history = [], chipMode = 
     };
   }
 
+  const mAutoName = low.match(/(?:benim adım|adım)\s+([a-zçğıöşü]{2,20})/);
+  if (mAutoName) addMobileMemory(`Operatörün adı ${mAutoName[1]}`);
+  const mAutoCity = low.match(/([a-zçğıöşü]{3,20})(?:'?[dt][ae]|[dt][ae])\s+(?:yaşıyorum|oturuyorum)/);
+  if (mAutoCity) addMobileMemory(`Operatör ${mAutoCity[1]} şehrinde yaşıyor`);
+
   const gemKey =
     w.gemini_api_key ||
     (isNativeAndroid() && typeof window.AndroidJarvis?.getGeminiKey === "function"
@@ -1042,10 +1047,10 @@ export async function sendStandaloneMobileAI(userText, history = [], chipMode = 
 
   const personaSys = buildMobileChipPersona(activeChip, false);
 
-  // 4. PRIORITY: Direct Gemini from phone with Google Search Grounding + deep 1200-token replies!
+  // 4. PRIORITY: Direct Gemini from phone with Google Search Grounding + deep 1500-token replies!
   if (gemKey) {
     const contents = [
-      ...history.slice(-16).map((m) => ({
+      ...history.slice(-20).map((m) => ({
         role: m.role === "user" ? "user" : "model",
         parts: [{ text: String(m.text || "") }],
       })),
@@ -1065,8 +1070,8 @@ export async function sendStandaloneMobileAI(userText, history = [], chipMode = 
           systemInstruction: { parts: [{ text: personaSys }] },
           contents,
           generationConfig: {
-            temperature: activeChip === "ultron" ? 0.95 : 0.85,
-            maxOutputTokens: 1200,
+            temperature: activeChip === "ultron" ? 0.98 : 0.88,
+            maxOutputTokens: 1500,
           },
         };
         if (att.useSearch) body.tools = [{ google_search: {} }];
@@ -1211,7 +1216,7 @@ export async function fetchStandaloneHoloRoute(destination, origin = "") {
   }
 }
 
-export const APP_CLIENT_VERSION = "17.9.0";
+export const APP_CLIENT_VERSION = "18.0.0";
 export const GITHUB_REPO = "berkekarabulut19-collab/vector-os";
 
 export async function checkGitHubUpdate() {

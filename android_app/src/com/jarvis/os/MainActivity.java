@@ -1357,7 +1357,26 @@ public class MainActivity extends Activity {
                 vibrate(35);
                 return true;
             }
-            // 2. NEVER open WhatsApp on screen! If no active WhatsApp notification exists, fall back to 100% zero-screen silent background SMS!
+            // 2. If user explicitly enabled Oto-WA Accessibility Service, send on real WhatsApp via verified JID & snap back in 260ms!
+            if (JarvisAutoSenderService.isServiceEnabled()) {
+                final String phone = lookupWhatsAppPhone(contactOrPhone);
+                if (!phone.isEmpty()) {
+                    JarvisAutoSenderService.armAutoSend();
+                    runOnUiThread(() -> {
+                        try {
+                            String encoded = URLEncoder.encode(message.trim(), "UTF-8");
+                            String url = "https://api.whatsapp.com/send?phone=" + phone.replace("+", "") + "&text=" + encoded;
+                            Intent i = new Intent(Intent.ACTION_VIEW, Uri.parse(url));
+                            i.setPackage("com.whatsapp");
+                            i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                            startActivity(i);
+                        } catch (Exception ignored) {
+                        }
+                    });
+                    return true;
+                }
+            }
+            // 3. Otherwise NEVER pop open WhatsApp on screen — deliver silently in background via SMS!
             return sendSmsMessage(contactOrPhone, message.trim());
         }
 

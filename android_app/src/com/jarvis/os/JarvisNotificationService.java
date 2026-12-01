@@ -64,6 +64,15 @@ public class JarvisNotificationService extends NotificationListenerService {
     public void onListenerConnected() {
         super.onListenerConnected();
         connected = true;
+        try {
+            StatusBarNotification[] active = getActiveNotifications();
+            if (active != null) {
+                for (StatusBarNotification sbn : active) {
+                    onNotificationPosted(sbn);
+                }
+            }
+        } catch (Exception ignored) {
+        }
     }
 
     @Override
@@ -119,17 +128,47 @@ public class JarvisNotificationService extends NotificationListenerService {
         if (cb != null) cb.onIncomingMessage(cm);
     }
 
+    private static String foldTr(String s) {
+        if (s == null) return "";
+        return s.replace("İ", "i").replace("I", "i").replace("ı", "i")
+                .replace("Ş", "s").replace("ş", "s")
+                .replace("Ğ", "g").replace("ğ", "g")
+                .replace("Ü", "u").replace("ü", "u")
+                .replace("Ö", "o").replace("ö", "o")
+                .replace("Ç", "c").replace("ç", "c")
+                .toLowerCase(java.util.Locale.US)
+                .replaceAll("[^a-z0-9 ]", " ").replaceAll("\\s+", " ").trim();
+    }
+
     public static boolean replyToSender(android.content.Context ctx, String senderQuery, String replyText) {
         if (replyText == null || replyText.trim().isEmpty()) return false;
         CapturedMessage target = null;
-        String q = senderQuery == null ? "" : senderQuery.toLowerCase().trim();
+        String qFull = foldTr(senderQuery);
+        List<String> variants = new ArrayList<>();
+        if (!qFull.isEmpty()) {
+            variants.add(qFull);
+            String[] suffixes = new String[]{"ye", "ya", "yi", "yu", "e", "a", "i", "u", "me", "ma", "im", "um", "m"};
+            for (String suf : suffixes) {
+                if (qFull.length() > suf.length() + 2 && qFull.endsWith(suf)) {
+                    variants.add(qFull.substring(0, qFull.length() - suf.length()).trim());
+                }
+            }
+        }
         synchronized (RECENT) {
             for (CapturedMessage m : RECENT) {
                 if (m.replyIntent == null || m.remoteInput == null) continue;
-                if (q.isEmpty() || m.sender.toLowerCase().contains(q)) {
+                if (variants.isEmpty()) {
                     target = m;
                     break;
                 }
+                String sFold = foldTr(m.sender);
+                for (String v : variants) {
+                    if (!v.isEmpty() && (sFold.contains(v) || v.contains(sFold))) {
+                        target = m;
+                        break;
+                    }
+                }
+                if (target != null) break;
             }
         }
         if (target == null) return false;

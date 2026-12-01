@@ -201,18 +201,27 @@ export default function App() {
     handsFreeRef.current = handsFree;
   }, [handsFree]);
   const [installPrompt, setInstallPrompt] = useState(null);
-  const [messages, setMessages] = useState([
-    {
-      role: "assistant",
-      text: "Selam kral, sistem hazır. İster PC açıkken her şeyi yönet, ister PC kapalıyken telefondan direkt sohbet et.",
-      mode: "core",
-    },
-  ]);
+  const [messages, setMessages] = useState(() => {
+    try {
+      const saved = JSON.parse(localStorage.getItem("vector_chat_history_v1") || "[]");
+      if (Array.isArray(saved) && saved.length > 0) return saved.slice(-30);
+    } catch {}
+    return [
+      {
+        role: "assistant",
+        text: "Selam kral, sistem hazır. İster PC açıkken her şeyi yönet, ister PC kapalıyken telefondan direkt sohbet et.",
+        mode: "core",
+      },
+    ];
+  });
 
   const wsRef = useRef(null);
   const messagesRef = useRef(messages);
   useEffect(() => {
     messagesRef.current = messages;
+    try {
+      localStorage.setItem("vector_chat_history_v1", JSON.stringify(messages.slice(-30)));
+    } catch {}
   }, [messages]);
 
   useEffect(() => {
