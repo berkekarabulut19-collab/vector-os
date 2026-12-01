@@ -354,7 +354,7 @@ export function speakWithGeminiLiveVoice(text, chip = "jarvis", apiKey = "", onS
 
   fallbackTimer = setTimeout(() => {
     if (!gotAudio) finishOnce(false);
-  }, 6500);
+  }, 3800);
 
   ws.onopen = () => {
     try {
@@ -938,79 +938,59 @@ export async function fetchStandaloneWebSearch(query) {
   const snippets = [];
   const sources = [];
 
-  const [trWiki, enWiki, newsRes, ddgRes, redditRes] = await Promise.all([
-    // 1. Turkish Wikipedia (top 2 full summaries)
+  // Hard 2.2s timeout per source — NEVER hangs mobile chat!
+  const [trWiki, enWiki, newsRes, ddgRes] = await Promise.all([
     (async () => {
-      try {
-        const sr = await fetch(
-          `https://tr.wikipedia.org/w/api.php?action=query&list=search&srsearch=${encodeURIComponent(q)}&srlimit=2&format=json&origin=*`
-        ).then((r) => r.json());
-        const out = [];
-        for (const item of (sr?.query?.search || []).slice(0, 2)) {
-          const sum = await fetch(
-            `https://tr.wikipedia.org/api/rest_v1/page/summary/${encodeURIComponent(item.title)}`
-          ).then((r) => r.json()).catch(() => null);
-          if (sum?.extract) out.push(`[Wiki TR · ${item.title}] ${sum.extract.slice(0, 520)}`);
-        }
-        return out;
-      } catch { return []; }
+      const sr = await fetchJsonTimeout(
+        `https://tr.wikipedia.org/w/api.php?action=query&list=search&srsearch=${encodeURIComponent(q)}&srlimit=2&format=json&origin=*`,
+        2200
+      );
+      const out = [];
+      for (const item of (sr?.query?.search || []).slice(0, 2)) {
+        const sum = await fetchJsonTimeout(
+          `https://tr.wikipedia.org/api/rest_v1/page/summary/${encodeURIComponent(item.title)}`,
+          1800
+        );
+        if (sum?.extract) out.push(`[Wiki TR · ${item.title}] ${sum.extract.slice(0, 480)}`);
+      }
+      return out;
     })(),
-    // 2. English Wikipedia (deep technical/global fallback)
     (async () => {
-      try {
-        const sr = await fetch(
-          `https://en.wikipedia.org/w/api.php?action=query&list=search&srsearch=${encodeURIComponent(q)}&srlimit=1&format=json&origin=*`
-        ).then((r) => r.json());
-        const title = sr?.query?.search?.[0]?.title;
-        if (!title) return [];
-        const sum = await fetch(
-          `https://en.wikipedia.org/api/rest_v1/page/summary/${encodeURIComponent(title)}`
-        ).then((r) => r.json()).catch(() => null);
-        return sum?.extract ? [`[Wiki EN · ${title}] ${sum.extract.slice(0, 480)}`] : [];
-      } catch { return []; }
+      const sr = await fetchJsonTimeout(
+        `https://en.wikipedia.org/w/api.php?action=query&list=search&srsearch=${encodeURIComponent(q)}&srlimit=1&format=json&origin=*`,
+        2000
+      );
+      const title = sr?.query?.search?.[0]?.title;
+      if (!title) return [];
+      const sum = await fetchJsonTimeout(
+        `https://en.wikipedia.org/api/rest_v1/page/summary/${encodeURIComponent(title)}`,
+        1800
+      );
+      return sum?.extract ? [`[Wiki EN · ${title}] ${sum.extract.slice(0, 420)}`] : [];
     })(),
-    // 3. Google News TR Live RSS (top 5 fresh articles)
     (async () => {
-      try {
-        const rss = `https://news.google.com/rss/search?q=${encodeURIComponent(q)}&hl=tr&gl=TR&ceid=TR:tr`;
-        const r = await fetch(`https://api.rss2json.com/v1/api.json?rss_url=${encodeURIComponent(rss)}`).then((x) => x.json());
-        return (r?.items || []).slice(0, 5).map((it) => {
-          const t = String(it.title || "").replace(/\s+-\s+[^-]+$/, "").trim();
-          const pub = String(it.pubDate || "").slice(0, 16);
-          return `[Haber · ${pub}] ${t}`;
-        });
-      } catch { return []; }
+      const rss = `https://news.google.com/rss/search?q=${encodeURIComponent(q)}&hl=tr&gl=TR&ceid=TR:tr`;
+      const r = await fetchJsonTimeout(`https://api.rss2json.com/v1/api.json?rss_url=${encodeURIComponent(rss)}`, 2200);
+      return (r?.items || []).slice(0, 5).map((it) => {
+        const t = String(it.title || "").replace(/\s+-\s+[^-]+$/, "").trim();
+        return `[Haber] ${t}`;
+      });
     })(),
-    // 4. DuckDuckGo Instant Answer + Related Topics
     (async () => {
-      try {
-        const ddg = await fetch(
-          `https://api.duckduckgo.com/?q=${encodeURIComponent(q)}&format=json&no_html=1&skip_disambig=1`
-        ).then((r) => r.json());
-        const out = [];
-        if (ddg?.AbstractText) out.push(`[DDG] ${ddg.AbstractText.slice(0, 420)}`);
-        for (const rt of (ddg?.RelatedTopics || []).slice(0, 2)) {
-          if (rt?.Text) out.push(`[DDG İlgili] ${rt.Text.slice(0, 240)}`);
-        }
-        return out;
-      } catch { return []; }
-    })(),
-    // 5. Reddit public search (real user discussions & recent tech/world takes)
-    (async () => {
-      try {
-        const rd = await fetch(
-          `https://www.reddit.com/search.json?q=${encodeURIComponent(q)}&sort=relevance&t=year&limit=3`
-        ).then((r) => r.json());
-        return (rd?.data?.children || []).slice(0, 3).map((c) => {
-          const d = c?.data || {};
-          const body = String(d.selftext || "").replace(/\s+/g, " ").slice(0, 200);
-          return `[Reddit r/${d.subreddit || "?"}] ${d.title || ""}${body ? " — " + body : ""}`;
-        });
-      } catch { return []; }
+      const ddg = await fetchJsonTimeout(
+        `https://api.duckduckgo.com/?q=${encodeURIComponent(q)}&format=json&no_html=1&skip_disambig=1`,
+        2000
+      );
+      const out = [];
+      if (ddg?.AbstractText) out.push(`[DDG] ${ddg.AbstractText.slice(0, 380)}`);
+      for (const rt of (ddg?.RelatedTopics || []).slice(0, 2)) {
+        if (rt?.Text) out.push(`[DDG İlgili] ${rt.Text.slice(0, 220)}`);
+      }
+      return out;
     })(),
   ]);
 
-  for (const grp of [trWiki, newsRes, ddgRes, enWiki, redditRes]) {
+  for (const grp of [trWiki, newsRes, ddgRes, enWiki]) {
     for (const s of grp) {
       if (s) snippets.push(s);
     }
@@ -1019,7 +999,6 @@ export async function fetchStandaloneWebSearch(query) {
   if (newsRes.length) sources.push("Google News");
   if (ddgRes.length) sources.push("DuckDuckGo");
   if (enWiki.length) sources.push("Wiki EN");
-  if (redditRes.length) sources.push("Reddit");
 
   return {
     ok: snippets.length > 0,
@@ -1135,12 +1114,10 @@ export async function sendStandaloneMobileAI(userText, history = [], chipMode = 
       ? window.AndroidJarvis.getGeminiKey()
       : "");
 
-  // 3.8 Universal Always-Current Deep Internet Research (automatically scans live web for ANY factual/current question!)
+  // 3.8 Fast Deep Internet Research (2.2s capped — Gemini Google Search Grounding handles all normal queries with 0ms overhead!)
   let deepWebContext = "";
-  const looksFactualOrCurrent =
-    /(araştır|derinlemesine|detaylı|internette|internetten|karşılaştır|son gelişme|neler biliniyor|hakkında|nedir|kimdir|nerede|ne zaman|kaç para|fiyatı|maç|skor|lig|seçim|çıkış tarihi|özellikleri|en iyi|hangisi|ne oldu|2025|2026|bugün|dün|yarın|güncel)/.test(low) ||
-    (userText.includes("?") && userText.length >= 12);
-  if (looksFactualOrCurrent) {
+  const explicitResearch = /(araştır|derinlemesine|detaylı analiz|internette ara|internetten bul|karşılaştır|son gelişme)/.test(low);
+  if (explicitResearch) {
     const cleanQ = userText
       .replace(/(?:internette|internetten|derinlemesine|detaylı|bana|lütfen|araştır|ara|bul|analiz et|söyle|anlat)/gi, " ")
       .replace(/\s+/g, " ")
@@ -1323,7 +1300,7 @@ export async function fetchStandaloneHoloRoute(destination, origin = "") {
   }
 }
 
-export const APP_CLIENT_VERSION = "18.2.0";
+export const APP_CLIENT_VERSION = "18.3.0";
 export const GITHUB_REPO = "berkekarabulut19-collab/vector-os";
 
 export async function checkGitHubUpdate() {

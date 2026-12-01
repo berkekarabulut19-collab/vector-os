@@ -106,12 +106,10 @@ const DIRECT_MOBILE_LIVE_TOOLS = [
       {
         name: "get_datetime",
         description: "Şu anki kesin yerel tarih, gün ve saati döndürür.",
-        parameters: { type: "OBJECT", properties: {} },
       },
       {
         name: "get_earthquakes",
         description: "Türkiye'deki son canlı depremleri (Kandilli/AFAD) büyüklük ve yer bilgisiyle getirir.",
-        parameters: { type: "OBJECT", properties: {} },
       },
       {
         name: "get_news",
@@ -817,13 +815,13 @@ export function useGeminiLive({
             if (!activeRef.current || !wsRef.current || wsRef.current.readyState !== WebSocket.OPEN) return;
             const v = Number(rms || 0);
             const nowMs = Date.now();
-            const thr = Math.max(0.024, natFloor * 2.6);
+            const thr = Math.max(0.009, natFloor * 1.9);
             if (v >= thr) {
               natHits += 1;
-              if (natHits >= 2) natHoldUntil = nowMs + 420;
+              if (natHits >= 1) natHoldUntil = nowMs + 550;
             } else {
               natHits = 0;
-              if (nowMs > natHoldUntil) natFloor = Math.min(0.035, Math.max(0.004, natFloor * 0.95 + v * 0.05));
+              if (nowMs > natHoldUntil) natFloor = Math.min(0.02, Math.max(0.002, natFloor * 0.95 + v * 0.05));
             }
             const open = nowMs <= natHoldUntil;
             setLiveMicLevel(open ? Math.min(1, v * 10) : 0);
