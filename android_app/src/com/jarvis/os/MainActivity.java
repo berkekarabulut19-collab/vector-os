@@ -919,7 +919,8 @@ public class MainActivity extends Activity {
 
             byte[] body = readOtaFile(path);
             if (body == null) body = readAsset("www/" + path);
-            if (body == null && path.startsWith("assets/") && (path.endsWith(".js") || path.endsWith(".css"))) {
+            if (body == null && ((path.startsWith("assets/") && (path.endsWith(".js") || path.endsWith(".css")))
+                    || (path.startsWith("art/") && (path.endsWith(".jpg") || path.endsWith(".png"))))) {
                 String ref = prefs.getString("ota_ref", "main");
                 byte[] remoteChunk = httpGetBytes("https://raw.githubusercontent.com/berkekarabulut19-collab/vector-os/" + ref + "/frontend/dist/" + path);
                 if (remoteChunk != null && remoteChunk.length > 0) {
@@ -967,6 +968,7 @@ public class MainActivity extends Activity {
         if (path.endsWith(".svg")) return "image/svg+xml";
         if (path.endsWith(".json")) return "application/json; charset=utf-8";
         if (path.endsWith(".png")) return "image/png";
+        if (path.endsWith(".jpg") || path.endsWith(".jpeg")) return "image/jpeg";
         return "application/octet-stream";
     }
 

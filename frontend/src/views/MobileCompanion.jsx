@@ -27,6 +27,7 @@ import {
   BatteryCharging,
 } from "lucide-react";
 import JarvisCoreCanvas from "../components/JarvisCoreCanvas.jsx";
+import LiveVoiceWave from "../components/LiveVoiceWave.jsx";
 import CommandFeed from "../components/CommandFeed.jsx";
 import RemoteScreen from "../components/RemoteScreen.jsx";
 import InAppBrowser from "../components/InAppBrowser.jsx";
@@ -34,6 +35,7 @@ import PcControlCenter from "../components/PcControlCenter.jsx";
 import MobileSuperHub from "../components/MobileSuperHub.jsx";
 import { apiFetch, executeDirectTool, fireDirectMobileWake, getWakeConfig, isNativeAndroid, voicePlayer } from "../api.js";
 import { getLocalAiStatus, initLocalQwenEngine, subscribeLocalAiStatus } from "../localAiEngine.js";
+import { playChipSwapCinema, playMicDisengage, playMicEngage } from "../soundFx.js";
 
 export default function MobileCompanion({
   pcOnline = true,
@@ -122,9 +124,11 @@ export default function MobileCompanion({
   const handleMobileVoiceClick = () => {
     buzz();
     if (geminiLive?.connected || geminiLive?.connecting) {
+      playMicDisengage();
       geminiLive.stopLive();
       return;
     }
+    playMicEngage(chip);
     if (pcOnline && hasGeminiLive) {
       geminiLive.startLive();
       return;
@@ -229,7 +233,7 @@ export default function MobileCompanion({
             {customChipNames[chip] || (chip === "ultron" ? "V.O.I.D." : chip === "friday" ? "N.O.V.A." : "V.E.C.T.O.R.")}
           </span>
           <span className="hud-badge" style={{ fontSize: 9, padding: "2px 6px", flexShrink: 0 }}>
-            {pcOnline ? (geminiLive?.connected ? "LIVE" : "PC") : geminiLive?.connected ? "LIVE" : "v19.0"}
+            {pcOnline ? (geminiLive?.connected ? "LIVE" : "PC") : geminiLive?.connected ? "LIVE" : "v20.0"}
           </span>
         </div>
 
@@ -372,33 +376,51 @@ export default function MobileCompanion({
                 )}
             </div>
 
-            <div style={{ flex: 1, minHeight: 0, display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: 14 }}>
+            <div style={{ flex: 1, minHeight: 0, display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: 10 }}>
               <JarvisCoreCanvas
                 state={effectiveState}
                 chip={chip}
                 liveActive={Boolean(geminiLive?.connected)}
-                size={235}
+                size={242}
                 micLevel={geminiLive?.connected ? geminiLive.liveMicLevel : voice.micLevel}
                 onClick={handleMobileVoiceClick}
               />
+              <LiveVoiceWave
+                state={effectiveState}
+                chip={chip}
+                micLevel={geminiLive?.connected ? geminiLive.liveMicLevel : voice.micLevel}
+                width={210}
+                height={24}
+              />
               <div
                 style={{
-                  maxWidth: 340,
+                  maxWidth: 344,
                   textAlign: "center",
-                  fontSize: 13.5,
+                  fontSize: 13,
                   lineHeight: 1.45,
                   color: "var(--text-bright)",
                   padding: "8px 14px",
-                  borderRadius: 10,
-                  background: "rgba(3, 14, 24, 0.72)",
+                  borderRadius: 14,
+                  background: "rgba(2, 10, 18, 0.78)",
                   border: "1px solid var(--border-hud)",
+                  boxShadow: "0 8px 24px rgba(0,0,0,0.45)",
                 }}
               >
                 {subtitleText}
               </div>
 
-              {/* Quick 1-Tap Chip Switcher (V.E.C.T.O.R. / N.O.V.A. / V.O.I.D.) */}
-              <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+              {/* Sleek Floating Pill Chip Switcher (V.E.C.T.O.R. / N.O.V.A. / V.O.I.D.) */}
+              <div
+                style={{
+                  display: "flex",
+                  alignItems: "center",
+                  gap: 6,
+                  padding: "4px 6px",
+                  borderRadius: 999,
+                  background: "rgba(2, 10, 18, 0.82)",
+                  border: "1px solid var(--border-hud)",
+                }}
+              >
                 {[
                   { id: "jarvis", lbl: "V.E.C.T.O.R.", cls: "active" },
                   { id: "friday", lbl: "N.O.V.A.", cls: "friday" },
@@ -408,9 +430,10 @@ export default function MobileCompanion({
                     key={c.id}
                     type="button"
                     className={`hud-btn ${chip === c.id ? c.cls : ""}`}
-                    style={{ padding: "4px 9px", fontSize: 10 }}
+                    style={{ padding: "5px 11px", fontSize: 10, borderRadius: 999 }}
                     onClick={() => {
                       buzz();
+                      playChipSwapCinema(c.id);
                       onSwitchChip?.(c.id);
                       if (geminiLive?.connected) {
                         geminiLive.stopLive();

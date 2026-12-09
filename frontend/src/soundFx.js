@@ -364,3 +364,128 @@ export function playClashGlitch() {
     osc.stop(t + 0.06);
   });
 }
+
+// Cinema-Grade Per-Chip Swap Foley (Iron Man Arc Lock / N.O.V.A. Solar Chime / V.O.I.D. Titanium Slam)
+export function playChipSwapCinema(chip = "jarvis") {
+  const ctx = getFxCtx();
+  if (!ctx) return;
+  const now = ctx.currentTime;
+  const ch = String(chip || "jarvis").toLowerCase();
+  const vol = 0.085 * _sfxLevel;
+
+  if (ch === "ultron") {
+    // Heavy titanium bass slam + dark sawtooth growl
+    const sub = ctx.createOscillator();
+    const g = ctx.createGain();
+    sub.type = "triangle";
+    sub.frequency.setValueAtTime(140, now);
+    sub.frequency.exponentialRampToValueAtTime(34, now + 0.36);
+    g.gain.setValueAtTime(0.0001, now);
+    g.gain.linearRampToValueAtTime(vol * 1.5, now + 0.015);
+    g.gain.exponentialRampToValueAtTime(0.0001, now + 0.42);
+    sub.connect(g);
+    g.connect(ctx.destination);
+    sub.start(now);
+    sub.stop(now + 0.44);
+
+    [195, 146.8].forEach((f, i) => {
+      const o = ctx.createOscillator();
+      const lp = ctx.createBiquadFilter();
+      const og = ctx.createGain();
+      o.type = "sawtooth";
+      lp.type = "lowpass";
+      lp.frequency.value = 950;
+      const t = now + i * 0.07;
+      o.frequency.setValueAtTime(f, t);
+      o.frequency.exponentialRampToValueAtTime(f * 0.78, t + 0.16);
+      og.gain.setValueAtTime(0.0001, t);
+      og.gain.linearRampToValueAtTime(vol * 0.6, t + 0.012);
+      og.gain.exponentialRampToValueAtTime(0.0001, t + 0.18);
+      o.connect(lp);
+      lp.connect(og);
+      og.connect(ctx.destination);
+      o.start(t);
+      o.stop(t + 0.2);
+    });
+    return;
+  }
+
+  const chord = ch === "friday" ? [440, 554.4, 659.3, 880] : [329.6, 493.9, 659.3, 987.8];
+  chord.forEach((f, i) => {
+    const o = ctx.createOscillator();
+    const g = ctx.createGain();
+    o.type = "sine";
+    const t = now + i * 0.045;
+    o.frequency.setValueAtTime(f * 0.98, t);
+    o.frequency.exponentialRampToValueAtTime(f, t + 0.09);
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.linearRampToValueAtTime(vol * 0.55, t + 0.015);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + 0.34);
+    o.connect(g);
+    g.connect(ctx.destination);
+    o.start(t);
+    o.stop(t + 0.36);
+  });
+}
+
+export function playMicEngage(chip = "jarvis") {
+  const ctx = getFxCtx();
+  if (!ctx) return;
+  const now = ctx.currentTime;
+  const ch = String(chip || "jarvis").toLowerCase();
+  const vol = 0.065 * _sfxLevel;
+  const pair = ch === "ultron" ? [240, 380] : ch === "friday" ? [520, 780] : [440, 680];
+  pair.forEach((f, i) => {
+    const o = ctx.createOscillator();
+    const g = ctx.createGain();
+    o.type = "sine";
+    const t = now + i * 0.055;
+    o.frequency.setValueAtTime(f, t);
+    o.frequency.exponentialRampToValueAtTime(f * 1.18, t + 0.08);
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.linearRampToValueAtTime(vol, t + 0.01);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + 0.11);
+    o.connect(g);
+    g.connect(ctx.destination);
+    o.start(t);
+    o.stop(t + 0.12);
+  });
+}
+
+export function playMicDisengage() {
+  const ctx = getFxCtx();
+  if (!ctx) return;
+  const now = ctx.currentTime;
+  const o = ctx.createOscillator();
+  const g = ctx.createGain();
+  o.type = "sine";
+  o.frequency.setValueAtTime(520, now);
+  o.frequency.exponentialRampToValueAtTime(280, now + 0.09);
+  g.gain.setValueAtTime(0.0001, now);
+  g.gain.linearRampToValueAtTime(0.05 * _sfxLevel, now + 0.01);
+  g.gain.exponentialRampToValueAtTime(0.0001, now + 0.1);
+  o.connect(g);
+  g.connect(ctx.destination);
+  o.start(now);
+  o.stop(now + 0.11);
+}
+
+export function playToolSuccessPing() {
+  const ctx = getFxCtx();
+  if (!ctx) return;
+  const now = ctx.currentTime;
+  [880, 1318.5].forEach((f, i) => {
+    const o = ctx.createOscillator();
+    const g = ctx.createGain();
+    o.type = "sine";
+    const t = now + i * 0.045;
+    o.frequency.setValueAtTime(f, t);
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.linearRampToValueAtTime(0.04 * _sfxLevel, t + 0.008);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + 0.12);
+    o.connect(g);
+    g.connect(ctx.destination);
+    o.start(t);
+    o.stop(t + 0.13);
+  });
+}

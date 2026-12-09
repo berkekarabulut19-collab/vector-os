@@ -72,11 +72,23 @@ body,
 
 .hud-bg {
   background:
-    radial-gradient(circle at 50% 44%, var(--accent-glow) 0%, transparent 54%),
-    linear-gradient(var(--grid-line) 1px, transparent 1px),
-    linear-gradient(90deg, var(--grid-line) 1px, transparent 1px),
+    radial-gradient(circle at 50% 42%, transparent 18%, rgba(1, 5, 10, 0.72) 86%),
+    url("/art/bg-jarvis.jpg") center / cover no-repeat,
     var(--bg-deep);
-  background-size: 100% 100%, 34px 34px, 34px 34px, 100% 100%;
+}
+
+body[data-chip="friday"] .hud-bg {
+  background:
+    radial-gradient(circle at 50% 42%, transparent 18%, rgba(8, 3, 1, 0.72) 86%),
+    url("/art/bg-friday.jpg") center / cover no-repeat,
+    var(--bg-deep);
+}
+
+body[data-chip="ultron"] .hud-bg {
+  background:
+    radial-gradient(circle at 50% 42%, transparent 18%, rgba(8, 1, 2, 0.72) 86%),
+    url("/art/bg-ultron.jpg") center / cover no-repeat,
+    var(--bg-deep);
 }
 
 .hud-panel {
