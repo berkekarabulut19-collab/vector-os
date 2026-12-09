@@ -49,6 +49,7 @@ import {
   voicePlayer,
 } from "../api.js";
 import { getLocalAiStatus, initLocalQwenEngine, subscribeLocalAiStatus } from "../localAiEngine.js";
+import { downloadLocalNeuralVoice, getLocalVoiceStatus, subscribeLocalVoiceStatus } from "../localVoiceEngine.js";
 import { playChipSwapCinema, playMicDisengage, playMicEngage } from "../soundFx.js";
 
 export default function MobileCompanion({
@@ -85,12 +86,14 @@ export default function MobileCompanion({
   const [ringerIdx, setRingerIdx] = useState(0); // 0=normal, 1=vibrate, 2=silent
   const [battery, setBattery] = useState(null);
   const [localAi, setLocalAi] = useState(() => getLocalAiStatus());
+  const [localVoice, setLocalVoice] = useState(() => getLocalVoiceStatus());
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [memories, setMemories] = useState(() => getMobileMemories());
   const [memInput, setMemInput] = useState("");
   const [homeAddr, setHomeAddr] = useState(() => localStorage.getItem("vector_home_addr") || "");
 
   useEffect(() => subscribeLocalAiStatus(setLocalAi), []);
+  useEffect(() => subscribeLocalVoiceStatus(setLocalVoice), []);
 
   useEffect(() => {
     const readBat = () => {
@@ -264,7 +267,7 @@ export default function MobileCompanion({
               {customChipNames[chip] || (chip === "ultron" ? "V.O.I.D." : chip === "friday" ? "N.O.V.A." : "V.E.C.T.O.R.")}
             </span>
             <span className="hud-badge" style={{ fontSize: 8.5, padding: "2px 6px", flexShrink: 0, borderRadius: 999 }}>
-              {geminiLive?.connected ? "LIVE" : pcOnline ? "PC" : "v24.0"}
+              {geminiLive?.connected ? "LIVE" : pcOnline ? "PC" : "v25.0"}
             </span>
             {battery && (
               <span className="mono" style={{ fontSize: 9.5, color: "#94a3b8", flexShrink: 0 }}>
@@ -495,7 +498,7 @@ export default function MobileCompanion({
                 >
                   <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
                     <span className="mono" style={{ fontSize: 11, fontWeight: 800, color: "var(--cyan)", letterSpacing: "0.16em" }}>
-                      KONTROL MERKEZİ · v24.0
+                      KONTROL MERKEZİ · v25.0
                     </span>
                     <button className="hud-btn" style={{ padding: "4px 7px", borderRadius: 999 }} onClick={() => setDrawerOpen(false)}>
                       <X size={13} />
@@ -519,6 +522,23 @@ export default function MobileCompanion({
                     >
                       <span>🧠</span>
                       <span>{localAi.ready ? "Qwen2.5 OK" : localAi.loading ? `%${localAi.progress}` : "Offline AI"}</span>
+                    </button>
+                    <button
+                      type="button"
+                      className={`hud-btn ${localVoice.ready ? "emerald" : localVoice.loading ? "active" : ""}`}
+                      style={{ padding: "9px 6px", fontSize: 10, flexDirection: "column", gap: 3 }}
+                      disabled={localVoice.loading}
+                      onClick={async () => {
+                        buzz();
+                        if (localVoice.ready) { notify("Offline Nöral Türkçe Ses (Fahrettin + DSP) aktif!"); return; }
+                        notify("Offline Nöral Türkçe Ses (~60 MB) indiriliyor...");
+                        const ok = await downloadLocalNeuralVoice();
+                        if (ok) notify("Offline Nöral Ses hazır! Uçak modunda bile gerçek insan sesi!");
+                        else if (getLocalVoiceStatus().error) notify(getLocalVoiceStatus().error);
+                      }}
+                    >
+                      <span>🗣️</span>
+                      <span>{localVoice.ready ? "Nöral Ses" : localVoice.loading ? `%${localVoice.progress}` : "Offline Ses"}</span>
                     </button>
                     <button
                       type="button"

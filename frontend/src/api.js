@@ -1,5 +1,6 @@
 // language: JavaScript, file: frontend/src/api.js, target: Browser & Native Android APK
 import { generateWithLocalQwen, isLocalAiReady, tryLocalLoopbackOllama } from "./localAiEngine.js";
+import { isLocalNeuralVoiceReady, speakWithLocalNeuralVoice, stopLocalNeuralVoice } from "./localVoiceEngine.js";
 
 const TOKEN_KEY = "jarvis_auth_token";
 const WAKE_CFG_KEY = "jarvis_mobile_wake_cfg";
@@ -245,6 +246,7 @@ export function stopZeroKeyTts() {
 
 export function stopGeminiLiveTts() {
   stopZeroKeyTts();
+  stopLocalNeuralVoice();
   if (activeLiveTtsWs) {
     try { activeLiveTtsWs.close(); } catch {}
     activeLiveTtsWs = null;
@@ -589,14 +591,30 @@ export function speakBrowserLocal(text, onStart, onEnd, chip = null) {
   if (apiKey && speakWithGeminiLiveVoice(cleaned, activeChip, apiKey, onStart, onEnd)) {
     return;
   }
-  // Tier 2: Zero-API-Key online -> Free Neural TTS + per-chip pitch/rate shaping!
-  if (typeof navigator !== "undefined" && navigator.onLine) {
+  // Tier 2: On-Device Offline Piper Neural Turkish Voice (tr_TR-fahrettin-medium + 3-Chip Titanium/Studio DSP -> 0 API key & Airplane Mode!)
+  const isOnline = typeof navigator === "undefined" || navigator.onLine !== false;
+  if (isLocalNeuralVoiceReady() && (activeChip !== "friday" || !isOnline)) {
+    speakWithLocalNeuralVoice(cleaned, activeChip, onStart, onEnd).then((ok) => {
+      if (!ok) {
+        if (isOnline) {
+          speakZeroKeyNeuralTts(cleaned, activeChip, onStart, onEnd).then((ok2) => {
+            if (!ok2) speakNativeOrBrowserFallback(cleaned, activeChip, onStart, onEnd);
+          });
+        } else {
+          speakNativeOrBrowserFallback(cleaned, activeChip, onStart, onEnd);
+        }
+      }
+    });
+    return;
+  }
+  // Tier 3: Zero-API-Key online -> Free Neural TTS + WebAudio Cinema EQ!
+  if (isOnline) {
     speakZeroKeyNeuralTts(cleaned, activeChip, onStart, onEnd).then((ok) => {
       if (!ok) speakNativeOrBrowserFallback(cleaned, activeChip, onStart, onEnd);
     });
     return;
   }
-  // Tier 3: 100% Offline / Airplane mode -> Distinct per-chip Android native voice!
+  // Tier 4: 100% Offline / Airplane mode fallback -> Distinct per-chip Android native voice!
   speakNativeOrBrowserFallback(cleaned, activeChip, onStart, onEnd);
 }
 
@@ -1603,7 +1621,7 @@ export async function fetchStandaloneHoloRoute(destination, origin = "", profile
   }
 }
 
-export const APP_CLIENT_VERSION = "24.0.0";
+export const APP_CLIENT_VERSION = "25.0.0";
 export const GITHUB_REPO = "berkekarabulut19-collab/vector-os";
 
 export async function checkGitHubUpdate() {
