@@ -916,6 +916,59 @@ export function addMobileMemory(fact) {
   return true;
 }
 
+export function removeMobileMemory(idx) {
+  const prev = getMobileMemories();
+  if (idx < 0 || idx >= prev.length) return prev;
+  prev.splice(idx, 1);
+  localStorage.setItem(MOBILE_MEM_KEY, JSON.stringify(prev));
+  return prev;
+}
+
+export async function analyzeCameraFrameWithGemini(base64Jpeg, prompt = "Bu görüntüde ne var? Detaylı ve net Türkçe anlat.", chipMode = null) {
+  const w = getWakeConfig();
+  const activeChip = String(chipMode || w.chip_mode || "jarvis").toLowerCase();
+  const gemKey =
+    w.gemini_api_key ||
+    (isNativeAndroid() && typeof window.AndroidJarvis?.getGeminiKey === "function"
+      ? window.AndroidJarvis.getGeminiKey()
+      : "");
+  if (!gemKey) {
+    return { ok: false, reply: "Kamera AI analizi için Ayarlar'a Gemini API Key eklemelisin kral." };
+  }
+  const sys = buildMobileChipPersona(activeChip, false);
+  const cleanB64 = String(base64Jpeg || "").replace(/^data:image\/[^;]+;base64,/, "");
+  for (const model of ["gemini-3-flash-preview", "gemini-flash-latest", "gemini-3.1-flash-lite", "gemini-2.5-flash"]) {
+    try {
+      const r = await fetch(
+        `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(gemKey)}`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            systemInstruction: { parts: [{ text: sys }] },
+            contents: [
+              {
+                role: "user",
+                parts: [
+                  { text: prompt },
+                  { inlineData: { mimeType: "image/jpeg", data: cleanB64 } },
+                ],
+              },
+            ],
+            generationConfig: { temperature: 0.7, maxOutputTokens: 1200 },
+          }),
+        }
+      );
+      if (r.ok) {
+        const d = await r.json();
+        const txt = d.candidates?.[0]?.content?.parts?.map((p) => p.text || "").join("").trim();
+        if (txt) return { ok: true, reply: txt };
+      }
+    } catch {}
+  }
+  return { ok: false, reply: "Görüntü analiz edilemedi kral; internet veya API kotasını kontrol et." };
+}
+
 export async function fetchStandaloneEarthquakes(limit = 5) {
   try {
     const r = await fetch(`https://api.orhanaydogdu.com.tr/deprem/kandilli/live?limit=${limit}`).then((x) => x.json());
@@ -1162,7 +1215,7 @@ function formatInChipVoice(chip, rawFact, kind = "info") {
   return `${rawFact} efendim.`;
 }
 
-export async function sendStandaloneMobileAI(userText, history = [], chipMode = null) {
+export async function sendStandaloneMobileAI(userText, history = [], chipMode = null, onToken = null) {
   const low = userText.replace(/İ/g, "i").replace(/I/g, "ı").toLowerCase().trim();
   const w = getWakeConfig();
   const activeChip = String(chipMode || w.chip_mode || "jarvis").toLowerCase();
@@ -1276,7 +1329,7 @@ export async function sendStandaloneMobileAI(userText, history = [], chipMode = 
     if (loc) return loc;
   }
 
-  // 4. PRIORITY: Direct Gemini from phone with Google Search Grounding + deep 2400-token replies!
+  // 4. PRIORITY: Direct Gemini from phone with Live SSE Token Streaming + Google Search Grounding (0.3s first token!)
   if (gemKey && !offlineNow) {
     const contents = [
       ...history.slice(-26).map((m) => ({
@@ -1304,6 +1357,44 @@ export async function sendStandaloneMobileAI(userText, history = [], chipMode = 
           },
         };
         if (att.useSearch) body.tools = [{ google_search: {} }];
+        if (typeof onToken === "function") {
+          const rStream = await fetch(
+            `https://generativelanguage.googleapis.com/v1beta/models/${att.model}:streamGenerateContent?alt=sse&key=${encodeURIComponent(gemKey)}`,
+            {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify(body),
+            }
+          );
+          if (rStream.ok && rStream.body) {
+            const reader = rStream.body.getReader();
+            const decoder = new TextDecoder("utf-8");
+            let buf = "";
+            let full = "";
+            while (true) {
+              const { value, done } = await reader.read();
+              if (done) break;
+              buf += decoder.decode(value, { stream: true });
+              const lines = buf.split("\n");
+              buf = lines.pop() || "";
+              for (const ln of lines) {
+                const s = ln.trim();
+                if (!s.startsWith("data:")) continue;
+                const payload = s.slice(5).trim();
+                if (!payload || payload === "[DONE]") continue;
+                try {
+                  const j = JSON.parse(payload);
+                  const chunk = j.candidates?.[0]?.content?.parts?.map((p) => p.text || "").join("") || "";
+                  if (chunk) {
+                    full += chunk;
+                    onToken(full);
+                  }
+                } catch {}
+              }
+            }
+            if (full.trim()) return { reply: full.trim(), mode: `mobile-gemini-${activeChip}`, streamed: true };
+          }
+        }
         const r = await fetch(
           `https://generativelanguage.googleapis.com/v1beta/models/${att.model}:generateContent?key=${encodeURIComponent(gemKey)}`,
           {
@@ -1408,11 +1499,14 @@ function formatOsrmManeuverTr(step) {
   else if (mod.includes("right")) verb = "Sağa dön";
   else if (mod.includes("uturn")) verb = "U dönüşü yap";
 
+  const loc = Array.isArray(m.location) ? m.location : null;
   return {
     text: road ? `${verb} → ${road}` : verb,
     distance: distTxt,
     type,
     modifier: mod,
+    lat: loc ? Number(loc[1]) : null,
+    lon: loc ? Number(loc[0]) : null,
   };
 }
 
@@ -1509,7 +1603,7 @@ export async function fetchStandaloneHoloRoute(destination, origin = "", profile
   }
 }
 
-export const APP_CLIENT_VERSION = "22.0.0";
+export const APP_CLIENT_VERSION = "23.0.0";
 export const GITHUB_REPO = "berkekarabulut19-collab/vector-os";
 
 export async function checkGitHubUpdate() {

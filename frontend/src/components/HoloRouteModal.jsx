@@ -1,6 +1,6 @@
 // language: JavaScript, file: frontend/src/components/HoloRouteModal.jsx, target: React 18
 // HOLO-NAV v3 — Stark 3D Holographic Map: Turn-by-Turn Steps, 3 Modes (Car/Walk/Bike), Fuel/Kcal, Voice Briefing, Nearby POI Radar & Satellite Layer
-import React, { useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
   X,
   Navigation,
@@ -17,8 +17,19 @@ import {
   Volume2,
   Copy,
   Flame,
+  Crosshair,
 } from "lucide-react";
 import { executeClientAction, fetchStandaloneHoloRoute, isNativeAndroid, speakBrowserLocal } from "../api.js";
+
+function metersBetween(la1, lo1, la2, lo2) {
+  const R = 6371000;
+  const dLat = ((la2 - la1) * Math.PI) / 180;
+  const dLon = ((lo2 - lo1) * Math.PI) / 180;
+  const a =
+    Math.sin(dLat / 2) ** 2 +
+    Math.cos((la1 * Math.PI) / 180) * Math.cos((la2 * Math.PI) / 180) * Math.sin(dLon / 2) ** 2;
+  return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+}
 
 function projectWebMercator(lat, lon, zoom) {
   const n = 2 ** zoom;
@@ -62,6 +73,54 @@ export default function HoloRouteModal({ routeData, chip = "jarvis", onUpdateRou
   const [tilt3d, setTilt3d] = useState(true);
   const [showSteps, setShowSteps] = useState(false);
   const [copied, setCopied] = useState(false);
+  const [liveTrack, setLiveTrack] = useState(false);
+  const [livePos, setLivePos] = useState(null);
+  const announcedStepRef = useRef(new Set());
+
+  useEffect(() => {
+    if (!liveTrack || !routeData) return;
+    announcedStepRef.current = new Set();
+    let watchId = null;
+
+    const handlePos = (la, lo) => {
+      if (!Number.isFinite(la) || !Number.isFinite(lo) || (Math.abs(la) < 0.01 && Math.abs(lo) < 0.01)) return;
+      setLivePos({ lat: la, lon: lo });
+      const steps = Array.isArray(routeData.steps) ? routeData.steps : [];
+      steps.forEach((st, idx) => {
+        if (announcedStepRef.current.has(idx) || st.lat == null || st.lon == null) return;
+        const dist = metersBetween(la, lo, st.lat, st.lon);
+        if (dist <= 160) {
+          announcedStepRef.current.add(idx);
+          speakBrowserLocal(`${Math.max(20, Math.round(dist))} metre sonra: ${st.text}`, null, null, chip);
+        }
+      });
+    };
+
+    const pollNative = setInterval(() => {
+      try {
+        if (window.AndroidJarvis?.getGpsStatusJson) {
+          const g = JSON.parse(window.AndroidJarvis.getGpsStatusJson());
+          handlePos(Number(g.lat), Number(g.lon));
+        }
+      } catch {}
+    }, 1500);
+
+    if (navigator.geolocation?.watchPosition) {
+      try {
+        watchId = navigator.geolocation.watchPosition(
+          (pos) => handlePos(pos.coords.latitude, pos.coords.longitude),
+          () => {},
+          { enableHighAccuracy: true, maximumAge: 2000 }
+        );
+      } catch {}
+    }
+    return () => {
+      clearInterval(pollNative);
+      if (watchId != null && navigator.geolocation?.clearWatch) {
+        try { navigator.geolocation.clearWatch(watchId); } catch {}
+      }
+    };
+  }, [liveTrack, routeData, chip]);
 
   const activeProfile = routeData?.profile || "driving";
   const accent = chip === "ultron" ? "#ff2a4a" : chip === "friday" ? "#ff9f1c" : "#00e5ff";
@@ -129,6 +188,7 @@ export default function HoloRouteModal({ routeData, chip = "jarvis", onUpdateRou
 
     const svgPts = rawPts.map(([la, lo]) => toSvg(la, lo));
     const polyStr = svgPts.map((p) => `${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(" ");
+    const livePt = livePos ? toSvg(livePos.lat, livePos.lon) : null;
     return {
       zoom,
       baseTx,
@@ -140,8 +200,9 @@ export default function HoloRouteModal({ routeData, chip = "jarvis", onUpdateRou
       polyStr,
       startPt: svgPts[0],
       endPt: svgPts[svgPts.length - 1],
+      livePt,
     };
-  }, [routeData, zoomOffset]);
+  }, [routeData, zoomOffset, livePos]);
 
   if (!routeData || !geo) return null;
 
@@ -464,6 +525,15 @@ export default function HoloRouteModal({ routeData, chip = "jarvis", onUpdateRou
               </circle>
               <circle cx={geo.endPt.x} cy={geo.endPt.y} r="15" fill="rgba(0,0,0,0.8)" stroke={accent} strokeWidth="4" />
               <circle cx={geo.endPt.x} cy={geo.endPt.y} r="6" fill="#ffffff" />
+              {liveTrack && geo.livePt && (
+                <>
+                  <circle cx={geo.livePt.x} cy={geo.livePt.y} r="22" fill="none" stroke="#00f5a0" strokeWidth="2.5" opacity="0.8">
+                    <animate attributeName="r" values="10;30;10" dur="1.4s" repeatCount="indefinite" />
+                    <animate attributeName="opacity" values="0.9;0.1;0.9" dur="1.4s" repeatCount="indefinite" />
+                  </circle>
+                  <circle cx={geo.livePt.x} cy={geo.livePt.y} r="9" fill="#00f5a0" stroke="#ffffff" strokeWidth="2.5" />
+                </>
+              )}
             </svg>
           </div>
 
@@ -490,6 +560,15 @@ export default function HoloRouteModal({ routeData, chip = "jarvis", onUpdateRou
               onClick={() => setTilt3d((v) => !v)}
             >
               <Box size={11} /> 3D
+            </button>
+            <button
+              type="button"
+              className={`hud-btn ${liveTrack ? "emerald" : ""}`}
+              style={{ padding: "5px 7px", fontSize: 9, background: "rgba(2,10,18,0.88)" }}
+              onClick={() => setLiveTrack((v) => !v)}
+              title="Canlı GPS Takip + Sesli Dönüş Anonsu"
+            >
+              <Crosshair size={11} /> {liveTrack ? "CANLI" : "TAKİP"}
             </button>
           </div>
 

@@ -40,6 +40,7 @@ const ClashArenaOverlay = lazy(() => import("./components/ClashArenaOverlay.jsx"
 const CarCockpitOverlay = lazy(() => import("./components/CarCockpitOverlay.jsx"));
 const OnboardingModal = lazy(() => import("./components/OnboardingModal.jsx"));
 const MatrixRainOverlay = lazy(() => import("./components/MatrixRainOverlay.jsx"));
+const CameraVisorModal = lazy(() => import("./components/CameraVisorModal.jsx"));
 
 function detectInitialMode() {
   const params = new URLSearchParams(window.location.search);
@@ -124,6 +125,7 @@ export default function App() {
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [holoRoute, setHoloRoute] = useState(null);
   const [matrixShow, setMatrixShow] = useState(false);
+  const [cameraVisorOpen, setCameraVisorOpen] = useState(false);
   const [sleepLocked, setSleepLocked] = useState(false);
   const [activeGame, setActiveGame] = useState("");
   const [carCockpit, setCarCockpit] = useState({ open: false, device: "Araç Bluetooth" });
@@ -523,6 +525,7 @@ export default function App() {
   const handleSendCommand = useCallback(
     async (text, source = mode) => {
       if (!text.trim()) return;
+      voicePlayer.stop(); // Instant Barge-In: interrupt ongoing speech cleanly!
       const low = text.toLowerCase();
       setMessages((prev) => [...prev, { role: "user", text }]);
 
@@ -569,13 +572,31 @@ export default function App() {
           return;
         }
         setAiState("thinking");
+        let streamIdx = -1;
         try {
-          const res = await sendStandaloneMobileAI(text, messagesRef.current, chip);
+          const res = await sendStandaloneMobileAI(text, messagesRef.current, chip, (partial) => {
+            setMessages((prev) => {
+              if (streamIdx === -1) {
+                streamIdx = prev.length;
+                return [...prev, { role: "assistant", text: partial, mode: `mobile-stream-${chip}` }];
+              }
+              const next = prev.slice();
+              if (next[streamIdx]) next[streamIdx] = { ...next[streamIdx], text: partial };
+              return next;
+            });
+          });
           if (res.holo_route) {
             playPanelFocus();
             setHoloRoute(res.holo_route);
           }
-          setMessages((prev) => [...prev, { role: "assistant", text: res.reply, mode: res.mode }]);
+          setMessages((prev) => {
+            if (streamIdx !== -1 && prev[streamIdx]) {
+              const next = prev.slice();
+              next[streamIdx] = { role: "assistant", text: res.reply, mode: res.mode };
+              return next;
+            }
+            return [...prev, { role: "assistant", text: res.reply, mode: res.mode }];
+          });
           speakBrowserLocal(
             res.reply,
             () => setAiState("speaking"),
@@ -844,6 +865,7 @@ export default function App() {
           browserSeq={browserSeq}
           onSwitchChip={handleSwitchChip}
           onOpenChipDock={() => { setAutoInsertChip(null); setChipDockOpen(true); }}
+          onOpenCameraVisor={() => setCameraVisorOpen(true)}
           onTriggerClash={handleTriggerClash}
           onOpenHoloRoute={(r) => {
             playPanelFocus();
@@ -1054,6 +1076,19 @@ export default function App() {
         chip={visualChip}
         onUpdateRoute={(next) => setHoloRoute(next)}
         onClose={() => setHoloRoute(null)}
+      />
+
+      <CameraVisorModal
+        open={cameraVisorOpen}
+        chip={visualChip}
+        onResult={(promptTxt, replyTxt) => {
+          setMessages((prev) => [
+            ...prev,
+            { role: "user", text: `📷 ${promptTxt}` },
+            { role: "assistant", text: replyTxt, mode: "camera-vision" },
+          ]);
+        }}
+        onClose={() => setCameraVisorOpen(false)}
       />
 
       <SettingsModal

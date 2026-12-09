@@ -28,6 +28,7 @@ import {
   Car,
   SlidersHorizontal,
   X,
+  Camera,
 } from "lucide-react";
 import JarvisCoreCanvas from "../components/JarvisCoreCanvas.jsx";
 import LiveVoiceWave from "../components/LiveVoiceWave.jsx";
@@ -36,7 +37,17 @@ import RemoteScreen from "../components/RemoteScreen.jsx";
 import InAppBrowser from "../components/InAppBrowser.jsx";
 import PcControlCenter from "../components/PcControlCenter.jsx";
 import MobileSuperHub from "../components/MobileSuperHub.jsx";
-import { apiFetch, executeDirectTool, fireDirectMobileWake, getWakeConfig, isNativeAndroid, voicePlayer } from "../api.js";
+import {
+  addMobileMemory,
+  apiFetch,
+  executeDirectTool,
+  fireDirectMobileWake,
+  getMobileMemories,
+  getWakeConfig,
+  isNativeAndroid,
+  removeMobileMemory,
+  voicePlayer,
+} from "../api.js";
 import { getLocalAiStatus, initLocalQwenEngine, subscribeLocalAiStatus } from "../localAiEngine.js";
 import { playChipSwapCinema, playMicDisengage, playMicEngage } from "../soundFx.js";
 
@@ -50,6 +61,7 @@ export default function MobileCompanion({
   browserSeq = 0,
   onSwitchChip,
   onOpenChipDock,
+  onOpenCameraVisor,
   onTriggerClash,
   onOpenHoloRoute,
   geminiLive,
@@ -73,6 +85,9 @@ export default function MobileCompanion({
   const [battery, setBattery] = useState(null);
   const [localAi, setLocalAi] = useState(() => getLocalAiStatus());
   const [drawerOpen, setDrawerOpen] = useState(false);
+  const [memories, setMemories] = useState(() => getMobileMemories());
+  const [memInput, setMemInput] = useState("");
+  const [homeAddr, setHomeAddr] = useState(() => localStorage.getItem("vector_home_addr") || "");
 
   useEffect(() => subscribeLocalAiStatus(setLocalAi), []);
 
@@ -248,7 +263,7 @@ export default function MobileCompanion({
               {customChipNames[chip] || (chip === "ultron" ? "V.O.I.D." : chip === "friday" ? "N.O.V.A." : "V.E.C.T.O.R.")}
             </span>
             <span className="hud-badge" style={{ fontSize: 8.5, padding: "2px 6px", flexShrink: 0, borderRadius: 999 }}>
-              {geminiLive?.connected ? "LIVE" : pcOnline ? "PC" : "v22.0"}
+              {geminiLive?.connected ? "LIVE" : pcOnline ? "PC" : "v23.0"}
             </span>
             {battery && (
               <span className="mono" style={{ fontSize: 9.5, color: "#94a3b8", flexShrink: 0 }}>
@@ -258,6 +273,17 @@ export default function MobileCompanion({
           </div>
 
           <div style={{ display: "flex", alignItems: "center", gap: 4, flexShrink: 0 }}>
+            <button
+              className="hud-btn"
+              style={{ padding: "5px 7px", borderRadius: 999 }}
+              onClick={() => {
+                buzz();
+                onOpenCameraVisor?.();
+              }}
+              title="Canlı Kamera AI Vizörü"
+            >
+              <Camera size={13} />
+            </button>
             <button
               className="hud-btn"
               style={{ padding: "5px 7px", borderRadius: 999 }}
@@ -468,7 +494,7 @@ export default function MobileCompanion({
                 >
                   <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
                     <span className="mono" style={{ fontSize: 11, fontWeight: 800, color: "var(--cyan)", letterSpacing: "0.16em" }}>
-                      KONTROL MERKEZİ · v22.0
+                      KONTROL MERKEZİ · v23.0
                     </span>
                     <button className="hud-btn" style={{ padding: "4px 7px", borderRadius: 999 }} onClick={() => setDrawerOpen(false)}>
                       <X size={13} />
@@ -589,6 +615,82 @@ export default function MobileCompanion({
                         <span>{it.ico}</span><span>{it.lbl}</span>
                       </button>
                     ))}
+                  </div>
+
+                  {/* Memory Center & Home Address Profile */}
+                  <div
+                    style={{
+                      borderTop: "1px solid var(--border-hud)",
+                      paddingTop: 9,
+                      display: "flex",
+                      flexDirection: "column",
+                      gap: 6,
+                    }}
+                  >
+                    <div className="mono" style={{ fontSize: 9.5, color: "var(--cyan)", letterSpacing: "0.14em" }}>
+                      KALICI HAFIZA & EV ADRESİ
+                    </div>
+                    <div style={{ display: "flex", gap: 5 }}>
+                      <input
+                        className="hud-input"
+                        style={{ flex: 1, padding: "5px 8px", fontSize: 11 }}
+                        placeholder="Ev adresi (ör. Kadıköy Moda)..."
+                        value={homeAddr}
+                        onChange={(e) => {
+                          setHomeAddr(e.target.value);
+                          localStorage.setItem("vector_home_addr", e.target.value);
+                        }}
+                      />
+                      <button
+                        type="button"
+                        className="hud-btn active"
+                        style={{ padding: "5px 8px", fontSize: 10 }}
+                        onClick={() => {
+                          buzz();
+                          setDrawerOpen(false);
+                          onOpenCameraVisor?.();
+                        }}
+                      >
+                        📷 Göz
+                      </button>
+                    </div>
+                    <form
+                      onSubmit={(e) => {
+                        e.preventDefault();
+                        if (!memInput.trim()) return;
+                        addMobileMemory(memInput.trim());
+                        setMemories(getMobileMemories());
+                        setMemInput("");
+                      }}
+                      style={{ display: "flex", gap: 5 }}
+                    >
+                      <input
+                        className="hud-input"
+                        style={{ flex: 1, padding: "5px 8px", fontSize: 11 }}
+                        placeholder="Kalıcı bilgi ekle (ör. Arabam siyah BMW)..."
+                        value={memInput}
+                        onChange={(e) => setMemInput(e.target.value)}
+                      />
+                      <button type="submit" className="hud-btn emerald" style={{ padding: "5px 9px", fontSize: 10 }}>
+                        Kaydet
+                      </button>
+                    </form>
+                    {memories.length > 0 && (
+                      <div style={{ display: "flex", flexWrap: "wrap", gap: 4, maxHeight: 68, overflowY: "auto" }}>
+                        {memories.slice(0, 8).map((m, idx) => (
+                          <button
+                            key={idx}
+                            type="button"
+                            className="hud-badge"
+                            style={{ fontSize: 9.5, padding: "3px 7px", cursor: "pointer" }}
+                            onClick={() => setMemories(removeMobileMemory(idx))}
+                            title="Silmek için dokun"
+                          >
+                            {m} ✕
+                          </button>
+                        ))}
+                      </div>
+                    )}
                   </div>
                 </div>
               </div>
