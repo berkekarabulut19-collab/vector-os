@@ -1331,22 +1331,35 @@ export async function sendStandaloneMobileAI(userText, history = [], chipMode = 
       ? window.AndroidJarvis.getGeminiKey()
       : "");
 
-  // 3.8 Fast Deep Internet Research (2.2s capped — Gemini Google Search Grounding handles all normal queries with 0ms overhead!)
+  // 3.8 Fast Deep Internet Research + Auto-RAG (for 0-key factual/current questions AND explicit research!)
   let deepWebContext = "";
   const explicitResearch = /(araştır|derinlemesine|detaylı analiz|internette ara|internetten bul|karşılaştır|son gelişme)/.test(low);
-  if (explicitResearch) {
+  const zeroKeyFactual =
+    !gemKey &&
+    typeof navigator !== "undefined" &&
+    navigator.onLine !== false &&
+    /(nedir|kimdir|ne zaman|kaç|fiyatı|maç|skor|lig|2025|2026|bugün|güncel|nerede|nasıl|kim)/.test(low);
+  if (explicitResearch || zeroKeyFactual) {
     const cleanQ = userText
       .replace(/(?:internette|internetten|derinlemesine|detaylı|bana|lütfen|araştır|ara|bul|analiz et|söyle|anlat)/gi, " ")
       .replace(/\s+/g, " ")
       .trim() || userText;
     const web = await fetchStandaloneWebSearch(cleanQ);
     if (web.ok) {
-      deepWebContext = `\n\n[CANLI DERİN İNTERNET TARAMASI (${web.sources.join(", ")}):]\n${web.summary}\n\nYukarıdaki canlı internet verilerini kendi bilginle harmanlayıp eksiksiz, güncel ve karakterine uygun Türkçe cevap ver.`;
+      deepWebContext = `\n\n[CANLI İNTERNET VERİSİ (${web.sources.join(", ")}):]\n${web.summary}\n\nYukarıdaki canlı verileri kendi bilginle harmanlayıp eksiksiz, güncel ve karakterine uygun Türkçe cevap ver.`;
     }
   }
+  // Local Offline Notes RAG (100% on-device, 0 internet, 0 API key!)
+  let localRag = "";
+  try {
+    const notes = JSON.parse(localStorage.getItem("vector_mobile_notes_v1") || "[]");
+    if (notes.length) {
+      localRag = `\n[YEREL NOTLARIN]: ${notes.slice(0, 6).map((n) => n.text).join(" | ")}`;
+    }
+  } catch {}
 
   const personaSys = buildMobileChipPersona(activeChip, false);
-  const finalUserPrompt = deepWebContext ? `${userText}${deepWebContext}` : userText;
+  const finalUserPrompt = `${userText}${localRag}${deepWebContext}`;
 
   // 3.9 ZERO-API-KEY ON-DEVICE LOCAL QWEN 2.5 (100% Offline / Airplane Mode / Zero Quota!)
   const offlineNow = typeof navigator !== "undefined" && navigator.onLine === false;
@@ -1652,7 +1665,7 @@ export async function fetchStandaloneHoloRoute(destination, origin = "", profile
   }
 }
 
-export const APP_CLIENT_VERSION = "26.0.0";
+export const APP_CLIENT_VERSION = "26.1.0";
 export const GITHUB_REPO = "berkekarabulut19-collab/vector-os";
 
 export async function checkGitHubUpdate() {

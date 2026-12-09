@@ -4,8 +4,16 @@
 // 2) Auto-detects local 127.0.0.1:11434 (Termux Ollama / llama-server) for native C++ speed.
 
 const LOCAL_MODEL_KEY = "vector_local_qwen_model_v1";
+const PRO_MODEL = "Qwen2.5-3B-Instruct-q4f16_1-MLC";
 const PRIMARY_MODEL = "Qwen2.5-1.5B-Instruct-q4f16_1-MLC";
 const LITE_MODEL = "Qwen2.5-0.5B-Instruct-q4f16_1-MLC";
+
+function detectAutoModelChain() {
+  const ram = typeof navigator !== "undefined" ? Number(navigator.deviceMemory || 6) : 6;
+  if (ram >= 8) return [PRO_MODEL, PRIMARY_MODEL, LITE_MODEL];
+  if (ram >= 4) return [PRIMARY_MODEL, LITE_MODEL];
+  return [LITE_MODEL];
+}
 
 let engineInstance = null;
 let loadedModelId = "";
@@ -53,54 +61,65 @@ export async function initLocalQwenEngine(useLite = false) {
   if (engineInstance && statusState.ready) return true;
   if (loadingPromise) return loadingPromise;
 
-  const targetModel = useLite ? LITE_MODEL : PRIMARY_MODEL;
   if (typeof navigator === "undefined" || !("gpu" in navigator)) {
     emitStatus({
       loading: false,
       ready: false,
-      error: "Bu cihaz WebGPU desteklemiyor; ücretsiz bulut veya yerel 127.0.0.1:11434 Ollama kullanılır.",
+      error: "Bu cihaz WebGPU desteklemiyor; 0-key ücretsiz bulut zinciri otomatik çalışır.",
     });
     return false;
   }
 
+  const saved = (() => { try { return localStorage.getItem(LOCAL_MODEL_KEY) || ""; } catch { return ""; } })();
+  const autoChain = useLite ? [LITE_MODEL] : saved ? [saved, PRIMARY_MODEL, LITE_MODEL] : detectAutoModelChain();
+  const uniqueChain = [...new Set(autoChain)];
+
   loadingPromise = (async () => {
-    emitStatus({ loading: true, ready: false, progress: 2, text: `${targetModel} yükleniyor...`, error: "", model: targetModel });
-    try {
-      const webllm = await import(/* @vite-ignore */ "https://esm.run/@mlc-ai/web-llm@0.2.79");
-      const eng = await webllm.CreateMLCEngine(targetModel, {
-        initProgressCallback: (rep) => {
-          const pct = Math.max(2, Math.min(99, Math.round(Number(rep?.progress || 0) * 100)));
-          emitStatus({
-            loading: true,
-            progress: pct,
-            text: rep?.text ? String(rep.text).slice(0, 80) : `Qwen2.5 indiriliyor %${pct}...`,
-          });
-        },
-      });
-      engineInstance = eng;
-      loadedModelId = targetModel;
-      try { localStorage.setItem(LOCAL_MODEL_KEY, targetModel); } catch {}
-      emitStatus({ loading: false, ready: true, progress: 100, text: `Qwen2.5 Offline Hazır (${useLite ? "0.5B" : "1.5B"})`, model: targetModel, error: "" });
-      return true;
-    } catch (err) {
-      if (!useLite) {
-        loadingPromise = null;
-        return initLocalQwenEngine(true);
+    let lastErr = null;
+    for (const targetModel of uniqueChain) {
+      const tag = targetModel.includes("3B") ? "3B Pro" : targetModel.includes("0.5B") ? "0.5B" : "1.5B";
+      emitStatus({ loading: true, ready: false, progress: 2, text: `Qwen2.5 ${tag} otomatik hazırlanıyor...`, error: "", model: targetModel });
+      try {
+        const webllm = await import(/* @vite-ignore */ "https://esm.run/@mlc-ai/web-llm@0.2.79");
+        const eng = await webllm.CreateMLCEngine(targetModel, {
+          initProgressCallback: (rep) => {
+            const pct = Math.max(2, Math.min(99, Math.round(Number(rep?.progress || 0) * 100)));
+            emitStatus({
+              loading: true,
+              progress: pct,
+              text: rep?.text ? String(rep.text).slice(0, 80) : `Qwen2.5 ${tag} indiriliyor %${pct}...`,
+            });
+          },
+        });
+        engineInstance = eng;
+        loadedModelId = targetModel;
+        try { localStorage.setItem(LOCAL_MODEL_KEY, targetModel); } catch {}
+        emitStatus({ loading: false, ready: true, progress: 100, text: `Qwen2.5 ${tag} Hazır`, model: targetModel, error: "" });
+        return true;
+      } catch (err) {
+        lastErr = err;
       }
-      emitStatus({
-        loading: false,
-        ready: false,
-        progress: 0,
-        text: "",
-        error: `Yerel Qwen2.5 yüklenemedi: ${err?.message || "WebGPU/bellek hatası"}`,
-      });
-      return false;
-    } finally {
-      loadingPromise = null;
     }
+    emitStatus({
+      loading: false,
+      ready: false,
+      progress: 0,
+      text: "",
+      error: `Yerel Qwen2.5 yüklenemedi: ${lastErr?.message || "WebGPU/bellek hatası"}`,
+    });
+    return false;
   })();
 
-  return loadingPromise;
+  try {
+    return await loadingPromise;
+  } finally {
+    loadingPromise = null;
+  }
+}
+
+// Silently warm up already-cached offline model on launch (zero user clicks!)
+if (typeof window !== "undefined" && hasSavedLocalModel()) {
+  setTimeout(() => { initLocalQwenEngine(false).catch(() => {}); }, 2500);
 }
 
 function buildFewShotForChip(chip) {
