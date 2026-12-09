@@ -16,6 +16,103 @@ const EXPENSES_KEY = "vector_expenses_v1";
 const EMERGENCY_KEY = "vector_emergency_contact_v1";
 const NOTES_KEY = "vector_mobile_notes_v1";
 const HABITS_KEY = "vector_habits_v1";
+const MACROS_KEY = "vector_custom_macros_v1";
+const VOICE_MEMOS_KEY = "vector_voice_memos_v1";
+
+// #12 — One-Tap & Voice Macro Automation Engine (Built-in + Custom Chains, 0 API Key!)
+export const BUILTIN_MACROS = [
+  { id: "morning", icon: "☀️", name: "Sabah Başlat", desc: "Sabah brifingi + kurlar + hava + disiplin özeti", builtin: true },
+  { id: "drive", icon: "🚗", name: "Sürüşe Geç", desc: "Araç kokpiti + ses %90 + bildirim okuma aktif", builtin: true },
+  { id: "night", icon: "🌙", name: "Gece Modu", desc: "Sessiz mod + fener kapat + yarınki disiplin özeti", builtin: true },
+  { id: "focus", icon: "🎯", name: "Derin Odak", desc: "Sessiz mod + 25 dk odak başlangıcı + motivasyon", builtin: true },
+];
+
+export function getCustomMacros() {
+  try { return JSON.parse(localStorage.getItem(MACROS_KEY) || "[]"); } catch { return []; }
+}
+export function addCustomMacro(name, command) {
+  const n = String(name || "").trim();
+  const c = String(command || "").trim();
+  if (!n || !c) return getCustomMacros();
+  const list = getCustomMacros();
+  list.unshift({ id: "cm_" + Date.now(), icon: "⚡", name: n, desc: c, command: c, builtin: false });
+  localStorage.setItem(MACROS_KEY, JSON.stringify(list.slice(0, 15)));
+  return list;
+}
+export function removeCustomMacro(id) {
+  const next = getCustomMacros().filter((m) => m.id !== id);
+  localStorage.setItem(MACROS_KEY, JSON.stringify(next));
+  return next;
+}
+export async function runMacroById(id, chip = "jarvis") {
+  if (id === "morning") {
+    const brief = await buildMorningBriefing(chip);
+    speakBrowserLocal(brief, null, null, chip);
+    return brief;
+  }
+  if (id === "drive") {
+    executeClientAction({ type: "set_volume", level: 90 });
+    window.__onCarBluetoothEvent?.({ connected: true, device: "V.E.C.T.O.R. AUTO v3" });
+    const msg = "Sürüş makrosu aktif kral! Araç kokpiti açıldı, ses yüzde 90 yapıldı.";
+    speakBrowserLocal(msg, null, null, chip);
+    return msg;
+  }
+  if (id === "night") {
+    executeClientAction({ type: "ringer_mode", mode: "silent" });
+    executeClientAction({ type: "flashlight", enabled: false });
+    const hab = getHabitStatusBrief(chip);
+    const msg = `Gece modu aktif kral: telefon sessize alındı, fener kapatıldı. ${hab} İyi geceler.`;
+    speakBrowserLocal(msg, null, null, chip);
+    return msg;
+  }
+  if (id === "focus") {
+    executeClientAction({ type: "ringer_mode", mode: "silent" });
+    const msg = chip === "ultron"
+      ? "Telefon sessizde. 25 dakika boyunca elini telefondan çek, sadece işine bak."
+      : "Derin odak makrosu aktif kral: telefon sessize alındı, 25 dakikalık odak oturumu başladı.";
+    speakBrowserLocal(msg, null, null, chip);
+    return msg;
+  }
+  const custom = getCustomMacros().find((m) => m.id === id);
+  if (custom) {
+    const res = await sendStandaloneMobileAI(custom.command, [], chip);
+    const rep = res?.reply || `${custom.name} makrosu çalıştırıldı.`;
+    speakBrowserLocal(rep, null, null, chip);
+    return rep;
+  }
+  return "Makro bulunamadı kral.";
+}
+
+// #13 — Instant Voice Memo & 0-API-Key AI Idea Vault
+export function getVoiceMemos() {
+  try { return JSON.parse(localStorage.getItem(VOICE_MEMOS_KEY) || "[]"); } catch { return []; }
+}
+export function addVoiceMemo(text, tag = "Fikir") {
+  const clean = String(text || "").trim();
+  if (!clean) return getVoiceMemos();
+  const list = getVoiceMemos();
+  list.unshift({
+    id: Date.now(),
+    text: clean,
+    tag: String(tag || "Fikir").trim(),
+    at: new Date().toLocaleString("tr-TR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }),
+  });
+  localStorage.setItem(VOICE_MEMOS_KEY, JSON.stringify(list.slice(0, 60)));
+  return list;
+}
+export function removeVoiceMemo(id) {
+  const next = getVoiceMemos().filter((m) => m.id !== id);
+  localStorage.setItem(VOICE_MEMOS_KEY, JSON.stringify(next));
+  return next;
+}
+export async function summarizeVoiceMemosZeroKey(chip = "jarvis") {
+  const list = getVoiceMemos();
+  if (!list.length) return "Kayıtlı sesli notun yok kral.";
+  const joined = list.slice(0, 15).map((m, i) => `${i + 1}. [${m.tag} - ${m.at}] ${m.text}`).join("\n");
+  const prompt = `Aşağıdaki sesli notları kısa maddeler ve net yapılacak aksiyonlar halinde Türkçe özetle:\n${joined}`;
+  const res = await sendStandaloneMobileAI(prompt, [], chip);
+  return res?.reply || joined;
+}
 
 // #11 — Habit & Discipline Tracker (V.O.I.D. Roast Mode + Daily Streaks!)
 export function getHabits() {

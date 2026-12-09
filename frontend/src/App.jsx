@@ -34,12 +34,15 @@ import {
   addExpense,
   addHabit,
   addPriceAlert,
+  addVoiceMemo,
   buildMorningBriefing,
   checkPriceAlerts,
   getHabitStatusBrief,
   getMonthlyExpenseSummary,
   getOfflineNotesSummary,
+  runMacroById,
   runMobileTripleCouncil,
+  summarizeVoiceMemosZeroKey,
   triggerRedAlertProtocol,
 } from "./zeroKeyFeatures.js";
 
@@ -646,6 +649,32 @@ export default function App() {
         if (anyMatch(low, ["alışkanlıklarım", "hedeflerim", "disiplin durumu"])) {
           const rep = getHabitStatusBrief(chip);
           setMessages((prev) => [...prev, { role: "assistant", text: rep, mode: "habits" }]);
+          speakBrowserLocal(rep, () => setAiState("speaking"), () => setAiState("idle"), chip);
+          return;
+        }
+        if (anyMatch(low, ["gece modu", "iyi geceler makrosu", "uyku modu"])) {
+          const rep = await runMacroById("night", chip);
+          setMessages((prev) => [...prev, { role: "assistant", text: rep, mode: "macro" }]);
+          return;
+        }
+        if (anyMatch(low, ["derin odak", "odak makrosu", "pomodoro başlat"])) {
+          const rep = await runMacroById("focus", chip);
+          setMessages((prev) => [...prev, { role: "assistant", text: rep, mode: "macro" }]);
+          return;
+        }
+        const mMemo = low.match(/^(?:sesli not|fikir)\s*(?:al|ekle|kaydet)[:\s]+(.+)$/);
+        if (mMemo) {
+          const body = text.slice(text.length - mMemo[1].length).trim();
+          addVoiceMemo(body, "Sesli");
+          const rep = `Sesli fikir kasana eklendi kral: ${body}`;
+          setMessages((prev) => [...prev, { role: "assistant", text: rep, mode: "memo" }]);
+          speakBrowserLocal(rep, () => setAiState("speaking"), () => setAiState("idle"), chip);
+          return;
+        }
+        if (anyMatch(low, ["sesli notlarımı özetle", "fikirlerimi özetle", "ses notlarım"])) {
+          setAiState("thinking");
+          const rep = await summarizeVoiceMemosZeroKey(chip);
+          setMessages((prev) => [...prev, { role: "assistant", text: rep, mode: "memo" }]);
           speakBrowserLocal(rep, () => setAiState("speaking"), () => setAiState("idle"), chip);
           return;
         }

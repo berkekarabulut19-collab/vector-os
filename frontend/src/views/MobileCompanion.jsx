@@ -91,6 +91,14 @@ export default function MobileCompanion({
   const [memories, setMemories] = useState(() => getMobileMemories());
   const [memInput, setMemInput] = useState("");
   const [homeAddr, setHomeAddr] = useState(() => localStorage.getItem("vector_home_addr") || "");
+  const [clockText, setClockText] = useState(() => new Date().toLocaleTimeString("tr-TR", { hour: "2-digit", minute: "2-digit" }));
+
+  useEffect(() => {
+    const id = setInterval(() => {
+      if (!document.hidden) setClockText(new Date().toLocaleTimeString("tr-TR", { hour: "2-digit", minute: "2-digit" }));
+    }, 20000);
+    return () => clearInterval(id);
+  }, []);
 
   useEffect(() => subscribeLocalAiStatus(setLocalAi), []);
   useEffect(() => subscribeLocalVoiceStatus(setLocalVoice), []);
@@ -267,7 +275,7 @@ export default function MobileCompanion({
               {customChipNames[chip] || (chip === "ultron" ? "V.O.I.D." : chip === "friday" ? "N.O.V.A." : "V.E.C.T.O.R.")}
             </span>
             <span className="hud-badge" style={{ fontSize: 8.5, padding: "2px 6px", flexShrink: 0, borderRadius: 999 }}>
-              {geminiLive?.connected ? "LIVE" : pcOnline ? "PC" : "v27.0"}
+              {geminiLive?.connected ? "LIVE" : pcOnline ? "PC" : "v28.0"}
             </span>
             {battery && (
               <span className="mono" style={{ fontSize: 9.5, color: "#94a3b8", flexShrink: 0 }}>
@@ -341,15 +349,76 @@ export default function MobileCompanion({
           </div>
         )}
 
-        {/* TAB 1: ZERO-CHROME CINEMA CORE STAGE */}
+        {/* TAB 1: ZERO-CHROME CINEMA CORE STAGE — v28.0 Obsidian Neon Glass HUD */}
         {tab === "voice" && (
-          <div style={{ flex: 1, minHeight: 0, display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
-            <div style={{ flex: 1, minHeight: 0, display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: 10 }}>
+          <div style={{ flex: 1, minHeight: 0, display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "space-between", gap: 6, position: "relative" }}>
+            {/* Live Micro-Telemetry & Quick-Action Ribbon */}
+            <div style={{ display: "flex", alignItems: "center", justifyContent: "center", gap: 6, flexWrap: "wrap", width: "100%", zIndex: 2 }}>
+              <span
+                className="mono"
+                style={{
+                  fontSize: 10,
+                  fontWeight: 700,
+                  color: "#cbd5e1",
+                  padding: "3px 9px",
+                  borderRadius: 999,
+                  background: "rgba(3, 12, 22, 0.82)",
+                  border: "1px solid rgba(148, 163, 184, 0.22)",
+                }}
+              >
+                {clockText} · {localAi.ready ? "QWEN" : geminiLive?.connected ? "LIVE" : "0-KEY CLOUD"}
+              </span>
+              <button
+                type="button"
+                className="hud-btn active"
+                style={{ padding: "3px 9px", fontSize: 10, borderRadius: 999 }}
+                onClick={() => { buzz(); onOpenTitanTools?.("macros"); }}
+              >
+                🚀 Makro
+              </button>
+              <button
+                type="button"
+                className="hud-btn"
+                style={{ padding: "3px 9px", fontSize: 10, borderRadius: 999 }}
+                onClick={() => { buzz(); onOpenTitanTools?.("memos"); }}
+              >
+                🎙️ Ses Not
+              </button>
+              <button
+                type="button"
+                className="hud-btn"
+                style={{ padding: "3px 9px", fontSize: 10, borderRadius: 999 }}
+                onClick={() => { buzz(); onOpenTitanTools?.("habits"); }}
+              >
+                🔥 Disiplin
+              </button>
+            </div>
+
+            <div style={{ flex: 1, minHeight: 0, display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: 10, position: "relative" }}>
+              {/* Breathing Neon Plasma Aura behind Core */}
+              <div
+                aria-hidden="true"
+                style={{
+                  position: "absolute",
+                  width: 280,
+                  height: 280,
+                  borderRadius: "50%",
+                  pointerEvents: "none",
+                  background:
+                    chip === "ultron"
+                      ? "radial-gradient(circle, rgba(255,42,74,0.22) 0%, rgba(255,42,74,0.04) 55%, transparent 74%)"
+                      : chip === "friday"
+                      ? "radial-gradient(circle, rgba(255,159,28,0.22) 0%, rgba(255,159,28,0.04) 55%, transparent 74%)"
+                      : "radial-gradient(circle, rgba(0,229,255,0.22) 0%, rgba(0,229,255,0.04) 55%, transparent 74%)",
+                  transform: effectiveState === "speaking" || effectiveState === "listening" ? "scale(1.08)" : "scale(0.96)",
+                  transition: "transform 0.35s ease",
+                }}
+              />
               <JarvisCoreCanvas
                 state={effectiveState}
                 chip={chip}
                 liveActive={Boolean(geminiLive?.connected)}
-                size={262}
+                size={256}
                 micLevel={geminiLive?.connected ? geminiLive.liveMicLevel : voice.micLevel}
                 onClick={handleMobileVoiceClick}
               />
@@ -367,11 +436,11 @@ export default function MobileCompanion({
                   fontSize: 13,
                   lineHeight: 1.45,
                   color: "var(--text-bright)",
-                  padding: "8px 14px",
-                  borderRadius: 16,
-                  background: "rgba(2, 10, 18, 0.72)",
-                  border: "1px solid var(--border-hud)",
-                  boxShadow: "0 8px 24px rgba(0,0,0,0.45)",
+                  padding: "9px 15px",
+                  borderRadius: 18,
+                  background: "linear-gradient(180deg, rgba(6, 18, 30, 0.86), rgba(2, 8, 16, 0.9))",
+                  border: "1px solid var(--border-bright)",
+                  boxShadow: "0 10px 28px rgba(0,0,0,0.52), inset 0 1px 0 rgba(255,255,255,0.08)",
                 }}
               >
                 {subtitleText}
@@ -498,7 +567,7 @@ export default function MobileCompanion({
                 >
                   <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
                     <span className="mono" style={{ fontSize: 11, fontWeight: 800, color: "var(--cyan)", letterSpacing: "0.16em" }}>
-                      KONTROL MERKEZİ · v27.0
+                      KONTROL MERKEZİ · v28.0
                     </span>
                     <button className="hud-btn" style={{ padding: "4px 7px", borderRadius: 999 }} onClick={() => setDrawerOpen(false)}>
                       <X size={13} />
@@ -636,6 +705,22 @@ export default function MobileCompanion({
                         <span>{it.ico}</span><span>{it.lbl}</span>
                       </button>
                     ))}
+                    <button
+                      type="button"
+                      className="hud-btn active"
+                      style={{ padding: "9px 6px", fontSize: 10, flexDirection: "column", gap: 3 }}
+                      onClick={() => { buzz(); setDrawerOpen(false); onOpenTitanTools?.("macros"); }}
+                    >
+                      <span>🚀</span><span>Makrolar</span>
+                    </button>
+                    <button
+                      type="button"
+                      className="hud-btn"
+                      style={{ padding: "9px 6px", fontSize: 10, flexDirection: "column", gap: 3 }}
+                      onClick={() => { buzz(); setDrawerOpen(false); onOpenTitanTools?.("memos"); }}
+                    >
+                      <span>🎙️</span><span>Ses Notu</span>
+                    </button>
                     <button
                       type="button"
                       className="hud-btn active"

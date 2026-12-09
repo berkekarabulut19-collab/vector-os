@@ -4,9 +4,13 @@ import React, { useEffect, useState } from "react";
 import { X, Volume2, Trash2, Play, Square, ShieldAlert, Navigation, MapPin, Mic } from "lucide-react";
 import { executeClientAction, speakBrowserLocal } from "../api.js";
 import {
+  BUILTIN_MACROS,
+  addCustomMacro,
   addExpense,
   addHabit,
   addPriceAlert,
+  addVoiceMemo,
+  getCustomMacros,
   getEmergencyContact,
   getExpenses,
   getHabitStatusBrief,
@@ -14,12 +18,17 @@ import {
   getMonthlyExpenseSummary,
   getParkingDurationText,
   getPriceAlerts,
+  getVoiceMemos,
+  removeCustomMacro,
   removeExpense,
   removeHabit,
   removePriceAlert,
+  removeVoiceMemo,
+  runMacroById,
   runMobileTripleCouncil,
   setEmergencyContact,
   summarizeTranscriptZeroKey,
+  summarizeVoiceMemosZeroKey,
   toggleHabitDoneToday,
   translateTextZeroKey,
   triggerRedAlertProtocol,
@@ -64,6 +73,14 @@ export default function TitanToolsModal({ open, initialTab = "council", chip = "
   const [parkElapsed, setParkElapsed] = useState(() => getParkingDurationText());
   const [habits, setHabits] = useState(() => getHabits());
   const [habitInput, setHabitInput] = useState("");
+  const [customMacros, setCustomMacros] = useState(() => getCustomMacros());
+  const [macroName, setMacroName] = useState("");
+  const [macroCmd, setMacroCmd] = useState("");
+  const [macroStatus, setMacroStatus] = useState("");
+  const [voiceMemos, setVoiceMemos] = useState(() => getVoiceMemos());
+  const [memoInput, setMemoInput] = useState("");
+  const [memoSummary, setMemoSummary] = useState("");
+  const [memoBusy, setMemoBusy] = useState(false);
 
   useEffect(() => {
     if (open && initialTab) setTab(initialTab);
@@ -155,9 +172,11 @@ export default function TitanToolsModal({ open, initialTab = "council", chip = "
         <div style={{ display: "flex", gap: 5, padding: "8px 10px", overflowX: "auto", borderBottom: "1px solid var(--border-hud)", flexShrink: 0 }}>
           {[
             { id: "council", lbl: "⚡ Konsey" },
+            { id: "macros", lbl: "🚀 Makro" },
+            { id: "memos", lbl: "🎙️ Ses Not" },
             { id: "translate", lbl: "🎧 Tercüman" },
             { id: "alerts", lbl: "📈 Alarm" },
-            { id: "scribe", lbl: "🎙️ Özet" },
+            { id: "scribe", lbl: "📝 Özet" },
             { id: "budget", lbl: "🧾 Bütçe" },
             { id: "habits", lbl: "🔥 Disiplin" },
             { id: "security", lbl: "🛡️ Güvenlik/Odak" },
@@ -367,6 +386,133 @@ export default function TitanToolsModal({ open, initialTab = "council", chip = "
                   </div>
                 );
               })}
+            </>
+          )}
+
+          {tab === "macros" && (
+            <>
+              <div style={{ fontSize: 12, color: "#94a3b8" }}>
+                Tek dokunuşla çoklu sistem senaryosu çalıştır veya kendi özel sesli makronu ekle (0 API Key).
+              </div>
+              <div style={{ display: "grid", gridTemplateColumns: "repeat(2, 1fr)", gap: 7 }}>
+                {[...BUILTIN_MACROS, ...customMacros].map((m) => (
+                  <div key={m.id} className="hud-panel" style={{ padding: 9, display: "flex", flexDirection: "column", gap: 6, justifyContent: "space-between" }}>
+                    <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 4 }}>
+                      <span style={{ fontSize: 12, fontWeight: 700, color: "#f8fafc" }}>{m.icon} {m.name}</span>
+                      {!m.builtin && (
+                        <button type="button" className="hud-btn danger" style={{ padding: "2px 5px" }} onClick={() => setCustomMacros(removeCustomMacro(m.id))}>
+                          <Trash2 size={10} />
+                        </button>
+                      )}
+                    </div>
+                    <div style={{ fontSize: 10.5, color: "#94a3b8", lineHeight: 1.35 }}>{m.desc}</div>
+                    <button
+                      type="button"
+                      className="hud-btn active"
+                      style={{ padding: "5px 8px", fontSize: 10.5, justifyContent: "center" }}
+                      onClick={async () => {
+                        setMacroStatus(`${m.name} çalışıyor...`);
+                        const out = await runMacroById(m.id, chip);
+                        setMacroStatus(out);
+                      }}
+                    >
+                      <Play size={11} /> Çalıştır
+                    </button>
+                  </div>
+                ))}
+              </div>
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  if (!macroName.trim() || !macroCmd.trim()) return;
+                  setCustomMacros(addCustomMacro(macroName, macroCmd));
+                  setMacroName("");
+                  setMacroCmd("");
+                }}
+                style={{ display: "flex", flexDirection: "column", gap: 6, marginTop: 4 }}
+              >
+                <input className="hud-input" placeholder="Yeni makro adı (ör. Spor Modu)" value={macroName} onChange={(e) => setMacroName(e.target.value)} />
+                <div style={{ display: "flex", gap: 6 }}>
+                  <input className="hud-input" style={{ flex: 1 }} placeholder="Komut (ör. Bugünün motivasyonunu ver ve doları söyle)" value={macroCmd} onChange={(e) => setMacroCmd(e.target.value)} />
+                  <button type="submit" className="hud-btn emerald">+ Ekle</button>
+                </div>
+              </form>
+              {macroStatus && <div className="hud-panel" style={{ padding: 9, fontSize: 11.5, color: "#e2e8f0", lineHeight: 1.45 }}>{macroStatus}</div>}
+            </>
+          )}
+
+          {tab === "memos" && (
+            <>
+              <div style={{ fontSize: 12, color: "#94a3b8" }}>
+                Anlık sesli fikirlerini kaydet, offline sakla, tek tıkla 0-API-Key AI ile aksiyon listesine dönüştür.
+              </div>
+              <div style={{ display: "flex", gap: 6 }}>
+                <input
+                  className="hud-input"
+                  style={{ flex: 1 }}
+                  placeholder="Fikir / not yaz veya mikrofonla söyle..."
+                  value={memoInput}
+                  onChange={(e) => setMemoInput(e.target.value)}
+                />
+                <button
+                  type="button"
+                  className="hud-btn active"
+                  onClick={() => startVoiceCapture("tr", (spoken) => {
+                    setVoiceMemos(addVoiceMemo(spoken, "Sesli"));
+                  })}
+                  title="Mikrofonla Sesli Not Al"
+                >
+                  <Mic size={13} />
+                </button>
+                <button
+                  type="button"
+                  className="hud-btn emerald"
+                  onClick={() => {
+                    if (!memoInput.trim()) return;
+                    setVoiceMemos(addVoiceMemo(memoInput, "Fikir"));
+                    setMemoInput("");
+                  }}
+                >
+                  Kaydet
+                </button>
+              </div>
+              {voiceMemos.length > 0 && (
+                <button
+                  type="button"
+                  className="hud-btn active"
+                  disabled={memoBusy}
+                  onClick={async () => {
+                    setMemoBusy(true);
+                    const sum = await summarizeVoiceMemosZeroKey(chip);
+                    setMemoSummary(sum);
+                    setMemoBusy(false);
+                    speakBrowserLocal(sum, null, null, chip);
+                  }}
+                >
+                  {memoBusy ? "AI Özetliyor..." : `✨ Tüm Notları AI Özetle (${voiceMemos.length})`}
+                </button>
+              )}
+              {memoSummary && (
+                <div className="hud-panel" style={{ padding: 10, fontSize: 12, color: "#f1f5f9", whiteSpace: "pre-wrap", lineHeight: 1.5 }}>
+                  {memoSummary}
+                </div>
+              )}
+              {voiceMemos.map((m) => (
+                <div key={m.id} className="hud-panel" style={{ padding: 9, display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
+                  <div style={{ flex: 1, minWidth: 0 }}>
+                    <div className="mono" style={{ fontSize: 9.5, color: accent }}>{m.tag} · {m.at}</div>
+                    <div style={{ fontSize: 12, color: "#f1f5f9", lineHeight: 1.4 }}>{m.text}</div>
+                  </div>
+                  <div style={{ display: "flex", gap: 4 }}>
+                    <button type="button" className="hud-btn" style={{ padding: "4px 6px" }} onClick={() => speakBrowserLocal(m.text, null, null, chip)}>
+                      <Volume2 size={12} />
+                    </button>
+                    <button type="button" className="hud-btn danger" style={{ padding: "4px 6px" }} onClick={() => setVoiceMemos(removeVoiceMemo(m.id))}>
+                      <Trash2 size={12} />
+                    </button>
+                  </div>
+                </div>
+              ))}
             </>
           )}
 

@@ -561,6 +561,12 @@ public class MainActivity extends Activity {
     }
 
     private void discoverAndLoadBestUi() {
+        // 0ms INSTANT BOOT: Render embedded/OTA Mobile UI immediately so screen is NEVER black while probing LAN/Cloud!
+        final String localOfflineUrl = "http://127.0.0.1:" + LOCAL_PORT + "/?mode=mobile";
+        runOnUiThread(() -> {
+            if (webView != null) webView.loadUrl(localOfflineUrl);
+        });
+
         new Thread(() -> {
             // 1. Live UDP LAN discovery (finds PC even after IP changes on same Wi-Fi!)
             discoverPcOnLan();
@@ -583,20 +589,14 @@ public class MainActivity extends Activity {
                 }
             }
 
-            final String targetUrl;
             if (liveBase != null) {
                 String tokParam = token.isEmpty() ? "" : "&auto=" + Uri.encode(token);
-                // LIVE ZERO-CACHE OTA: Always pulls the newest PC UI instantly with ZERO APK reinstall!
-                targetUrl = liveBase.replaceAll("/+$", "") + "/?mode=mobile" + tokParam + "&ota=" + System.currentTimeMillis();
-            } else {
-                // OFFLINE STANDALONE MOBILE AI + NATIVE UDP WoL MODE!
-                targetUrl = "http://127.0.0.1:" + LOCAL_PORT + "/?mode=mobile";
+                final String pcTargetUrl = liveBase.replaceAll("/+$", "") + "/?mode=mobile" + tokParam + "&ota=" + System.currentTimeMillis();
+                runOnUiThread(() -> {
+                    if (webView != null) webView.loadUrl(pcTargetUrl);
+                });
             }
-
-            runOnUiThread(() -> {
-                if (webView != null) webView.loadUrl(targetUrl);
-            });
-            // Zero-Reinstall Hot-Code-Push OTA: silently pull newest web bundle from GitHub into ota_www/!
+            // Zero-Reinstall Hot-Code-Push OTA: silently pull newest single-chunk web bundle from GitHub into ota_www/!
             syncWebBundleFromGitHub(liveBase == null);
         }, "JarvisBootConnect").start();
     }
@@ -918,6 +918,14 @@ public class MainActivity extends Activity {
             }
 
             byte[] body = readOtaFile(path);
+            // Self-healing OTA guard: if ota_www/index.html points to a missing JS bundle, fall back to built-in APK bundle!
+            if ("index.html".equals(path) && body != null) {
+                String checkHtml = new String(body, StandardCharsets.UTF_8);
+                Matcher chk = Pattern.compile("assets/(index-[^\"']+\\.js)").matcher(checkHtml);
+                if (chk.find() && readOtaFile("assets/" + chk.group(1)) == null && readAsset("www/assets/" + chk.group(1)) == null) {
+                    body = readAsset("www/index.html");
+                }
+            }
             if (body == null) body = readAsset("www/" + path);
             if (body == null && ((path.startsWith("assets/") && (path.endsWith(".js") || path.endsWith(".css")))
                     || (path.startsWith("art/") && (path.endsWith(".jpg") || path.endsWith(".png"))))) {
@@ -927,6 +935,13 @@ public class MainActivity extends Activity {
                     try { writeOtaFile(path, remoteChunk); } catch (Exception ignored) {}
                     body = remoteChunk;
                 }
+            }
+            // NEVER serve index.html as text/html for missing JS/CSS assets (prevents ES module MIME blank-screen crash!)
+            if (body == null && (path.endsWith(".js") || path.endsWith(".css") || path.endsWith(".png") || path.endsWith(".jpg") || path.endsWith(".svg"))) {
+                OutputStream out404 = s.getOutputStream();
+                out404.write("HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".getBytes(StandardCharsets.UTF_8));
+                out404.flush();
+                return;
             }
             if (body == null) {
                 body = readOtaFile("index.html");

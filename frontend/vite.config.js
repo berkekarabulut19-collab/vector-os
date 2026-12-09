@@ -18,5 +18,11 @@ export default defineConfig({
   build: {
     outDir: "dist",
     sourcemap: false,
+    // Single-chunk JS bundle guarantees 100% atomic OTA compatibility across ALL Android APK versions (zero missing lazy chunks!)
+    rollupOptions: {
+      output: {
+        inlineDynamicImports: true,
+      },
+    },
   },
 });
