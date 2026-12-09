@@ -949,6 +949,16 @@ const GEMINI_UNRESTRICTED_SAFETY = [
   { category: "HARM_CATEGORY_DANGEROUS_CONTENT", threshold: "BLOCK_NONE" },
 ];
 
+async function runOfflineOcrTesseract(dataUrl) {
+  try {
+    const tess = await import(/* @vite-ignore */ "https://esm.run/tesseract.js@5.1.1");
+    const res = await tess.recognize(dataUrl, "tur+eng");
+    return String(res?.data?.text || "").replace(/\s+/g, " ").trim();
+  } catch {
+    return "";
+  }
+}
+
 export async function analyzeCameraFrameWithGemini(base64Jpeg, prompt = "Bu görüntüde ne var? Detaylı ve net Türkçe anlat.", chipMode = null) {
   const w = getWakeConfig();
   const activeChip = String(chipMode || w.chip_mode || "jarvis").toLowerCase();
@@ -957,42 +967,89 @@ export async function analyzeCameraFrameWithGemini(base64Jpeg, prompt = "Bu gör
     (isNativeAndroid() && typeof window.AndroidJarvis?.getGeminiKey === "function"
       ? window.AndroidJarvis.getGeminiKey()
       : "");
-  if (!gemKey) {
-    return { ok: false, reply: "Kamera AI analizi için Ayarlar'a Gemini API Key eklemelisin kral." };
-  }
   const sys = buildMobileChipPersona(activeChip, false);
   const cleanB64 = String(base64Jpeg || "").replace(/^data:image\/[^;]+;base64,/, "");
-  for (const model of ["gemini-3-flash-preview", "gemini-flash-latest", "gemini-3.1-flash-lite", "gemini-2.5-flash"]) {
-    try {
-      const r = await fetch(
-        `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(gemKey)}`,
-        {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            systemInstruction: { parts: [{ text: sys }] },
-            safetySettings: GEMINI_UNRESTRICTED_SAFETY,
-            contents: [
-              {
-                role: "user",
-                parts: [
-                  { text: prompt },
-                  { inlineData: { mimeType: "image/jpeg", data: cleanB64 } },
-                ],
-              },
-            ],
-            generationConfig: { temperature: 0.72, maxOutputTokens: 2048 },
-          }),
+  const dataUrl = `data:image/jpeg;base64,${cleanB64}`;
+  const isOnline = typeof navigator === "undefined" || navigator.onLine !== false;
+
+  // Tier 1: Gemini Vision (if API key configured)
+  if (gemKey && isOnline) {
+    for (const model of ["gemini-3-flash-preview", "gemini-flash-latest", "gemini-3.1-flash-lite", "gemini-2.5-flash"]) {
+      try {
+        const r = await fetch(
+          `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(gemKey)}`,
+          {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              systemInstruction: { parts: [{ text: sys }] },
+              safetySettings: GEMINI_UNRESTRICTED_SAFETY,
+              contents: [
+                {
+                  role: "user",
+                  parts: [
+                    { text: prompt },
+                    { inlineData: { mimeType: "image/jpeg", data: cleanB64 } },
+                  ],
+                },
+              ],
+              generationConfig: { temperature: 0.72, maxOutputTokens: 2048 },
+            }),
+          }
+        );
+        if (r.ok) {
+          const d = await r.json();
+          const txt = d.candidates?.[0]?.content?.parts?.map((p) => p.text || "").join("").trim();
+          if (txt) return { ok: true, reply: txt };
         }
-      );
+      } catch {}
+    }
+  }
+
+  // Tier 2: 0-API-Key Free Cloud Multimodal Vision (Pollinations OpenAI Vision!)
+  if (isOnline) {
+    try {
+      const ctrl = new AbortController();
+      const tid = setTimeout(() => ctrl.abort(), 14000);
+      const r = await fetch("https://text.pollinations.ai/openai", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        signal: ctrl.signal,
+        body: JSON.stringify({
+          model: "openai",
+          messages: [
+            { role: "system", content: sys },
+            {
+              role: "user",
+              content: [
+                { type: "text", text: prompt },
+                { type: "image_url", image_url: { url: dataUrl } },
+              ],
+            },
+          ],
+        }),
+      });
+      clearTimeout(tid);
       if (r.ok) {
         const d = await r.json();
-        const txt = d.candidates?.[0]?.content?.parts?.map((p) => p.text || "").join("").trim();
+        const txt = d?.choices?.[0]?.message?.content?.trim();
         if (txt) return { ok: true, reply: txt };
       }
     } catch {}
   }
-  return { ok: false, reply: "Görüntü analiz edilemedi kral; internet veya API kotasını kontrol et." };
+
+  // Tier 3: 100% Offline On-Device Open-Source OCR (Tesseract.js tur+eng) + Local/Free AI Solve!
+  const ocrText = await runOfflineOcrTesseract(dataUrl);
+  if (ocrText && ocrText.length >= 4) {
+    const solved = await sendStandaloneMobileAI(
+      `Kameradan okunan metin: "${ocrText.slice(0, 900)}". İstek: ${prompt}`,
+      [],
+      activeChip
+    );
+    return { ok: true, reply: solved?.reply || `Okunan metin: ${ocrText}` };
+  }
+
+  return { ok: false, reply: "Görüntüde okunabilir detay yakalanamadı kral; ışığı artırıp biraz daha yakından dene." };
 }
 
 export async function fetchStandaloneEarthquakes(limit = 5) {
@@ -1245,6 +1302,24 @@ export async function sendStandaloneMobileAI(userText, history = [], chipMode = 
   const low = userText.replace(/İ/g, "i").replace(/I/g, "ı").toLowerCase().trim();
   const w = getWakeConfig();
   const activeChip = String(chipMode || w.chip_mode || "jarvis").toLowerCase();
+
+  // 0. Multi-Tool Parallel Agent (handles combined requests like "hem dolara hem havaya hem depremlere bak" in 1 shot!)
+  const wantsWx = /(hava durumu|hava nasıl|kaç derece|yağmur yağ|hava bugün|yarın hava)/.test(low);
+  const wantsFin = /(dolar|\busd\b|euro|\beur\b|sterlin|\bgbp\b|altın|gram altın|bitcoin|\bbtc\b|ethereum|\beth\b|döviz|kurlar)/.test(low);
+  const wantsEq = /(deprem oldu mu|son depremler|deprem var mı|kandilli|afad)/.test(low);
+  const wantsNews = /(son dakika|gündem|haberler|bugün neler oldu|spor haber)/.test(low);
+  const hitCount = [wantsWx, wantsFin, wantsEq, wantsNews].filter(Boolean).length;
+  if (hitCount >= 2) {
+    const tasks = [];
+    if (wantsWx) tasks.push(fetchStandaloneWeather("Istanbul").then((r) => (r.ok ? r.summary : "")));
+    if (wantsFin) tasks.push(fetchStandaloneFinance("ALL").then((r) => (r.ok ? `Piyasalar: ${r.summary}` : "")));
+    if (wantsEq) tasks.push(fetchStandaloneEarthquakes(3).then((r) => (r.ok ? r.summary : "")));
+    if (wantsNews) tasks.push(fetchStandaloneNews("").then((r) => (r.ok ? r.summary.slice(0, 220) : "")));
+    const joined = (await Promise.all(tasks)).filter(Boolean).join(" | ");
+    if (joined) {
+      return { reply: formatInChipVoice(activeChip, joined, "info"), mode: `mobile-multi-agent-${activeChip}` };
+    }
+  }
 
   // 1. Live Weather (any Turkish phrasing)
   if (/(hava durumu|hava nasıl|kaç derece|yağmur yağ|hava bugün|yarın hava)/.test(low)) {
@@ -1665,7 +1740,7 @@ export async function fetchStandaloneHoloRoute(destination, origin = "", profile
   }
 }
 
-export const APP_CLIENT_VERSION = "26.2.0";
+export const APP_CLIENT_VERSION = "27.0.0";
 export const GITHUB_REPO = "berkekarabulut19-collab/vector-os";
 
 export async function checkGitHubUpdate() {

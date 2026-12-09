@@ -32,9 +32,11 @@ import BootOverlay from "./components/BootOverlay.jsx";
 import { isAmbientEnabled, playClashGlitch, playPanelFocus, playThinkPulse, setAmbientEnabled, startAmbient, stopAmbient } from "./soundFx.js";
 import {
   addExpense,
+  addHabit,
   addPriceAlert,
   buildMorningBriefing,
   checkPriceAlerts,
+  getHabitStatusBrief,
   getMonthlyExpenseSummary,
   getOfflineNotesSummary,
   runMobileTripleCouncil,
@@ -630,6 +632,21 @@ export default function App() {
         }
         if (anyMatch(low, ["odak başlat", "pomodoro başlat", "odak modu"])) {
           setTitanTools({ open: true, tab: "security" });
+          return;
+        }
+        const mHabit = low.match(/^(?:alışkanlık|hedef)\s*(?:ekle|oluştur)[:\s]+(.+)$/);
+        if (mHabit) {
+          const title = text.slice(text.length - mHabit[1].length).trim();
+          addHabit(title);
+          const rep = `Günlük disiplin listene eklendi kral: ${title}.`;
+          setMessages((prev) => [...prev, { role: "assistant", text: rep, mode: "habits" }]);
+          speakBrowserLocal(rep, () => setAiState("speaking"), () => setAiState("idle"), chip);
+          return;
+        }
+        if (anyMatch(low, ["alışkanlıklarım", "hedeflerim", "disiplin durumu"])) {
+          const rep = getHabitStatusBrief(chip);
+          setMessages((prev) => [...prev, { role: "assistant", text: rep, mode: "habits" }]);
+          speakBrowserLocal(rep, () => setAiState("speaking"), () => setAiState("idle"), chip);
           return;
         }
         if (anyMatch(low, ["özetleyici aç", "ders dinleyici"])) {

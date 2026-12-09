@@ -5,17 +5,22 @@ import { X, Volume2, Trash2, Play, Square, ShieldAlert, Navigation, MapPin, Mic 
 import { executeClientAction, speakBrowserLocal } from "../api.js";
 import {
   addExpense,
+  addHabit,
   addPriceAlert,
   getEmergencyContact,
   getExpenses,
+  getHabitStatusBrief,
+  getHabits,
   getMonthlyExpenseSummary,
   getParkingDurationText,
   getPriceAlerts,
   removeExpense,
+  removeHabit,
   removePriceAlert,
   runMobileTripleCouncil,
   setEmergencyContact,
   summarizeTranscriptZeroKey,
+  toggleHabitDoneToday,
   translateTextZeroKey,
   triggerRedAlertProtocol,
 } from "../zeroKeyFeatures.js";
@@ -51,12 +56,14 @@ export default function TitanToolsModal({ open, initialTab = "council", chip = "
   const [expAmt, setExpAmt] = useState("");
   const [expCat, setExpCat] = useState("Market");
 
-  // Security & Focus & Park
+  // Security & Focus & Park & Habits
   const [emergContact, setEmergContactState] = useState(() => getEmergencyContact());
   const [secMsg, setSecMsg] = useState("");
   const [focusSec, setFocusSec] = useState(0);
   const [focusRunning, setFocusRunning] = useState(false);
   const [parkElapsed, setParkElapsed] = useState(() => getParkingDurationText());
+  const [habits, setHabits] = useState(() => getHabits());
+  const [habitInput, setHabitInput] = useState("");
 
   useEffect(() => {
     if (open && initialTab) setTab(initialTab);
@@ -152,6 +159,7 @@ export default function TitanToolsModal({ open, initialTab = "council", chip = "
             { id: "alerts", lbl: "📈 Alarm" },
             { id: "scribe", lbl: "🎙️ Özet" },
             { id: "budget", lbl: "🧾 Bütçe" },
+            { id: "habits", lbl: "🔥 Disiplin" },
             { id: "security", lbl: "🛡️ Güvenlik/Odak" },
           ].map((t) => (
             <button
@@ -322,6 +330,43 @@ export default function TitanToolsModal({ open, initialTab = "council", chip = "
                   <button className="hud-btn danger" style={{ padding: "3px 6px" }} onClick={() => setExpenses(removeExpense(ex.id))}><Trash2 size={12} /></button>
                 </div>
               ))}
+            </>
+          )}
+
+          {tab === "habits" && (
+            <>
+              <div className="hud-panel" style={{ padding: 10, fontSize: 12.5, color: chip === "ultron" ? "#ff6b7a" : "#00f5a0" }}>
+                {getHabitStatusBrief(chip)}
+              </div>
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  if (!habitInput.trim()) return;
+                  setHabits(addHabit(habitInput.trim()));
+                  setHabitInput("");
+                }}
+                style={{ display: "flex", gap: 6 }}
+              >
+                <input className="hud-input" style={{ flex: 1 }} placeholder="Günlük hedef (ör. 20 dk spor, 2L su)..." value={habitInput} onChange={(e) => setHabitInput(e.target.value)} />
+                <button type="submit" className="hud-btn emerald">Ekle</button>
+              </form>
+              {habits.map((h) => {
+                const doneToday = h.lastDone === new Date().toISOString().slice(0, 10);
+                return (
+                  <div key={h.id} className="hud-panel" style={{ padding: "8px 10px", display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
+                    <button
+                      type="button"
+                      className={`hud-btn ${doneToday ? "emerald" : ""}`}
+                      style={{ flex: 1, justifyContent: "space-between", padding: "6px 10px", fontSize: 12 }}
+                      onClick={() => setHabits(toggleHabitDoneToday(h.id))}
+                    >
+                      <span>{doneToday ? "✅" : "⬜"} {h.title}</span>
+                      <span className="mono" style={{ fontSize: 10 }}>🔥 {h.streak} gün</span>
+                    </button>
+                    <button className="hud-btn danger" style={{ padding: "5px 7px" }} onClick={() => setHabits(removeHabit(h.id))}><Trash2 size={12} /></button>
+                  </div>
+                );
+              })}
             </>
           )}
 

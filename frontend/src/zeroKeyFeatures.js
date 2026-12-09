@@ -15,6 +15,51 @@ const ALERTS_KEY = "vector_price_alerts_v1";
 const EXPENSES_KEY = "vector_expenses_v1";
 const EMERGENCY_KEY = "vector_emergency_contact_v1";
 const NOTES_KEY = "vector_mobile_notes_v1";
+const HABITS_KEY = "vector_habits_v1";
+
+// #11 — Habit & Discipline Tracker (V.O.I.D. Roast Mode + Daily Streaks!)
+export function getHabits() {
+  try { return JSON.parse(localStorage.getItem(HABITS_KEY) || "[]"); } catch { return []; }
+}
+export function addHabit(title) {
+  const clean = String(title || "").trim();
+  if (!clean) return getHabits();
+  const list = getHabits();
+  list.unshift({ id: Date.now(), title: clean, streak: 0, lastDone: "" });
+  localStorage.setItem(HABITS_KEY, JSON.stringify(list.slice(0, 20)));
+  return list;
+}
+export function toggleHabitDoneToday(id) {
+  const today = new Date().toISOString().slice(0, 10);
+  const list = getHabits().map((h) => {
+    if (h.id !== id) return h;
+    if (h.lastDone === today) return { ...h, lastDone: "", streak: Math.max(0, h.streak - 1) };
+    return { ...h, lastDone: today, streak: (h.streak || 0) + 1 };
+  });
+  localStorage.setItem(HABITS_KEY, JSON.stringify(list));
+  return list;
+}
+export function removeHabit(id) {
+  const next = getHabits().filter((h) => h.id !== id);
+  localStorage.setItem(HABITS_KEY, JSON.stringify(next));
+  return next;
+}
+export function getHabitStatusBrief(chip = "jarvis") {
+  const today = new Date().toISOString().slice(0, 10);
+  const list = getHabits();
+  if (!list.length) return "Henüz kayıtlı alışkanlığın yok kral; 'Alışkanlık ekle: 20 dk spor' diyebilirsin.";
+  const done = list.filter((h) => h.lastDone === today);
+  const pending = list.filter((h) => h.lastDone !== today);
+  if (!pending.length) {
+    return chip === "ultron"
+      ? `Hayret lan, bugün ${done.length} hedefin hepsini bitirmişsin. İlk defa tembellik etmedin.`
+      : `Tebrikler kral! Bugünkü ${done.length} alışkanlığın tamamını bitirdin.`;
+  }
+  const names = pending.map((h) => h.title).join(", ");
+  return chip === "ultron"
+    ? `Hâlâ boş oturuyorsun aq! Bugün yapmadığın ${pending.length} hedefin duruyor: ${names}. Kalk hallet şunları!`
+    : `Bugün ${done.length}/${list.length} hedef tamamlandı kral. Kalanlar: ${names}.`;
+}
 
 // #1 — 3-Chip Mobile Council (V.E.C.T.O.R. + N.O.V.A. + V.O.I.D. debate sequentially in 3 voices!)
 export async function runMobileTripleCouncil(topic, onStep) {
@@ -78,6 +123,8 @@ export async function buildMorningBriefing(chip = "jarvis") {
   if (eq?.ok) parts.push(eq.summary);
   if (nw?.ok) parts.push(nw.summary.slice(0, 220));
   if (notesCount > 0) parts.push(`Kayıtlı ${notesCount} notun var; en son notun: ${firstNote}.`);
+  const habits = getHabits();
+  if (habits.length > 0) parts.push(getHabitStatusBrief(chip));
   return parts.join(" ");
 }
 
