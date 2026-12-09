@@ -30,6 +30,16 @@ import { useGeminiLive } from "./useGeminiLive.js";
 import MobileCompanion from "./views/MobileCompanion.jsx";
 import BootOverlay from "./components/BootOverlay.jsx";
 import { isAmbientEnabled, playClashGlitch, playPanelFocus, playThinkPulse, setAmbientEnabled, startAmbient, stopAmbient } from "./soundFx.js";
+import {
+  addExpense,
+  addPriceAlert,
+  buildMorningBriefing,
+  checkPriceAlerts,
+  getMonthlyExpenseSummary,
+  getOfflineNotesSummary,
+  runMobileTripleCouncil,
+  triggerRedAlertProtocol,
+} from "./zeroKeyFeatures.js";
 
 // Lazy-loaded heavy modules -> ~55% faster mobile cold start!
 const DesktopHUD = lazy(() => import("./views/DesktopHUD.jsx"));
@@ -41,6 +51,7 @@ const CarCockpitOverlay = lazy(() => import("./components/CarCockpitOverlay.jsx"
 const OnboardingModal = lazy(() => import("./components/OnboardingModal.jsx"));
 const MatrixRainOverlay = lazy(() => import("./components/MatrixRainOverlay.jsx"));
 const CameraVisorModal = lazy(() => import("./components/CameraVisorModal.jsx"));
+const TitanToolsModal = lazy(() => import("./components/TitanToolsModal.jsx"));
 
 function detectInitialMode() {
   const params = new URLSearchParams(window.location.search);
@@ -126,6 +137,15 @@ export default function App() {
   const [holoRoute, setHoloRoute] = useState(null);
   const [matrixShow, setMatrixShow] = useState(false);
   const [cameraVisorOpen, setCameraVisorOpen] = useState(false);
+  const [titanTools, setTitanTools] = useState({ open: false, tab: "council" });
+
+  // Background 0-API-key Price Alert Watcher (pauses when screen is hidden)
+  useEffect(() => {
+    const t = setInterval(() => {
+      if (!document.hidden) checkPriceAlerts(chip).catch(() => {});
+    }, 60000);
+    return () => clearInterval(t);
+  }, [chip]);
   const [sleepLocked, setSleepLocked] = useState(false);
   const [activeGame, setActiveGame] = useState("");
   const [carCockpit, setCarCockpit] = useState({ open: false, device: "Araç Bluetooth" });
@@ -547,6 +567,75 @@ export default function App() {
           runStandaloneMobileClash(handleClashEvent, chip);
           return;
         }
+        // 10 Zero-API-Key Standalone Mobile Voice Commands!
+        if (anyMatch(low, ["günaydın", "sabah brifingi", "günün özeti"])) {
+          setAiState("thinking");
+          const brief = await buildMorningBriefing(chip);
+          setMessages((prev) => [...prev, { role: "assistant", text: brief, mode: "morning-briefing" }]);
+          speakBrowserLocal(brief, () => setAiState("speaking"), () => setAiState("idle"), chip);
+          return;
+        }
+        if (low.startsWith("konsey") || low.includes("konsey topla")) {
+          const topic = text.replace(/^(?:konsey\s*topla|konsey)[:\s]*/i, "").trim() || text;
+          setAiState("thinking");
+          await runMobileTripleCouncil(topic, (entry) => {
+            setMessages((prev) => [...prev, { role: "assistant", text: `[${entry.label}] ${entry.text}`, mode: "council" }]);
+          });
+          setAiState("idle");
+          return;
+        }
+        if (anyMatch(low, ["kırmızı alarm", "acil durum", "beni koru"])) {
+          const r = triggerRedAlertProtocol(true);
+          setMessages((prev) => [...prev, { role: "assistant", text: r.message, mode: "red-alert" }]);
+          speakBrowserLocal(r.message, () => setAiState("speaking"), () => setAiState("idle"), chip);
+          return;
+        }
+        const mExp = low.match(/([a-zçğıöşü]+)?(?:'?[ae]|'?y[ae])?\s*(\d+)\s*(?:tl|lira)\s*(?:harcadım|verdim|ödedim)/);
+        if (mExp) {
+          const cat = (mExp[1] || "Genel").trim();
+          const amt = Number(mExp[2]);
+          addExpense(amt, cat, text);
+          const rep = `${amt} TL ${cat} harcaması kaydedildi kral. ${getMonthlyExpenseSummary().summary}`;
+          setMessages((prev) => [...prev, { role: "assistant", text: rep, mode: "budget" }]);
+          speakBrowserLocal(rep, () => setAiState("speaking"), () => setAiState("idle"), chip);
+          return;
+        }
+        if (anyMatch(low, ["kaç lira harcadım", "ne kadar harcadım", "bütçe özeti", "harcamalarım"])) {
+          const rep = getMonthlyExpenseSummary().summary;
+          setMessages((prev) => [...prev, { role: "assistant", text: rep, mode: "budget" }]);
+          speakBrowserLocal(rep, () => setAiState("speaking"), () => setAiState("idle"), chip);
+          return;
+        }
+        const mAl = low.match(/(dolar|euro|altın|btc|bitcoin|eth)\s*(\d+(?:[.,]\d+)?)\s*(?:olunca|geçince|düşünce)\s*(?:uyar|haber ver)/);
+        if (mAl) {
+          const mapA = { dolar: "USD", euro: "EUR", altın: "GOLD", btc: "BTC", bitcoin: "BTC", eth: "ETH" };
+          const asset = mapA[mAl[1]] || "USD";
+          const target = Number(mAl[2].replace(",", "."));
+          const dir = low.includes("düşünce") ? "below" : "above";
+          addPriceAlert(asset, target, dir);
+          const rep = `${asset} ${target} seviyesine ${dir === "below" ? "düşünce" : "ulaşınca"} seni sesli uyaracağım kral.`;
+          setMessages((prev) => [...prev, { role: "assistant", text: rep, mode: "price-alert" }]);
+          speakBrowserLocal(rep, () => setAiState("speaking"), () => setAiState("idle"), chip);
+          return;
+        }
+        if (anyMatch(low, ["notlarımı oku", "notlarım neler"])) {
+          const rep = getOfflineNotesSummary();
+          setMessages((prev) => [...prev, { role: "assistant", text: rep, mode: "notes" }]);
+          speakBrowserLocal(rep, () => setAiState("speaking"), () => setAiState("idle"), chip);
+          return;
+        }
+        if (anyMatch(low, ["tercüman aç", "çeviri aç"])) {
+          setTitanTools({ open: true, tab: "translate" });
+          return;
+        }
+        if (anyMatch(low, ["odak başlat", "pomodoro başlat", "odak modu"])) {
+          setTitanTools({ open: true, tab: "security" });
+          return;
+        }
+        if (anyMatch(low, ["özetleyici aç", "ders dinleyici"])) {
+          setTitanTools({ open: true, tab: "scribe" });
+          return;
+        }
         if (anyMatch(low, ["void'e geç", "voide geç", "ultron'a geç", "ultrona geç"])) {
           setChip("ultron");
           saveWakeConfig({ chip_mode: "ultron" });
@@ -573,6 +662,7 @@ export default function App() {
         }
         setAiState("thinking");
         let streamIdx = -1;
+        let earlySpoke = false;
         try {
           const res = await sendStandaloneMobileAI(text, messagesRef.current, chip, (partial) => {
             setMessages((prev) => {
@@ -584,6 +674,14 @@ export default function App() {
               if (next[streamIdx]) next[streamIdx] = { ...next[streamIdx], text: partial };
               return next;
             });
+            // Streaming-to-Speech: speak sentence #1 the millisecond it finishes!
+            if (!earlySpoke && partial.length >= 32) {
+              const mSent = partial.match(/^([^.!?]{24,220}[.!?])\s/);
+              if (mSent) {
+                earlySpoke = true;
+                speakBrowserLocal(mSent[1], () => setAiState("speaking"), () => {}, chip);
+              }
+            }
           });
           if (res.holo_route) {
             playPanelFocus();
@@ -597,12 +695,16 @@ export default function App() {
             }
             return [...prev, { role: "assistant", text: res.reply, mode: res.mode }];
           });
-          speakBrowserLocal(
-            res.reply,
-            () => setAiState("speaking"),
-            () => setAiState("idle"),
-            chip
-          );
+          if (!earlySpoke) {
+            speakBrowserLocal(
+              res.reply,
+              () => setAiState("speaking"),
+              () => setAiState("idle"),
+              chip
+            );
+          } else {
+            setTimeout(() => setAiState("idle"), 1600);
+          }
         } catch (err) {
           setMessages((prev) => [...prev, { role: "assistant", text: `Mobil AI hatası: ${err.message}`, mode: "error" }]);
           setAiState("idle");
@@ -866,6 +968,7 @@ export default function App() {
           onSwitchChip={handleSwitchChip}
           onOpenChipDock={() => { setAutoInsertChip(null); setChipDockOpen(true); }}
           onOpenCameraVisor={() => setCameraVisorOpen(true)}
+          onOpenTitanTools={(tabName = "council") => setTitanTools({ open: true, tab: tabName })}
           onTriggerClash={handleTriggerClash}
           onOpenHoloRoute={(r) => {
             playPanelFocus();
@@ -1089,6 +1192,13 @@ export default function App() {
           ]);
         }}
         onClose={() => setCameraVisorOpen(false)}
+      />
+
+      <TitanToolsModal
+        open={titanTools.open}
+        initialTab={titanTools.tab}
+        chip={visualChip}
+        onClose={() => setTitanTools((p) => ({ ...p, open: false }))}
       />
 
       <SettingsModal

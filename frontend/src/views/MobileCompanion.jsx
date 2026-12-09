@@ -62,6 +62,7 @@ export default function MobileCompanion({
   onSwitchChip,
   onOpenChipDock,
   onOpenCameraVisor,
+  onOpenTitanTools,
   onTriggerClash,
   onOpenHoloRoute,
   geminiLive,
@@ -263,7 +264,7 @@ export default function MobileCompanion({
               {customChipNames[chip] || (chip === "ultron" ? "V.O.I.D." : chip === "friday" ? "N.O.V.A." : "V.E.C.T.O.R.")}
             </span>
             <span className="hud-badge" style={{ fontSize: 8.5, padding: "2px 6px", flexShrink: 0, borderRadius: 999 }}>
-              {geminiLive?.connected ? "LIVE" : pcOnline ? "PC" : "v23.0"}
+              {geminiLive?.connected ? "LIVE" : pcOnline ? "PC" : "v24.0"}
             </span>
             {battery && (
               <span className="mono" style={{ fontSize: 9.5, color: "#94a3b8", flexShrink: 0 }}>
@@ -494,7 +495,7 @@ export default function MobileCompanion({
                 >
                   <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
                     <span className="mono" style={{ fontSize: 11, fontWeight: 800, color: "var(--cyan)", letterSpacing: "0.16em" }}>
-                      KONTROL MERKEZİ · v23.0
+                      KONTROL MERKEZİ · v24.0
                     </span>
                     <button className="hud-btn" style={{ padding: "4px 7px", borderRadius: 999 }} onClick={() => setDrawerOpen(false)}>
                       <X size={13} />
@@ -594,12 +595,12 @@ export default function MobileCompanion({
                       </button>
                     )}
                     {[
+                      { ico: "🌅", lbl: "Günaydın", cmd: "Günaydın" },
                       { ico: "🏠", lbl: "Eve Dönüş", cmd: "Eve gidiyorum" },
                       { ico: "💵", lbl: "Dolar/Altın", cmd: "Dolar, euro, gram altın ve bitcoin kaç oldu?" },
                       { ico: "🗺️", lbl: "3D Harita", cmd: "Kadıköy yol tarifi" },
                       { ico: "🌤️", lbl: "Hava", cmd: "İstanbul hava durumu nasıl?" },
                       { ico: "🌋", lbl: "Deprem", cmd: "Son depremler neler?" },
-                      { ico: "🔍", lbl: "Derin Ara", cmd: "Yapay zeka dünyasındaki son gelişmeleri internette derinlemesine araştır" },
                     ].map((it) => (
                       <button
                         key={it.lbl}
@@ -615,6 +616,30 @@ export default function MobileCompanion({
                         <span>{it.ico}</span><span>{it.lbl}</span>
                       </button>
                     ))}
+                    <button
+                      type="button"
+                      className="hud-btn active"
+                      style={{ padding: "9px 6px", fontSize: 10, flexDirection: "column", gap: 3 }}
+                      onClick={() => { buzz(); setDrawerOpen(false); onOpenTitanTools?.("council"); }}
+                    >
+                      <span>⚡</span><span>Konsey</span>
+                    </button>
+                    <button
+                      type="button"
+                      className="hud-btn"
+                      style={{ padding: "9px 6px", fontSize: 10, flexDirection: "column", gap: 3 }}
+                      onClick={() => { buzz(); setDrawerOpen(false); onOpenTitanTools?.("translate"); }}
+                    >
+                      <span>🎧</span><span>Tercüman</span>
+                    </button>
+                    <button
+                      type="button"
+                      className="hud-btn emerald"
+                      style={{ padding: "9px 6px", fontSize: 10, flexDirection: "column", gap: 3 }}
+                      onClick={() => { buzz(); setDrawerOpen(false); onOpenTitanTools?.("security"); }}
+                    >
+                      <span>🛡️</span><span>0-Key Hub</span>
+                    </button>
                   </div>
 
                   {/* Memory Center & Home Address Profile */}
