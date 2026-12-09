@@ -1,7 +1,7 @@
 // language: JavaScript, file: frontend/src/components/TitanToolsModal.jsx, target: React 18
 // 100% Zero-API-Key Standalone Mobile Super-Suite HUD (Council, Translator, Price Alerts, Scribe, Budget, Security & Focus)
 import React, { useEffect, useState } from "react";
-import { X, Volume2, Trash2, Play, Square, ShieldAlert, Navigation, MapPin } from "lucide-react";
+import { X, Volume2, Trash2, Play, Square, ShieldAlert, Navigation, MapPin, Mic } from "lucide-react";
 import { executeClientAction, speakBrowserLocal } from "../api.js";
 import {
   addExpense,
@@ -86,6 +86,26 @@ export default function TitanToolsModal({ open, initialTab = "council", chip = "
     setFocusSec(mins * 60);
     setFocusRunning(true);
     setSecMsg(`${mins} dk odak başladı — telefon sessize alındı.`);
+  };
+
+  const startVoiceCapture = (langCode, onSpoken) => {
+    if (window.AndroidJarvis?.startNativeVoice) {
+      window.__onNativeVoiceResult = (txt) => {
+        if (txt) onSpoken(txt);
+      };
+      window.AndroidJarvis.startNativeVoice();
+      return;
+    }
+    const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+    if (!SR) return;
+    const rec = new SR();
+    rec.lang = langCode === "en" ? "en-US" : langCode === "de" ? "de-DE" : langCode === "ru" ? "ru-RU" : langCode === "ar" ? "ar-SA" : "tr-TR";
+    rec.interimResults = false;
+    rec.onresult = (ev) => {
+      const t = ev.results?.[0]?.[0]?.transcript || "";
+      if (t) onSpoken(t);
+    };
+    try { rec.start(); } catch {}
   };
 
   const budgetSum = getMonthlyExpenseSummary();
@@ -189,18 +209,33 @@ export default function TitanToolsModal({ open, initialTab = "council", chip = "
                   <option value="en">İngilizce</option><option value="tr">Türkçe</option><option value="de">Almanca</option><option value="ru">Rusça</option><option value="ar">Arapça</option>
                 </select>
               </div>
-              <textarea className="hud-input" rows={3} placeholder="Çevrilecek cümleyi yaz..." value={trInput} onChange={(e) => setTrInput(e.target.value)} />
-              <button
-                type="button"
-                className="hud-btn active"
-                onClick={async () => {
-                  const r = await translateTextZeroKey(trInput, trFrom, trTo);
-                  setTrOut(r.translated);
-                  if (r.ok) speakBrowserLocal(r.translated, null, null, chip);
-                }}
-              >
-                <Volume2 size={14} /> Çevir ve Seslendir
-              </button>
+              <textarea className="hud-input" rows={3} placeholder="Çevrilecek cümleyi yaz veya konuş..." value={trInput} onChange={(e) => setTrInput(e.target.value)} />
+              <div style={{ display: "flex", gap: 6 }}>
+                <button
+                  type="button"
+                  className="hud-btn emerald"
+                  onClick={() => startVoiceCapture(trFrom, async (spoken) => {
+                    setTrInput(spoken);
+                    const r = await translateTextZeroKey(spoken, trFrom, trTo);
+                    setTrOut(r.translated);
+                    if (r.ok) speakBrowserLocal(r.translated, null, null, chip);
+                  })}
+                >
+                  <Mic size={14} /> Konuş & Çevir
+                </button>
+                <button
+                  type="button"
+                  className="hud-btn active"
+                  style={{ flex: 1 }}
+                  onClick={async () => {
+                    const r = await translateTextZeroKey(trInput, trFrom, trTo);
+                    setTrOut(r.translated);
+                    if (r.ok) speakBrowserLocal(r.translated, null, null, chip);
+                  }}
+                >
+                  <Volume2 size={14} /> Çevir ve Seslendir
+                </button>
+              </div>
               {trOut && <div className="hud-panel" style={{ padding: 12, fontSize: 14, color: "#fff" }}>{trOut}</div>}
             </>
           )}
@@ -237,20 +272,30 @@ export default function TitanToolsModal({ open, initialTab = "council", chip = "
           {tab === "scribe" && (
             <>
               <div style={{ fontSize: 12, color: "#94a3b8" }}>Ders, toplantı veya uzun not metnini yapıştır — 0 API Key ile madde madde özetlesin ve hafızaya kaydetsin.</div>
-              <textarea className="hud-input" rows={4} placeholder="Toplantı / ders notlarını buraya yapıştır..." value={scribeText} onChange={(e) => setScribeText(e.target.value)} />
-              <button
-                type="button"
-                className="hud-btn active"
-                disabled={scribeBusy}
-                onClick={async () => {
-                  setScribeBusy(true);
-                  const sum = await summarizeTranscriptZeroKey(scribeText, chip);
-                  setScribeSummary(sum);
-                  setScribeBusy(false);
-                }}
-              >
-                {scribeBusy ? "Özetleniyor..." : "Özetle & Hafızaya Kaydet"}
-              </button>
+              <textarea className="hud-input" rows={4} placeholder="Toplantı / ders notlarını buraya yapıştır veya mikrofonla dikte et..." value={scribeText} onChange={(e) => setScribeText(e.target.value)} />
+              <div style={{ display: "flex", gap: 6 }}>
+                <button
+                  type="button"
+                  className="hud-btn emerald"
+                  onClick={() => startVoiceCapture("tr", (spoken) => setScribeText((p) => (p ? `${p} ${spoken}` : spoken)))}
+                >
+                  <Mic size={14} /> Dinle
+                </button>
+                <button
+                  type="button"
+                  className="hud-btn active"
+                  style={{ flex: 1 }}
+                  disabled={scribeBusy}
+                  onClick={async () => {
+                    setScribeBusy(true);
+                    const sum = await summarizeTranscriptZeroKey(scribeText, chip);
+                    setScribeSummary(sum);
+                    setScribeBusy(false);
+                  }}
+                >
+                  {scribeBusy ? "Özetleniyor..." : "Özetle & Hafızaya Kaydet"}
+                </button>
+              </div>
               {scribeSummary && <div className="hud-panel" style={{ padding: 10, fontSize: 12.5, lineHeight: 1.5 }}>{scribeSummary}</div>}
             </>
           )}

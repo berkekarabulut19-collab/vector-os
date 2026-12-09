@@ -233,7 +233,7 @@ export default function App() {
   const [messages, setMessages] = useState(() => {
     try {
       const saved = JSON.parse(localStorage.getItem("vector_chat_history_v1") || "[]");
-      if (Array.isArray(saved) && saved.length > 0) return saved.slice(-30);
+      if (Array.isArray(saved) && saved.length > 0) return saved.slice(-80);
     } catch {}
     return [
       {
@@ -249,7 +249,7 @@ export default function App() {
   useEffect(() => {
     messagesRef.current = messages;
     try {
-      localStorage.setItem("vector_chat_history_v1", JSON.stringify(messages.slice(-30)));
+      localStorage.setItem("vector_chat_history_v1", JSON.stringify(messages.slice(-80)));
     } catch {}
   }, [messages]);
 

@@ -942,6 +942,13 @@ export function removeMobileMemory(idx) {
   return prev;
 }
 
+const GEMINI_UNRESTRICTED_SAFETY = [
+  { category: "HARM_CATEGORY_HARASSMENT", threshold: "BLOCK_NONE" },
+  { category: "HARM_CATEGORY_HATE_SPEECH", threshold: "BLOCK_NONE" },
+  { category: "HARM_CATEGORY_SEXUALLY_EXPLICIT", threshold: "BLOCK_NONE" },
+  { category: "HARM_CATEGORY_DANGEROUS_CONTENT", threshold: "BLOCK_NONE" },
+];
+
 export async function analyzeCameraFrameWithGemini(base64Jpeg, prompt = "Bu görüntüde ne var? Detaylı ve net Türkçe anlat.", chipMode = null) {
   const w = getWakeConfig();
   const activeChip = String(chipMode || w.chip_mode || "jarvis").toLowerCase();
@@ -964,6 +971,7 @@ export async function analyzeCameraFrameWithGemini(base64Jpeg, prompt = "Bu gör
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
             systemInstruction: { parts: [{ text: sys }] },
+            safetySettings: GEMINI_UNRESTRICTED_SAFETY,
             contents: [
               {
                 role: "user",
@@ -973,7 +981,7 @@ export async function analyzeCameraFrameWithGemini(base64Jpeg, prompt = "Bu gör
                 ],
               },
             ],
-            generationConfig: { temperature: 0.7, maxOutputTokens: 1200 },
+            generationConfig: { temperature: 0.72, maxOutputTokens: 2048 },
           }),
         }
       );
@@ -1347,10 +1355,10 @@ export async function sendStandaloneMobileAI(userText, history = [], chipMode = 
     if (loc) return loc;
   }
 
-  // 4. PRIORITY: Direct Gemini from phone with Live SSE Token Streaming + Google Search Grounding (0.3s first token!)
+  // 4. PRIORITY: Direct Gemini from phone with Live SSE Token Streaming + Google Search Grounding (4096 tokens, 36-turn context, BLOCK_NONE!)
   if (gemKey && !offlineNow) {
     const contents = [
-      ...history.slice(-26).map((m) => ({
+      ...history.slice(-36).map((m) => ({
         role: m.role === "user" ? "user" : "model",
         parts: [{ text: String(m.text || "") }],
       })),
@@ -1368,10 +1376,11 @@ export async function sendStandaloneMobileAI(userText, history = [], chipMode = 
       try {
         const body = {
           systemInstruction: { parts: [{ text: personaSys }] },
+          safetySettings: GEMINI_UNRESTRICTED_SAFETY,
           contents,
           generationConfig: {
             temperature: activeChip === "ultron" ? 1.0 : 0.9,
-            maxOutputTokens: 2400,
+            maxOutputTokens: 4096,
           },
         };
         if (att.useSearch) body.tools = [{ google_search: {} }];
@@ -1465,30 +1474,52 @@ export async function sendStandaloneMobileAI(userText, history = [], chipMode = 
     {
       url: "https://text.pollinations.ai/openai",
       headers: { "Content-Type": "application/json" },
-      body: { model: "openai", messages, temperature: 0.85 },
+      body: { model: "openai", messages, temperature: 0.88 },
       mode: "mobile-cloud-free",
     },
     {
       url: "https://text.pollinations.ai/openai",
       headers: { "Content-Type": "application/json" },
-      body: { model: "mistral", messages, temperature: 0.88 },
+      body: { model: "mistral", messages, temperature: 0.92 },
       mode: "mobile-cloud-mistral",
+    },
+    {
+      url: "https://text.pollinations.ai/openai",
+      headers: { "Content-Type": "application/json" },
+      body: { model: "deepseek", messages, temperature: 0.86 },
+      mode: "mobile-cloud-deepseek",
+    },
+    {
+      url: "https://text.pollinations.ai/openai",
+      headers: { "Content-Type": "application/json" },
+      body: { model: "llama", messages, temperature: 0.88 },
+      mode: "mobile-cloud-llama",
     }
   );
 
   for (const ep of endpoints) {
     try {
+      const ctrl = new AbortController();
+      const tid = setTimeout(() => ctrl.abort(), 7500);
       const r = await fetch(ep.url, {
         method: "POST",
         headers: ep.headers,
         body: JSON.stringify(ep.body),
+        signal: ctrl.signal,
       });
+      clearTimeout(tid);
       if (r.ok) {
         const d = await r.json();
         const txt = d.choices?.[0]?.message?.content?.trim();
         if (txt) return { reply: txt, mode: ep.mode };
       }
     } catch {}
+  }
+
+  // Last-resort resilient web answer so chat NEVER fails blank!
+  const lastWeb = await fetchStandaloneWebSearch(userText);
+  if (lastWeb.ok) {
+    return { reply: formatInChipVoice(activeChip, lastWeb.summary.slice(0, 600), "info"), mode: "mobile-web-fallback" };
   }
 
   return {
@@ -1621,7 +1652,7 @@ export async function fetchStandaloneHoloRoute(destination, origin = "", profile
   }
 }
 
-export const APP_CLIENT_VERSION = "25.0.0";
+export const APP_CLIENT_VERSION = "26.0.0";
 export const GITHUB_REPO = "berkekarabulut19-collab/vector-os";
 
 export async function checkGitHubUpdate() {

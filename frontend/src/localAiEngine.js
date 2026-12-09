@@ -129,16 +129,16 @@ export async function generateWithLocalQwen(userText, history = [], chip = "jarv
     const msgs = [
       { role: "system", content: systemPrompt },
       ...buildFewShotForChip(chip),
-      ...history.slice(-8).map((m) => ({
+      ...history.slice(-14).map((m) => ({
         role: m.role === "user" ? "user" : "assistant",
-        content: String(m.text || "").slice(0, 400),
+        content: String(m.text || "").slice(0, 600),
       })),
       { role: "user", content: userText },
     ];
     const reply = await engineInstance.chat.completions.create({
       messages: msgs,
-      temperature: chip === "ultron" ? 0.92 : 0.78,
-      max_tokens: 420,
+      temperature: chip === "ultron" ? 0.94 : 0.82,
+      max_tokens: 1024,
     });
     const txt = reply?.choices?.[0]?.message?.content?.trim();
     return txt ? { reply: txt, mode: `local-qwen-${loadedModelId.includes("0.5B") ? "0.5b" : "1.5b"}` } : null;
