@@ -22,6 +22,7 @@ const DRIVE_LOG_KEY = "vector_drive_history_v1";
 export default function CarCockpitOverlay({ open, deviceName = "Araç Bluetooth", chip = "jarvis", onTriggerClash, onClose }) {
   const [speed, setSpeed] = useState(0);
   const [maxSpeed, setMaxSpeed] = useState(0);
+  const [gForce, setGForce] = useState(0);
   const [speedLimit, setSpeedLimit] = useState(120);
   const [elapsedMin, setElapsedMin] = useState(0);
   const [nightOled, setNightOled] = useState(() => {
@@ -42,6 +43,14 @@ export default function CarCockpitOverlay({ open, deviceName = "Araç Bluetooth"
     if (!open) return;
     startRef.current = Date.now();
     window.AndroidJarvis?.setKeepScreenOn?.(true);
+    const onMotion = (e) => {
+      const a = e.acceleration || e.accelerationIncludingGravity;
+      if (!a) return;
+      const mag = Math.sqrt((a.x || 0) ** 2 + (a.y || 0) ** 2 + (a.z || 0) ** 2);
+      const g = e.acceleration ? mag / 9.81 : Math.abs(mag - 9.81) / 9.81;
+      setGForce(Math.min(3.5, Math.round(g * 100) / 100));
+    };
+    window.addEventListener("devicemotion", onMotion);
     const t = setInterval(() => {
       setElapsedMin(Math.floor((Date.now() - startRef.current) / 60000));
       try {
@@ -55,7 +64,10 @@ export default function CarCockpitOverlay({ open, deviceName = "Araç Bluetooth"
             speakBrowserLocal(
               chip === "ultron"
                 ? `Hızın ${sp} oldu lan, biraz yavaşla yoksa hurdaya çıkacağız!`
-                : `Dikkat efendim, hızınız saatte ${sp} kilometreye ulaştı.`
+                : `Dikkat efendim, hızınız saatte ${sp} kilometreye ulaştı.`,
+              null,
+              null,
+              chip
             );
           }
         }
@@ -63,6 +75,7 @@ export default function CarCockpitOverlay({ open, deviceName = "Araç Bluetooth"
     }, 1000);
     return () => {
       clearInterval(t);
+      window.removeEventListener("devicemotion", onMotion);
       window.AndroidJarvis?.setKeepScreenOn?.(false);
       // Persist brief drive summary on exit
       try {
@@ -100,7 +113,9 @@ export default function CarCockpitOverlay({ open, deviceName = "Araç Bluetooth"
         position: "fixed",
         inset: 0,
         zIndex: 99,
-        background: nightOled ? "#000000" : "radial-gradient(circle at 50% 25%, rgba(0,30,48,0.96), #02050a 75%)",
+        background: nightOled
+          ? "radial-gradient(circle at 50% 40%, rgba(0,0,0,0.45), rgba(0,0,0,0.92)), url('/art/bg-car.jpg') center/cover no-repeat, #000000"
+          : "radial-gradient(circle at 50% 25%, rgba(0,26,42,0.72), rgba(2,5,10,0.92)), url('/art/bg-car.jpg') center/cover no-repeat, #02050a",
         padding: 16,
         display: "flex",
         flexDirection: "column",
@@ -112,10 +127,10 @@ export default function CarCockpitOverlay({ open, deviceName = "Araç Bluetooth"
       <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 6 }}>
         <div>
           <div className="mono" style={{ fontSize: 13, fontWeight: 800, color: accent, letterSpacing: "0.2em" }}>
-            V.E.C.T.O.R. AUTO v2
+            V.E.C.T.O.R. AUTO v3
           </div>
           <div style={{ fontSize: 11, color: "#94a3b8" }}>
-            {deviceName} · {elapsedMin} dk · Max {maxSpeed} km/h
+            {deviceName} · {elapsedMin} dk · Max {maxSpeed} · {gForce.toFixed(2)}G
           </div>
         </div>
         <div style={{ display: "flex", alignItems: "center", gap: 5 }}>

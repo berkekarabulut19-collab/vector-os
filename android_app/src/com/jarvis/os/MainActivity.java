@@ -1834,6 +1834,34 @@ public class MainActivity extends Activity {
         }
 
         @JavascriptInterface
+        public boolean playMusicQuery(final String query, final String appHint) {
+            if (query == null || query.trim().isEmpty()) return false;
+            runOnUiThread(() -> {
+                try {
+                    String q = query.trim();
+                    String hint = appHint == null ? "" : appHint.toLowerCase(Locale.US);
+                    Intent i = new Intent(android.provider.MediaStore.INTENT_ACTION_MEDIA_PLAY_FROM_SEARCH);
+                    i.putExtra(android.app.SearchManager.QUERY, q);
+                    i.putExtra(android.provider.MediaStore.EXTRA_MEDIA_FOCUS, "vnd.android.cursor.item/*");
+                    if (hint.contains("youtube")) {
+                        i.setPackage("com.google.android.youtube");
+                    } else if (hint.contains("spotify") || hint.isEmpty()) {
+                        i.setPackage("com.spotify.music");
+                    }
+                    i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                    try {
+                        startActivity(i);
+                    } catch (Exception noPkg) {
+                        i.setPackage(null);
+                        startActivity(i);
+                    }
+                } catch (Exception ignored) {
+                }
+            });
+            return true;
+        }
+
+        @JavascriptInterface
         public boolean sendPhoneMediaKey(String action) {
             try {
                 AudioManager am = (AudioManager) getSystemService(Context.AUDIO_SERVICE);

@@ -74,7 +74,7 @@ const DIRECT_MOBILE_LIVE_TOOLS = [
           properties: {
             action: {
               type: "STRING",
-              description: "flashlight_on | flashlight_off | open_app | sms | whatsapp | call | volume | ringer | alarm | timer | navigation | battery",
+              description: "flashlight_on | flashlight_off | open_app | sms | whatsapp | call | volume | ringer | alarm | timer | navigation | play_music | battery",
             },
             target: { type: "STRING", description: "Kişi adı, telefon no, uygulama adı veya hedef adres" },
             value: { type: "STRING", description: "Mesaj metni, ses yüzdesi (0-100), zil modu (normal/vibrate/silent), alarm saati (HH:MM) veya saniye" },
@@ -1022,6 +1022,7 @@ export function useGeminiLive({
                       else if (act === "volume") resultObj = { ok: executeClientAction({ type: "phone_volume", percent: Number(val || 70) }) };
                       else if (act === "ringer") resultObj = { ok: executeClientAction({ type: "ringer_mode", mode: val || "normal" }) };
                       else if (act === "navigation") resultObj = { ok: executeClientAction({ type: "navigation", destination: tgt }) };
+                      else if (act === "play_music") resultObj = { ok: executeClientAction({ type: "play_music", query: tgt || val, app: val || "spotify" }) };
                       else if (act === "timer") resultObj = { ok: executeClientAction({ type: "phone_timer", seconds: Number(val || 60), label: tgt || "V.E.C.T.O.R." }) };
                       else if (act === "alarm") {
                         const [h, m] = (val || "08:00").split(":");

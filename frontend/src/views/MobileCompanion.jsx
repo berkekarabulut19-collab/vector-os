@@ -25,6 +25,9 @@ import {
   Flashlight,
   Swords,
   BatteryCharging,
+  Car,
+  SlidersHorizontal,
+  X,
 } from "lucide-react";
 import JarvisCoreCanvas from "../components/JarvisCoreCanvas.jsx";
 import LiveVoiceWave from "../components/LiveVoiceWave.jsx";
@@ -69,6 +72,7 @@ export default function MobileCompanion({
   const [ringerIdx, setRingerIdx] = useState(0); // 0=normal, 1=vibrate, 2=silent
   const [battery, setBattery] = useState(null);
   const [localAi, setLocalAi] = useState(() => getLocalAiStatus());
+  const [drawerOpen, setDrawerOpen] = useState(false);
 
   useEffect(() => subscribeLocalAiStatus(setLocalAi), []);
 
@@ -193,195 +197,129 @@ export default function MobileCompanion({
         maxWidth: "100vw",
         overflow: "hidden",
         display: "grid",
-        gridTemplateRows: "50px minmax(0, 1fr) 60px",
+        gridTemplateRows: "56px minmax(0, 1fr) 56px",
+        position: "relative",
       }}
     >
-      {/* Clean Zero-Overflow Mobile Header */}
+      {/* ZERO-CHROME CINEMA OS — Floating Top Dynamic Status Pill */}
       <header
         style={{
           display: "flex",
           alignItems: "center",
-          justifyContent: "space-between",
-          padding: "0 12px",
-          borderBottom: "1px solid var(--border-hud)",
-          background: "rgba(1, 10, 10, 0.88)",
+          justifyContent: "center",
+          padding: "8px 10px 0",
           minWidth: 0,
-          gap: 6,
         }}
       >
-        <div style={{ display: "flex", alignItems: "center", gap: 7, minWidth: 0, overflow: "hidden" }}>
-          <span
-            className="pulse-dot"
-            style={{
-              flexShrink: 0,
-              background: pcOnline ? (geminiLive?.connected ? "#00ff88" : "var(--cyan)") : "#ff9900",
-              boxShadow: `0 0 8px ${pcOnline ? "var(--cyan)" : "#ff9900"}`,
-            }}
-          />
-          <span
-            className="mono"
-            style={{
-              fontSize: 12.5,
-              fontWeight: 800,
-              color: "var(--cyan)",
-              letterSpacing: "0.14em",
-              whiteSpace: "nowrap",
-              overflow: "hidden",
-              textOverflow: "ellipsis",
-            }}
-          >
-            {customChipNames[chip] || (chip === "ultron" ? "V.O.I.D." : chip === "friday" ? "N.O.V.A." : "V.E.C.T.O.R.")}
-          </span>
-          <span className="hud-badge" style={{ fontSize: 9, padding: "2px 6px", flexShrink: 0 }}>
-            {pcOnline ? (geminiLive?.connected ? "LIVE" : "PC") : geminiLive?.connected ? "LIVE" : "v20.0"}
-          </span>
-        </div>
+        <div
+          style={{
+            width: "100%",
+            maxWidth: 460,
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "space-between",
+            padding: "5px 10px",
+            borderRadius: 999,
+            background: "rgba(2, 10, 16, 0.78)",
+            border: "1px solid var(--border-hud)",
+            boxShadow: "0 8px 26px rgba(0,0,0,0.5)",
+            gap: 6,
+          }}
+        >
+          <div style={{ display: "flex", alignItems: "center", gap: 6, minWidth: 0, overflow: "hidden" }}>
+            <span
+              className="pulse-dot"
+              style={{
+                flexShrink: 0,
+                background: geminiLive?.connected ? "#00ff88" : pcOnline ? "var(--cyan)" : "#ff9900",
+                boxShadow: `0 0 8px ${geminiLive?.connected ? "#00ff88" : "var(--cyan)"}`,
+              }}
+            />
+            <span
+              className="mono"
+              style={{
+                fontSize: 12,
+                fontWeight: 800,
+                color: "var(--cyan)",
+                letterSpacing: "0.14em",
+                whiteSpace: "nowrap",
+              }}
+            >
+              {customChipNames[chip] || (chip === "ultron" ? "V.O.I.D." : chip === "friday" ? "N.O.V.A." : "V.E.C.T.O.R.")}
+            </span>
+            <span className="hud-badge" style={{ fontSize: 8.5, padding: "2px 6px", flexShrink: 0, borderRadius: 999 }}>
+              {geminiLive?.connected ? "LIVE" : pcOnline ? "PC" : "v21.0"}
+            </span>
+            {battery && (
+              <span className="mono" style={{ fontSize: 9.5, color: "#94a3b8", flexShrink: 0 }}>
+                %{battery.level}{battery.charging ? "⚡" : ""}
+              </span>
+            )}
+          </div>
 
-        <div style={{ display: "flex", alignItems: "center", gap: 5, flexShrink: 0 }}>
-          {!pcOnline && (
-            <button className="hud-btn emerald" style={{ padding: "5px 8px", fontSize: 10.5 }} onClick={triggerWake}>
-              <Zap size={12} /> PC AÇ
+          <div style={{ display: "flex", alignItems: "center", gap: 4, flexShrink: 0 }}>
+            <button
+              className="hud-btn"
+              style={{ padding: "5px 7px", borderRadius: 999 }}
+              onClick={() => {
+                buzz();
+                window.__onCarBluetoothEvent?.({ connected: true, device: "V.E.C.T.O.R. AUTO v3" });
+              }}
+              title="V.E.C.T.O.R. AUTO v3 Araç Kokpiti"
+            >
+              <Car size={13} />
             </button>
-          )}
-          <button
-            className={`hud-btn ${chip === "ultron" ? "ultron" : chip === "friday" ? "friday" : ""}`}
-            style={{ padding: "5px 8px", fontSize: 10.5 }}
-            onClick={() => {
-              buzz();
-              onOpenChipDock?.();
-            }}
-            title="V.E.C.T.O.R. / N.O.V.A. / V.O.I.D. Çip Seç"
-          >
-            <Cpu size={13} />
-          </button>
-          <button
-            className="hud-btn"
-            style={{ padding: "5px 7px" }}
-            onClick={() => {
-              buzz();
-              if (window.AndroidJarvis?.forceOtaSync) {
-                notify("GitHub OTA kontrol ediliyor...");
-                window.AndroidJarvis.forceOtaSync();
-              } else if (window.AndroidJarvis?.reconnectLivePc) {
-                window.AndroidJarvis.reconnectLivePc();
-              } else {
-                window.location.reload();
-              }
-            }}
-            title="GitHub OTA Güncelle"
-          >
-            <RotateCcw size={13} />
-          </button>
-          <button className="hud-btn" style={{ padding: "5px 7px" }} onClick={pcOnline ? onOpenSettings : onCheckOnline}>
-            <Settings size={13} />
-          </button>
+            <button
+              className={`hud-btn ${chip === "ultron" ? "ultron" : chip === "friday" ? "friday" : ""}`}
+              style={{ padding: "5px 7px", borderRadius: 999 }}
+              onClick={() => {
+                buzz();
+                onOpenChipDock?.();
+              }}
+              title="Çip Yuvası"
+            >
+              <Cpu size={13} />
+            </button>
+            <button
+              className="hud-btn"
+              style={{ padding: "5px 7px", borderRadius: 999 }}
+              onClick={() => {
+                buzz();
+                if (window.AndroidJarvis?.forceOtaSync) {
+                  notify("GitHub OTA kontrol ediliyor...");
+                  window.AndroidJarvis.forceOtaSync();
+                } else {
+                  window.location.reload();
+                }
+              }}
+              title="OTA Güncelle"
+            >
+              <RotateCcw size={12.5} />
+            </button>
+            <button className="hud-btn" style={{ padding: "5px 7px", borderRadius: 999 }} onClick={pcOnline ? onOpenSettings : onCheckOnline}>
+              <Settings size={12.5} />
+            </button>
+          </div>
         </div>
       </header>
 
       {/* Main Stage (Zero Horizontal Overflow) */}
-      <main style={{ minHeight: 0, minWidth: 0, padding: 10, display: "flex", flexDirection: "column", gap: 8, overflow: "hidden" }}>
+      <main style={{ minHeight: 0, minWidth: 0, padding: "6px 12px 8px", display: "flex", flexDirection: "column", gap: 8, overflow: "hidden" }}>
         {toast && (
-          <div className="hud-badge ok" style={{ justifyContent: "center", padding: "6px 10px", fontSize: 11, flexShrink: 0 }}>
+          <div className="hud-badge ok" style={{ justifyContent: "center", padding: "6px 12px", fontSize: 11, flexShrink: 0, borderRadius: 999 }}>
             {toast}
           </div>
         )}
 
-        {/* TAB 1: CLEAN ARC REACTOR + LIVE VOICE (EXACT SAME VOICE AS PC!) */}
+        {/* TAB 1: ZERO-CHROME CINEMA CORE STAGE */}
         {tab === "voice" && (
           <div style={{ flex: 1, minHeight: 0, display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
-            {/* Native Mobile Quick Hardware Bar */}
-            <div style={{ width: "100%", display: "flex", alignItems: "center", justifyContent: "center", gap: 6, flexWrap: "wrap", flexShrink: 0 }}>
-              <button
-                type="button"
-                className={`hud-btn ${torchOn ? "active" : ""}`}
-                style={{ padding: "5px 9px", fontSize: 10.5 }}
-                onClick={() => {
-                  buzz();
-                  const next = !torchOn;
-                  setTorchOn(next);
-                  window.AndroidJarvis?.setFlashlight?.(next);
-                  notify(next ? "Fener açıldı" : "Fener kapatıldı");
-                }}
-              >
-                <Flashlight size={12} /> {torchOn ? "Fener Açık" : "Fener"}
-              </button>
-              <button
-                type="button"
-                className="hud-btn"
-                style={{ padding: "5px 9px", fontSize: 10.5 }}
-                onClick={() => {
-                  buzz();
-                  const modes = ["normal", "vibrate", "silent"];
-                  const labels = ["Sesli", "Titreşim", "Sessiz"];
-                  const nextIdx = (ringerIdx + 1) % 3;
-                  setRingerIdx(nextIdx);
-                  window.AndroidJarvis?.setRingerMode?.(modes[nextIdx]);
-                  notify(`Mod: ${labels[nextIdx]}`);
-                }}
-              >
-                <Volume2 size={12} /> {["Sesli", "Titreşim", "Sessiz"][ringerIdx]}
-              </button>
-              {battery && (
-                <span className="hud-badge" style={{ fontSize: 10, padding: "4px 8px" }}>
-                  <BatteryCharging size={11} /> %{battery.level}{battery.charging ? " ⚡" : ""}
-                </span>
-              )}
-              <button
-                type="button"
-                className="hud-btn ultron"
-                style={{ padding: "5px 9px", fontSize: 10.5 }}
-                onClick={() => {
-                  buzz();
-                  onTriggerClash?.();
-                  notify("V.E.C.T.O.R. ⚔️ V.O.I.D. kapışması başladı!");
-                }}
-              >
-                <Swords size={12} /> Kapışma
-              </button>
-              <button
-                type="button"
-                className={`hud-btn ${localAi.ready ? "emerald" : localAi.loading ? "active" : ""}`}
-                style={{ padding: "5px 9px", fontSize: 10 }}
-                disabled={localAi.loading}
-                onClick={async () => {
-                  buzz();
-                  if (localAi.ready) {
-                    notify("Yerel Qwen2.5 Offline AI aktif — key'siz/internetsiz çalışır!");
-                    return;
-                  }
-                  notify("Yerel Qwen2.5-1.5B telefona yükleniyor...");
-                  const ok = await initLocalQwenEngine(false);
-                  if (ok) notify("Qwen2.5 Offline AI hazır! Uçak modunda bile çalışır.");
-                  else if (getLocalAiStatus().error) notify(getLocalAiStatus().error);
-                }}
-                title="0 API Key • Cihaz-İçi Offline Qwen2.5-1.5B AI"
-              >
-                🧠 {localAi.ready ? "Qwen2.5 OK" : localAi.loading ? `Qwen %${localAi.progress}` : "Offline AI"}
-              </button>
-              {typeof window !== "undefined" &&
-                window.AndroidJarvis?.openAccessibilitySettings &&
-                !window.AndroidJarvis?.isAutoWhatsAppEnabled?.() && (
-                  <button
-                    type="button"
-                    className="hud-btn emerald"
-                    style={{ padding: "5px 9px", fontSize: 10 }}
-                    onClick={() => {
-                      buzz();
-                      window.AndroidJarvis.openAccessibilitySettings();
-                      notify("Erişilebilirlikten V.E.C.T.O.R. Oto-Gönderici'yi aç!");
-                    }}
-                  >
-                    Oto-WA Aç
-                  </button>
-                )}
-            </div>
-
             <div style={{ flex: 1, minHeight: 0, display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: 10 }}>
               <JarvisCoreCanvas
                 state={effectiveState}
                 chip={chip}
                 liveActive={Boolean(geminiLive?.connected)}
-                size={242}
+                size={262}
                 micLevel={geminiLive?.connected ? geminiLive.liveMicLevel : voice.micLevel}
                 onClick={handleMobileVoiceClick}
               />
@@ -389,7 +327,7 @@ export default function MobileCompanion({
                 state={effectiveState}
                 chip={chip}
                 micLevel={geminiLive?.connected ? geminiLive.liveMicLevel : voice.micLevel}
-                width={210}
+                width={220}
                 height={24}
               />
               <div
@@ -400,8 +338,8 @@ export default function MobileCompanion({
                   lineHeight: 1.45,
                   color: "var(--text-bright)",
                   padding: "8px 14px",
-                  borderRadius: 14,
-                  background: "rgba(2, 10, 18, 0.78)",
+                  borderRadius: 16,
+                  background: "rgba(2, 10, 18, 0.72)",
                   border: "1px solid var(--border-hud)",
                   boxShadow: "0 8px 24px rgba(0,0,0,0.45)",
                 }}
@@ -409,7 +347,7 @@ export default function MobileCompanion({
                 {subtitleText}
               </div>
 
-              {/* Sleek Floating Pill Chip Switcher (V.E.C.T.O.R. / N.O.V.A. / V.O.I.D.) */}
+              {/* Floating Pill Chip Switcher (V.E.C.T.O.R. / N.O.V.A. / V.O.I.D.) */}
               <div
                 style={{
                   display: "flex",
@@ -417,7 +355,7 @@ export default function MobileCompanion({
                   gap: 6,
                   padding: "4px 6px",
                   borderRadius: 999,
-                  background: "rgba(2, 10, 18, 0.82)",
+                  background: "rgba(2, 10, 18, 0.84)",
                   border: "1px solid var(--border-hud)",
                 }}
               >
@@ -430,7 +368,7 @@ export default function MobileCompanion({
                     key={c.id}
                     type="button"
                     className={`hud-btn ${chip === c.id ? c.cls : ""}`}
-                    style={{ padding: "5px 11px", fontSize: 10, borderRadius: 999 }}
+                    style={{ padding: "5px 12px", fontSize: 10, borderRadius: 999 }}
                     onClick={() => {
                       buzz();
                       playChipSwapCinema(c.id);
@@ -449,44 +387,30 @@ export default function MobileCompanion({
               </div>
             </div>
 
-            {/* 1-Tap Live Action Pills (Deep Research, Finance, Weather, Route, Quake, News) */}
-            <div style={{ width: "100%", display: "flex", gap: 6, overflowX: "auto", paddingBottom: 2, flexShrink: 0 }}>
-              {[
-                { lbl: "🔍 Derin Araştır", cmd: "Yapay zeka dünyasındaki son gelişmeleri internette derinlemesine araştır ve analiz et" },
-                { lbl: "💵 Dolar & Altın", cmd: "Dolar, euro, gram altın ve bitcoin kaç oldu?" },
-                { lbl: "🌤️ Hava", cmd: "İstanbul hava durumu nasıl?" },
-                { lbl: "🗺️ Yol Tarifi", cmd: "Kadıköy yol tarifi" },
-                { lbl: "🌋 Deprem", cmd: "Son depremler neler?" },
-                { lbl: "📰 Gündem", cmd: "Bugün son dakika haberler neler?" },
-              ].map((q) => (
-                <button
-                  key={q.lbl}
-                  type="button"
-                  className="hud-btn"
-                  style={{ padding: "5px 9px", fontSize: 10, whiteSpace: "nowrap", flexShrink: 0 }}
-                  onClick={() => {
-                    buzz();
-                    onSendCommand(q.cmd, "mobile");
-                  }}
-                >
-                  {q.lbl}
-                </button>
-              ))}
-            </div>
-
+            {/* Bottom Floating Glass Capsule + 1-Tap Control Center Button */}
             <form
               onSubmit={handleSubmit}
-              className="hud-panel"
-              style={{ width: "100%", padding: 6, display: "flex", alignItems: "center", gap: 6, flexShrink: 0 }}
+              style={{
+                width: "100%",
+                padding: "6px 7px",
+                borderRadius: 999,
+                background: "rgba(2, 11, 18, 0.88)",
+                border: "1px solid var(--border-hud)",
+                boxShadow: "0 10px 30px rgba(0,0,0,0.55)",
+                display: "flex",
+                alignItems: "center",
+                gap: 6,
+                flexShrink: 0,
+              }}
             >
               <button
                 type="button"
                 className={`hud-btn ${isListeningNow ? "emerald" : "active"}`}
-                style={{ padding: "9px 11px", flexShrink: 0 }}
+                style={{ padding: "9px 12px", flexShrink: 0, borderRadius: 999 }}
                 onClick={handleMobileVoiceClick}
               >
                 {isListeningNow ? <MicOff size={15} /> : <Mic size={15} />}
-                <span className="mono" style={{ fontSize: 10.5 }}>
+                <span className="mono" style={{ fontSize: 10 }}>
                   {geminiLive?.connected ? "LIVE" : pcOnline && hasGeminiLive ? "LIVE" : "KONUŞ"}
                 </span>
               </button>
@@ -497,24 +421,178 @@ export default function MobileCompanion({
                 value={input}
                 onChange={(e) => setInput(e.target.value)}
               />
-              {pcOnline && (
-                <button
-                  type="button"
-                  className={`hud-btn ${geminiLive?.screenVision ? "emerald" : ""}`}
-                  style={{ padding: "9px 9px", flexShrink: 0 }}
-                  onClick={() => {
-                    if (geminiLive?.connected) geminiLive.toggleLiveScreenVision();
-                    else onSendCommand("Ekranıma bak, ekranda ne var?", "mobile");
-                  }}
-                  title="PC Ekranını AI'a Göster"
-                >
-                  <Eye size={14} />
-                </button>
-              )}
-              <button type="submit" className="hud-btn active" style={{ padding: "9px 11px", flexShrink: 0 }}>
+              <button type="submit" className="hud-btn active" style={{ padding: "9px 11px", flexShrink: 0, borderRadius: 999 }}>
                 <Send size={14} />
               </button>
+              <button
+                type="button"
+                className={`hud-btn ${drawerOpen ? "emerald" : ""}`}
+                style={{ padding: "9px 10px", flexShrink: 0, borderRadius: 999 }}
+                onClick={() => {
+                  buzz();
+                  setDrawerOpen((v) => !v);
+                }}
+                title="Kontrol Merkezi"
+              >
+                <SlidersHorizontal size={14} />
+              </button>
             </form>
+
+            {/* Slide-Up Control Center Bottom Sheet */}
+            {drawerOpen && (
+              <div
+                onClick={(e) => { if (e.target === e.currentTarget) setDrawerOpen(false); }}
+                style={{
+                  position: "fixed",
+                  inset: 0,
+                  zIndex: 85,
+                  background: "rgba(1, 5, 10, 0.68)",
+                  display: "flex",
+                  alignItems: "flex-end",
+                  justifyContent: "center",
+                }}
+              >
+                <div
+                  style={{
+                    width: "100%",
+                    maxWidth: 520,
+                    borderTopLeftRadius: 22,
+                    borderTopRightRadius: 22,
+                    background: "linear-gradient(180deg, rgba(4, 16, 24, 0.98), rgba(2, 7, 13, 0.99))",
+                    borderTop: "1.5px solid var(--border-bright)",
+                    padding: "14px 14px 20px",
+                    display: "flex",
+                    flexDirection: "column",
+                    gap: 10,
+                  }}
+                >
+                  <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
+                    <span className="mono" style={{ fontSize: 11, fontWeight: 800, color: "var(--cyan)", letterSpacing: "0.16em" }}>
+                      KONTROL MERKEZİ · v21.0
+                    </span>
+                    <button className="hud-btn" style={{ padding: "4px 7px", borderRadius: 999 }} onClick={() => setDrawerOpen(false)}>
+                      <X size={13} />
+                    </button>
+                  </div>
+
+                  <div style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: 7 }}>
+                    <button
+                      type="button"
+                      className={`hud-btn ${localAi.ready ? "emerald" : localAi.loading ? "active" : ""}`}
+                      style={{ padding: "9px 6px", fontSize: 10, flexDirection: "column", gap: 3 }}
+                      disabled={localAi.loading}
+                      onClick={async () => {
+                        buzz();
+                        if (localAi.ready) { notify("Yerel Qwen2.5 Offline AI aktif!"); return; }
+                        notify("Qwen2.5-1.5B indiriliyor...");
+                        const ok = await initLocalQwenEngine(false);
+                        if (ok) notify("Qwen2.5 Offline AI hazır!");
+                        else if (getLocalAiStatus().error) notify(getLocalAiStatus().error);
+                      }}
+                    >
+                      <span>🧠</span>
+                      <span>{localAi.ready ? "Qwen2.5 OK" : localAi.loading ? `%${localAi.progress}` : "Offline AI"}</span>
+                    </button>
+                    <button
+                      type="button"
+                      className="hud-btn active"
+                      style={{ padding: "9px 6px", fontSize: 10, flexDirection: "column", gap: 3 }}
+                      onClick={() => {
+                        buzz();
+                        setDrawerOpen(false);
+                        window.__onCarBluetoothEvent?.({ connected: true, device: "V.E.C.T.O.R. AUTO v3" });
+                      }}
+                    >
+                      <span>🚗</span><span>Araç Modu</span>
+                    </button>
+                    <button
+                      type="button"
+                      className="hud-btn ultron"
+                      style={{ padding: "9px 6px", fontSize: 10, flexDirection: "column", gap: 3 }}
+                      onClick={() => {
+                        buzz();
+                        setDrawerOpen(false);
+                        onTriggerClash?.();
+                      }}
+                    >
+                      <span>⚔️</span><span>Kapışma</span>
+                    </button>
+                    <button
+                      type="button"
+                      className={`hud-btn ${torchOn ? "active" : ""}`}
+                      style={{ padding: "9px 6px", fontSize: 10, flexDirection: "column", gap: 3 }}
+                      onClick={() => {
+                        buzz();
+                        const next = !torchOn;
+                        setTorchOn(next);
+                        window.AndroidJarvis?.setFlashlight?.(next);
+                      }}
+                    >
+                      <span>🔦</span><span>{torchOn ? "Fener Açık" : "Fener"}</span>
+                    </button>
+                    <button
+                      type="button"
+                      className="hud-btn"
+                      style={{ padding: "9px 6px", fontSize: 10, flexDirection: "column", gap: 3 }}
+                      onClick={() => {
+                        buzz();
+                        const modes = ["normal", "vibrate", "silent"];
+                        const nextIdx = (ringerIdx + 1) % 3;
+                        setRingerIdx(nextIdx);
+                        window.AndroidJarvis?.setRingerMode?.(modes[nextIdx]);
+                      }}
+                    >
+                      <span>🔊</span><span>{["Sesli", "Titreşim", "Sessiz"][ringerIdx]}</span>
+                    </button>
+                    {!pcOnline ? (
+                      <button
+                        type="button"
+                        className="hud-btn emerald"
+                        style={{ padding: "9px 6px", fontSize: 10, flexDirection: "column", gap: 3 }}
+                        onClick={() => { setDrawerOpen(false); triggerWake(); }}
+                      >
+                        <span>⚡</span><span>PC Aç</span>
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        className="hud-btn"
+                        style={{ padding: "9px 6px", fontSize: 10, flexDirection: "column", gap: 3 }}
+                        onClick={() => {
+                          setDrawerOpen(false);
+                          if (geminiLive?.connected) geminiLive.toggleLiveScreenVision();
+                          else onSendCommand("Ekranıma bak, ekranda ne var?", "mobile");
+                        }}
+                      >
+                        <span>👁️</span><span>PC Ekran</span>
+                      </button>
+                    )}
+                    {[
+                      { ico: "🏠", lbl: "Eve Dönüş", cmd: "Eve gidiyorum" },
+                      { ico: "💵", lbl: "Dolar/Altın", cmd: "Dolar, euro, gram altın ve bitcoin kaç oldu?" },
+                      { ico: "🗺️", lbl: "3D Harita", cmd: "Kadıköy yol tarifi" },
+                      { ico: "🌤️", lbl: "Hava", cmd: "İstanbul hava durumu nasıl?" },
+                      { ico: "🌋", lbl: "Deprem", cmd: "Son depremler neler?" },
+                      { ico: "🔍", lbl: "Derin Ara", cmd: "Yapay zeka dünyasındaki son gelişmeleri internette derinlemesine araştır" },
+                    ].map((it) => (
+                      <button
+                        key={it.lbl}
+                        type="button"
+                        className="hud-btn"
+                        style={{ padding: "9px 6px", fontSize: 10, flexDirection: "column", gap: 3 }}
+                        onClick={() => {
+                          buzz();
+                          setDrawerOpen(false);
+                          onSendCommand(it.cmd, "mobile");
+                        }}
+                      >
+                        <span>{it.ico}</span><span>{it.lbl}</span>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              </div>
+            )}
           </div>
         )}
 

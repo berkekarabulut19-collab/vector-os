@@ -464,35 +464,63 @@ function speakNativeOrBrowserFallback(cleaned, chip = "jarvis", onStart, onEnd) 
 
 async function speakZeroKeyNeuralTts(cleaned, chip = "jarvis", onStart, onEnd) {
   const ch = String(chip || "jarvis").toLowerCase();
-  const sample = trimForSpeech(cleaned, 480);
-  // Zero-API-key free neural voice via StreamElements / Google Translate neural fallback with WebAudio Cinema DSP!
-  const voiceId = ch === "friday" ? "Filiz" : "Filiz";
-  const urls = [
-    `https://api.streamelements.com/kappa/v2/speech?voice=${voiceId}&text=${encodeURIComponent(sample)}`,
-  ];
-  for (const url of urls) {
+  const raw = trimForSpeech(cleaned, 680);
+  // Sentence-by-sentence streaming so sentence #1 plays immediately!
+  const chunks = raw
+    .split(/(?<=[.!?])\s+/)
+    .map((s) => s.trim())
+    .filter(Boolean)
+    .slice(0, 4);
+  if (!chunks.length) return false;
+
+  const fetchAudioBlob = async (sentence) => {
     try {
       const ctrl = new AbortController();
       const tid = setTimeout(() => ctrl.abort(), 3200);
+      const url = `https://api.streamelements.com/kappa/v2/speech?voice=Filiz&text=${encodeURIComponent(sentence)}`;
       const r = await fetch(url, { signal: ctrl.signal });
       clearTimeout(tid);
-      if (!r.ok) continue;
+      if (!r.ok) return null;
       const blob = await r.blob();
-      if (!blob || blob.size < 800) continue;
+      return blob && blob.size >= 800 ? blob : null;
+    } catch {
+      return null;
+    }
+  };
+
+  let started = false;
+  let nextPromise = fetchAudioBlob(chunks[0]);
+  for (let i = 0; i < chunks.length; i++) {
+    const blob = await nextPromise;
+    nextPromise = i + 1 < chunks.length ? fetchAudioBlob(chunks[i + 1]) : null;
+    if (!blob) {
+      if (!started) return false;
+      break;
+    }
+    const ok = await new Promise((resolve) => {
       const objUrl = URL.createObjectURL(blob);
       const audio = new Audio(objUrl);
       audio.playbackRate = ch === "ultron" ? 0.84 : ch === "friday" ? 1.08 : 0.96;
       audio.preservesPitch = ch === "friday";
-      audio.onplay = () => onStart && onStart();
-      const done = () => {
-        try { URL.revokeObjectURL(objUrl); } catch {}
-        onEnd && onEnd();
+      audio.onplay = () => {
+        if (!started) {
+          started = true;
+          onStart && onStart();
+        }
       };
-      audio.onended = done;
-      audio.onerror = done;
-      await audio.play();
-      return true;
-    } catch {}
+      const done = (v) => {
+        try { URL.revokeObjectURL(objUrl); } catch {}
+        resolve(v);
+      };
+      audio.onended = () => done(true);
+      audio.onerror = () => done(false);
+      audio.play().catch(() => done(false));
+    });
+    if (!ok && !started) return false;
+  }
+  if (started) {
+    onEnd && onEnd();
+    return true;
   }
   return false;
 }
@@ -573,6 +601,9 @@ export function executeClientAction(act) {
       }
       if (t === "reply_notification" && typeof window.AndroidJarvis.replyToNotification === "function") {
         return window.AndroidJarvis.replyToNotification(String(act.sender || ""), String(act.reply || ""));
+      }
+      if (t === "play_music" && typeof window.AndroidJarvis.playMusicQuery === "function") {
+        return window.AndroidJarvis.playMusicQuery(String(act.query || ""), String(act.app || "spotify"));
       }
     } catch {}
   } else {
@@ -709,6 +740,27 @@ export function tryLocalPhoneAction(text) {
     if (mNav) {
       executeClientAction({ type: "navigation", destination: mNav[1].trim() });
       return `${mNav[1].trim()} için navigasyon başlatıldı kral.`;
+    }
+    const mNear = low.match(/en yakın\s+(benzin\w*|eczane|hastane|market|atm|kafe|otopark)/);
+    if (mNear) {
+      executeClientAction({ type: "navigation", destination: `en yakın ${mNear[1]}` });
+      return `En yakın ${mNear[1]} için rota başlatıldı kral.`;
+    }
+    const mMusic = low.match(/^(?:(spotify|youtube)(?:'?[dt][ae]n?)?\s+)?(.+?)\s+(?:şarkısını\s+)?(?:çal|oynat)$/);
+    if (mMusic) {
+      const app = mMusic[1] || "spotify";
+      const q = mMusic[2].replace(/^(?:bana|lütfen|hemen)\s+/, "").trim();
+      if (q.length >= 2) {
+        executeClientAction({ type: "play_music", query: q, app });
+        return `${app === "youtube" ? "YouTube" : "Spotify"} üzerinden "${q}" başlatılıyor kral.`;
+      }
+    }
+    if (/(eve gidiyorum|eve dönüyorum|eve geçiyorum)/.test(low)) {
+      const home = localStorage.getItem("vector_home_addr") || "Ev";
+      window.__onCarBluetoothEvent?.({ connected: true, device: "Eve Dönüş Makrosu" });
+      executeClientAction({ type: "navigation", destination: home });
+      window.AndroidJarvis?.sendPhoneMediaKey?.("play_pause");
+      return `Eve dönüş makrosu devrede kral: V.E.C.T.O.R. AUTO kokpiti açıldı, ${home} rotası ve müzik başlatıldı.`;
     }
   }
 
@@ -1368,7 +1420,7 @@ export async function fetchStandaloneHoloRoute(destination, origin = "") {
   }
 }
 
-export const APP_CLIENT_VERSION = "20.0.0";
+export const APP_CLIENT_VERSION = "21.0.0";
 export const GITHUB_REPO = "berkekarabulut19-collab/vector-os";
 
 export async function checkGitHubUpdate() {
