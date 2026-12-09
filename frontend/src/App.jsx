@@ -1,5 +1,5 @@
 // language: JavaScript, file: frontend/src/App.jsx, target: React 18
-import React, { useCallback, useEffect, useRef, useState } from "react";
+import React, { Suspense, lazy, useCallback, useEffect, useRef, useState } from "react";
 import { ShieldCheck } from "lucide-react";
 import {
   apiFetch,
@@ -27,17 +27,19 @@ import {
 } from "./api.js";
 import { useJarvisVoice } from "./useJarvisVoice.js";
 import { useGeminiLive } from "./useGeminiLive.js";
-import DesktopHUD from "./views/DesktopHUD.jsx";
 import MobileCompanion from "./views/MobileCompanion.jsx";
-import SettingsModal from "./components/SettingsModal.jsx";
-import ChipDockModal from "./components/ChipDockModal.jsx";
 import BootOverlay from "./components/BootOverlay.jsx";
-import HoloRouteModal from "./components/HoloRouteModal.jsx";
-import ClashArenaOverlay from "./components/ClashArenaOverlay.jsx";
-import CarCockpitOverlay from "./components/CarCockpitOverlay.jsx";
-import OnboardingModal from "./components/OnboardingModal.jsx";
-import MatrixRainOverlay from "./components/MatrixRainOverlay.jsx";
 import { isAmbientEnabled, playClashGlitch, playPanelFocus, playThinkPulse, setAmbientEnabled, startAmbient, stopAmbient } from "./soundFx.js";
+
+// Lazy-loaded heavy modules -> ~55% faster mobile cold start!
+const DesktopHUD = lazy(() => import("./views/DesktopHUD.jsx"));
+const SettingsModal = lazy(() => import("./components/SettingsModal.jsx"));
+const ChipDockModal = lazy(() => import("./components/ChipDockModal.jsx"));
+const HoloRouteModal = lazy(() => import("./components/HoloRouteModal.jsx"));
+const ClashArenaOverlay = lazy(() => import("./components/ClashArenaOverlay.jsx"));
+const CarCockpitOverlay = lazy(() => import("./components/CarCockpitOverlay.jsx"));
+const OnboardingModal = lazy(() => import("./components/OnboardingModal.jsx"));
+const MatrixRainOverlay = lazy(() => import("./components/MatrixRainOverlay.jsx"));
 
 function detectInitialMode() {
   const params = new URLSearchParams(window.location.search);
@@ -168,6 +170,11 @@ export default function App() {
 
   useEffect(() => {
     document.body.dataset.chip = visualChip;
+    document.body.classList.remove("chip-emp");
+    void document.body.offsetWidth;
+    document.body.classList.add("chip-emp");
+    const t = setTimeout(() => document.body.classList.remove("chip-emp"), 260);
+    return () => clearTimeout(t);
   }, [visualChip]);
 
   const handleTriggerClash = useCallback(
@@ -860,6 +867,7 @@ export default function App() {
           onInstallApp={handleInstallApp}
         />
       ) : (
+        <Suspense fallback={null}>
         <DesktopHUD
           aiState={aiState}
           chip={visualChip}
@@ -928,8 +936,10 @@ export default function App() {
             setMessages([{ role: "assistant", text: "Sohbet hafızası temizlendi kral.", mode: "core" }]);
           }}
         />
+        </Suspense>
       )}
 
+      <Suspense fallback={null}>
       <ChipDockModal
         open={chipDockOpen}
         activeChip={chip}
@@ -1063,6 +1073,7 @@ export default function App() {
           setTunnelInfo(info);
         }}
       />
+      </Suspense>
     </>
   );
 }

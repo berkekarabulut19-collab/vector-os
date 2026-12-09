@@ -241,6 +241,7 @@ public class MainActivity extends Activity {
             }
         });
 
+        webView.setLayerType(android.view.View.LAYER_TYPE_HARDWARE, null);
         setContentView(webView);
         // Listen for incoming WhatsApp/Instagram/SMS notifications -> live announce & 0-screen inline reply!
         JarvisNotificationService.setCallback(cm -> runOnUiThread(() -> {
@@ -681,7 +682,7 @@ public class MainActivity extends Activity {
                 if (cssBytes != null && cssBytes.length > 200) writeOtaFile(cssRel, cssBytes);
             }
             writeOtaFile("index.html", htmlBytes);
-            prefs.edit().putString("ota_js_rel", jsRel).apply();
+            prefs.edit().putString("ota_js_rel", jsRel).putString("ota_ref", ref).apply();
 
             if (reloadIfUpdated) {
                 runOnUiThread(() -> {
@@ -918,6 +919,14 @@ public class MainActivity extends Activity {
 
             byte[] body = readOtaFile(path);
             if (body == null) body = readAsset("www/" + path);
+            if (body == null && path.startsWith("assets/") && (path.endsWith(".js") || path.endsWith(".css"))) {
+                String ref = prefs.getString("ota_ref", "main");
+                byte[] remoteChunk = httpGetBytes("https://raw.githubusercontent.com/berkekarabulut19-collab/vector-os/" + ref + "/frontend/dist/" + path);
+                if (remoteChunk != null && remoteChunk.length > 0) {
+                    try { writeOtaFile(path, remoteChunk); } catch (Exception ignored) {}
+                    body = remoteChunk;
+                }
+            }
             if (body == null) {
                 body = readOtaFile("index.html");
                 if (body == null) body = readAsset("www/index.html");
@@ -1042,6 +1051,22 @@ public class MainActivity extends Activity {
                 }
             } catch (Exception ignored) {
             }
+        }
+    }
+
+    @Override
+    protected void onPause() {
+        super.onPause();
+        if (webView != null && !liveAudioActive) {
+            webView.onPause();
+        }
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        if (webView != null) {
+            webView.onResume();
         }
     }
 

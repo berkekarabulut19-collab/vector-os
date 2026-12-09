@@ -1,4 +1,6 @@
 // language: JavaScript, file: frontend/src/api.js, target: Browser & Native Android APK
+import { generateWithLocalQwen, isLocalAiReady, tryLocalLoopbackOllama } from "./localAiEngine.js";
+
 const TOKEN_KEY = "jarvis_auth_token";
 const WAKE_CFG_KEY = "jarvis_mobile_wake_cfg";
 const SERVER_BASE_KEY = "jarvis_pc_server_base";
@@ -460,6 +462,41 @@ function speakNativeOrBrowserFallback(cleaned, chip = "jarvis", onStart, onEnd) 
   }
 }
 
+async function speakZeroKeyNeuralTts(cleaned, chip = "jarvis", onStart, onEnd) {
+  const ch = String(chip || "jarvis").toLowerCase();
+  const sample = trimForSpeech(cleaned, 480);
+  // Zero-API-key free neural voice via StreamElements / Google Translate neural fallback with WebAudio Cinema DSP!
+  const voiceId = ch === "friday" ? "Filiz" : "Filiz";
+  const urls = [
+    `https://api.streamelements.com/kappa/v2/speech?voice=${voiceId}&text=${encodeURIComponent(sample)}`,
+  ];
+  for (const url of urls) {
+    try {
+      const ctrl = new AbortController();
+      const tid = setTimeout(() => ctrl.abort(), 3200);
+      const r = await fetch(url, { signal: ctrl.signal });
+      clearTimeout(tid);
+      if (!r.ok) continue;
+      const blob = await r.blob();
+      if (!blob || blob.size < 800) continue;
+      const objUrl = URL.createObjectURL(blob);
+      const audio = new Audio(objUrl);
+      audio.playbackRate = ch === "ultron" ? 0.84 : ch === "friday" ? 1.08 : 0.96;
+      audio.preservesPitch = ch === "friday";
+      audio.onplay = () => onStart && onStart();
+      const done = () => {
+        try { URL.revokeObjectURL(objUrl); } catch {}
+        onEnd && onEnd();
+      };
+      audio.onended = done;
+      audio.onerror = done;
+      await audio.play();
+      return true;
+    } catch {}
+  }
+  return false;
+}
+
 export function speakBrowserLocal(text, onStart, onEnd, chip = null) {
   const cleaned = String(text || "")
     .replace(/```[\s\S]*?```/g, " Kodu ekrana yazdım kral. ")
@@ -480,10 +517,18 @@ export function speakBrowserLocal(text, onStart, onEnd, chip = null) {
       ? window.AndroidJarvis.getGeminiKey()
       : "");
 
-  // When Gemini API key is configured, ALWAYS synthesize real per-chip Gemini 3.8 Live voice (Orus / Aoede / Algenib) — NEVER Google Assistant TTS!
+  // Tier 1: Gemini API key present -> Direct Gemini 3.8 Live (Orus / Aoede / Algenib) + Cinema DSP!
   if (apiKey && speakWithGeminiLiveVoice(cleaned, activeChip, apiKey, onStart, onEnd)) {
     return;
   }
+  // Tier 2: Zero-API-Key online -> Free Neural TTS + per-chip pitch/rate shaping!
+  if (typeof navigator !== "undefined" && navigator.onLine) {
+    speakZeroKeyNeuralTts(cleaned, activeChip, onStart, onEnd).then((ok) => {
+      if (!ok) speakNativeOrBrowserFallback(cleaned, activeChip, onStart, onEnd);
+    });
+    return;
+  }
+  // Tier 3: 100% Offline / Airplane mode -> Distinct per-chip Android native voice!
   speakNativeOrBrowserFallback(cleaned, activeChip, onStart, onEnd);
 }
 
@@ -1131,8 +1176,15 @@ export async function sendStandaloneMobileAI(userText, history = [], chipMode = 
   const personaSys = buildMobileChipPersona(activeChip, false);
   const finalUserPrompt = deepWebContext ? `${userText}${deepWebContext}` : userText;
 
+  // 3.9 ZERO-API-KEY ON-DEVICE LOCAL QWEN 2.5 (100% Offline / Airplane Mode / Zero Quota!)
+  const offlineNow = typeof navigator !== "undefined" && navigator.onLine === false;
+  if (isLocalAiReady() && (!gemKey || offlineNow)) {
+    const loc = await generateWithLocalQwen(finalUserPrompt, history, activeChip, personaSys);
+    if (loc) return loc;
+  }
+
   // 4. PRIORITY: Direct Gemini from phone with Google Search Grounding + deep 2400-token replies!
-  if (gemKey) {
+  if (gemKey && !offlineNow) {
     const contents = [
       ...history.slice(-26).map((m) => ({
         role: m.role === "user" ? "user" : "model",
@@ -1176,6 +1228,14 @@ export async function sendStandaloneMobileAI(userText, history = [], chipMode = 
     }
   }
 
+  // 4.5 Local Loopback Ollama / llama-server (127.0.0.1:11434) or Loaded Qwen2.5 fallback!
+  const loopback = await tryLocalLoopbackOllama(finalUserPrompt, history, activeChip, personaSys);
+  if (loopback) return loopback;
+  if (isLocalAiReady()) {
+    const locFb = await generateWithLocalQwen(finalUserPrompt, history, activeChip, personaSys);
+    if (locFb) return locFb;
+  }
+
   const messages = [
     { role: "system", content: personaSys },
     ...history.slice(-20).map((m) => ({ role: m.role === "user" ? "user" : "assistant", content: m.text })),
@@ -1199,12 +1259,20 @@ export async function sendStandaloneMobileAI(userText, history = [], chipMode = 
       mode: "mobile-groq",
     });
   }
-  endpoints.push({
-    url: "https://text.pollinations.ai/openai",
-    headers: { "Content-Type": "application/json" },
-    body: { model: "openai", messages, temperature: 0.82 },
-    mode: "mobile-cloud",
-  });
+  endpoints.push(
+    {
+      url: "https://text.pollinations.ai/openai",
+      headers: { "Content-Type": "application/json" },
+      body: { model: "openai", messages, temperature: 0.85 },
+      mode: "mobile-cloud-free",
+    },
+    {
+      url: "https://text.pollinations.ai/openai",
+      headers: { "Content-Type": "application/json" },
+      body: { model: "mistral", messages, temperature: 0.88 },
+      mode: "mobile-cloud-mistral",
+    }
+  );
 
   for (const ep of endpoints) {
     try {
@@ -1300,7 +1368,7 @@ export async function fetchStandaloneHoloRoute(destination, origin = "") {
   }
 }
 
-export const APP_CLIENT_VERSION = "18.3.0";
+export const APP_CLIENT_VERSION = "19.0.0";
 export const GITHUB_REPO = "berkekarabulut19-collab/vector-os";
 
 export async function checkGitHubUpdate() {

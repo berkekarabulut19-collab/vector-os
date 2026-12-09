@@ -33,6 +33,7 @@ import InAppBrowser from "../components/InAppBrowser.jsx";
 import PcControlCenter from "../components/PcControlCenter.jsx";
 import MobileSuperHub from "../components/MobileSuperHub.jsx";
 import { apiFetch, executeDirectTool, fireDirectMobileWake, getWakeConfig, isNativeAndroid, voicePlayer } from "../api.js";
+import { getLocalAiStatus, initLocalQwenEngine, subscribeLocalAiStatus } from "../localAiEngine.js";
 
 export default function MobileCompanion({
   pcOnline = true,
@@ -65,9 +66,13 @@ export default function MobileCompanion({
   const [torchOn, setTorchOn] = useState(false);
   const [ringerIdx, setRingerIdx] = useState(0); // 0=normal, 1=vibrate, 2=silent
   const [battery, setBattery] = useState(null);
+  const [localAi, setLocalAi] = useState(() => getLocalAiStatus());
+
+  useEffect(() => subscribeLocalAiStatus(setLocalAi), []);
 
   useEffect(() => {
     const readBat = () => {
+      if (document.hidden) return;
       try {
         if (window.AndroidJarvis?.getBatteryJson) {
           const b = JSON.parse(window.AndroidJarvis.getBatteryJson());
@@ -76,7 +81,7 @@ export default function MobileCompanion({
       } catch {}
     };
     readBat();
-    const t = setInterval(readBat, 20000);
+    const t = setInterval(readBat, 25000);
     return () => clearInterval(t);
   }, []);
 
@@ -224,7 +229,7 @@ export default function MobileCompanion({
             {customChipNames[chip] || (chip === "ultron" ? "V.O.I.D." : chip === "friday" ? "N.O.V.A." : "V.E.C.T.O.R.")}
           </span>
           <span className="hud-badge" style={{ fontSize: 9, padding: "2px 6px", flexShrink: 0 }}>
-            {pcOnline ? (geminiLive?.connected ? "LIVE" : "PC") : geminiLive?.connected ? "LIVE" : "v18.3"}
+            {pcOnline ? (geminiLive?.connected ? "LIVE" : "PC") : geminiLive?.connected ? "LIVE" : "v19.0"}
           </span>
         </div>
 
@@ -328,6 +333,26 @@ export default function MobileCompanion({
                 }}
               >
                 <Swords size={12} /> Kapışma
+              </button>
+              <button
+                type="button"
+                className={`hud-btn ${localAi.ready ? "emerald" : localAi.loading ? "active" : ""}`}
+                style={{ padding: "5px 9px", fontSize: 10 }}
+                disabled={localAi.loading}
+                onClick={async () => {
+                  buzz();
+                  if (localAi.ready) {
+                    notify("Yerel Qwen2.5 Offline AI aktif — key'siz/internetsiz çalışır!");
+                    return;
+                  }
+                  notify("Yerel Qwen2.5-1.5B telefona yükleniyor...");
+                  const ok = await initLocalQwenEngine(false);
+                  if (ok) notify("Qwen2.5 Offline AI hazır! Uçak modunda bile çalışır.");
+                  else if (getLocalAiStatus().error) notify(getLocalAiStatus().error);
+                }}
+                title="0 API Key • Cihaz-İçi Offline Qwen2.5-1.5B AI"
+              >
+                🧠 {localAi.ready ? "Qwen2.5 OK" : localAi.loading ? `Qwen %${localAi.progress}` : "Offline AI"}
               </button>
               {typeof window !== "undefined" &&
                 window.AndroidJarvis?.openAccessibilitySettings &&
