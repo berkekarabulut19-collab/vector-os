@@ -189,7 +189,12 @@ export default function JarvisCoreCanvas({
     const canvas = canvasRef.current;
     if (!canvas) return;
     const isMobile = window.innerWidth < 860;
-    const dpr = Math.min(window.devicePixelRatio || 1, isMobile ? 1.5 : 2);
+    const isLowEnd =
+      isMobile &&
+      ((typeof navigator !== "undefined" && Number(navigator.deviceMemory || 6) <= 4) ||
+        (typeof navigator !== "undefined" && Number(navigator.hardwareConcurrency || 8) <= 4));
+    const dpr = isLowEnd ? 1.0 : Math.min(window.devicePixelRatio || 1, isMobile ? 1.45 : 2);
+    const frameIntervalMs = isLowEnd ? 26 : 16;
     canvas.width = Math.round(size * dpr);
     canvas.height = Math.round(size * dpr);
 
@@ -248,7 +253,7 @@ export default function JarvisCoreCanvas({
       const renderGl = (now) => {
         rafId = requestAnimationFrame(renderGl);
         if (document.hidden) return;
-        if (now - lastDraw < 16) return;
+        if (now - lastDraw < frameIntervalMs) return;
         lastDraw = now;
 
         const pal = getPalette(chipRef.current, stateRef.current);

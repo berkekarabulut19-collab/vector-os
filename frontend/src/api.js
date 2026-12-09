@@ -1361,9 +1361,9 @@ export async function sendStandaloneMobileAI(userText, history = [], chipMode = 
   const personaSys = buildMobileChipPersona(activeChip, false);
   const finalUserPrompt = `${userText}${localRag}${deepWebContext}`;
 
-  // 3.9 ZERO-API-KEY ON-DEVICE LOCAL QWEN 2.5 (100% Offline / Airplane Mode / Zero Quota!)
+  // 3.9 ZERO-API-KEY ON-DEVICE LOCAL QWEN 2.5 (Used automatically when OFFLINE / Airplane mode — online ALWAYS uses full flagship cloud intelligence even on low-end phones!)
   const offlineNow = typeof navigator !== "undefined" && navigator.onLine === false;
-  if (isLocalAiReady() && (!gemKey || offlineNow)) {
+  if (isLocalAiReady() && offlineNow) {
     const loc = await generateWithLocalQwen(finalUserPrompt, history, activeChip, personaSys);
     if (loc) return loc;
   }
@@ -1665,7 +1665,7 @@ export async function fetchStandaloneHoloRoute(destination, origin = "", profile
   }
 }
 
-export const APP_CLIENT_VERSION = "26.1.0";
+export const APP_CLIENT_VERSION = "26.2.0";
 export const GITHUB_REPO = "berkekarabulut19-collab/vector-os";
 
 export async function checkGitHubUpdate() {

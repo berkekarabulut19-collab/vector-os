@@ -117,9 +117,9 @@ export async function initLocalQwenEngine(useLite = false) {
   }
 }
 
-// Silently warm up already-cached offline model on launch (zero user clicks!)
-if (typeof window !== "undefined" && hasSavedLocalModel()) {
-  setTimeout(() => { initLocalQwenEngine(false).catch(() => {}); }, 2500);
+// Silently warm up already-cached offline model on launch ONLY on >=6GB RAM phones (never bloat low-RAM devices!)
+if (typeof window !== "undefined" && hasSavedLocalModel() && Number(navigator.deviceMemory || 6) >= 6) {
+  setTimeout(() => { initLocalQwenEngine(false).catch(() => {}); }, 2800);
 }
 
 function buildFewShotForChip(chip) {

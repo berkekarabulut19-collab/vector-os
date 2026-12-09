@@ -29,9 +29,12 @@ export default function LiveVoiceWave({ state = "idle", chip = "jarvis", micLeve
     let phase = 0;
     let last = 0;
 
+    const isLowEnd = typeof navigator !== "undefined" && Number(navigator.deviceMemory || 6) <= 4;
+    const minInterval = isLowEnd ? 34 : 22;
+
     const draw = (now) => {
       raf = requestAnimationFrame(draw);
-      if (document.hidden || now - last < 22) return;
+      if (document.hidden || now - last < minInterval) return;
       last = now;
       phase += 0.14;
 
