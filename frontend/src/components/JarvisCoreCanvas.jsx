@@ -194,9 +194,15 @@ export default function JarvisCoreCanvas({
       ((typeof navigator !== "undefined" && Number(navigator.deviceMemory || 6) <= 4) ||
         (typeof navigator !== "undefined" && Number(navigator.hardwareConcurrency || 8) <= 4));
     const dpr = isLowEnd ? 1.0 : Math.min(window.devicePixelRatio || 1, isMobile ? 1.45 : 2);
-    const frameIntervalMs = isLowEnd ? 26 : 16;
+    const frameIntervalMs = isLowEnd ? 32 : 16;
     canvas.width = Math.round(size * dpr);
     canvas.height = Math.round(size * dpr);
+
+    const onContextLost = (e) => {
+      e.preventDefault();
+      cancelAnimationFrame(rafId);
+    };
+    canvas.addEventListener("webglcontextlost", onContextLost, false);
 
     let rafId = 0;
     let t = 0;
@@ -307,6 +313,7 @@ export default function JarvisCoreCanvas({
       rafId = requestAnimationFrame(renderGl);
       return () => {
         cancelAnimationFrame(rafId);
+        canvas.removeEventListener("webglcontextlost", onContextLost);
         try {
           gl.deleteBuffer(buf);
           gl.deleteProgram(prog);

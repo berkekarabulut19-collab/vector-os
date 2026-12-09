@@ -1057,6 +1057,16 @@ public class MainActivity extends Activity {
     }
 
     @Override
+    public void onTrimMemory(int level) {
+        super.onTrimMemory(level);
+        if (level >= TRIM_MEMORY_RUNNING_LOW && webView != null) {
+            runOnUiThread(() -> {
+                try { webView.clearCache(false); } catch (Exception ignored) {}
+            });
+        }
+    }
+
+    @Override
     protected void onPause() {
         super.onPause();
         if (webView != null && !liveAudioActive) {

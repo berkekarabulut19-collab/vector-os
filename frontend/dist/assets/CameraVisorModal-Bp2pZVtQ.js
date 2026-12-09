@@ -1,4 +1,4 @@
-import{c as B,r as s,j as e,R as M,X as F,o as I,ae as T,a7 as D}from"./index-B2eHK98l.js";import{S as U}from"./sparkles-BOMFKmST.js";/**
+import{c as B,r as s,j as e,R as M,X as F,o as I,ae as T,a7 as D}from"./index-Ce49ecBh.js";import{S as U}from"./sparkles-BPG1XvPJ.js";/**
  * @license lucide-react v0.460.0 - ISC
  *
  * This source code is licensed under the ISC license.
