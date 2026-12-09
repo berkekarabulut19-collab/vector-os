@@ -248,7 +248,7 @@ export default function MobileCompanion({
               {customChipNames[chip] || (chip === "ultron" ? "V.O.I.D." : chip === "friday" ? "N.O.V.A." : "V.E.C.T.O.R.")}
             </span>
             <span className="hud-badge" style={{ fontSize: 8.5, padding: "2px 6px", flexShrink: 0, borderRadius: 999 }}>
-              {geminiLive?.connected ? "LIVE" : pcOnline ? "PC" : "v21.0"}
+              {geminiLive?.connected ? "LIVE" : pcOnline ? "PC" : "v22.0"}
             </span>
             {battery && (
               <span className="mono" style={{ fontSize: 9.5, color: "#94a3b8", flexShrink: 0 }}>
@@ -468,7 +468,7 @@ export default function MobileCompanion({
                 >
                   <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
                     <span className="mono" style={{ fontSize: 11, fontWeight: 800, color: "var(--cyan)", letterSpacing: "0.16em" }}>
-                      KONTROL MERKEZİ · v21.0
+                      KONTROL MERKEZİ · v22.0
                     </span>
                     <button className="hud-btn" style={{ padding: "4px 7px", borderRadius: 999 }} onClick={() => setDrawerOpen(false)}>
                       <X size={13} />

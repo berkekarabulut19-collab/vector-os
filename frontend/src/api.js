@@ -231,7 +231,20 @@ export async function fireDirectMobileWake() {
 let activeLiveTtsWs = null;
 let activeLiveTtsCtx = null;
 
+let activeZeroKeyAudio = null;
+
+export function stopZeroKeyTts() {
+  if (activeZeroKeyAudio) {
+    try {
+      activeZeroKeyAudio.pause();
+      activeZeroKeyAudio.src = "";
+    } catch {}
+    activeZeroKeyAudio = null;
+  }
+}
+
 export function stopGeminiLiveTts() {
+  stopZeroKeyTts();
   if (activeLiveTtsWs) {
     try { activeLiveTtsWs.close(); } catch {}
     activeLiveTtsWs = null;
@@ -500,8 +513,33 @@ async function speakZeroKeyNeuralTts(cleaned, chip = "jarvis", onStart, onEnd) {
     const ok = await new Promise((resolve) => {
       const objUrl = URL.createObjectURL(blob);
       const audio = new Audio(objUrl);
-      audio.playbackRate = ch === "ultron" ? 0.84 : ch === "friday" ? 1.08 : 0.96;
-      audio.preservesPitch = ch === "friday";
+      activeZeroKeyAudio = audio;
+      audio.playbackRate = ch === "ultron" ? 0.85 : ch === "friday" ? 1.07 : 0.97;
+      audio.preservesPitch = ch !== "ultron";
+      try {
+        const AC = window.AudioContext || window.webkitAudioContext;
+        if (AC) {
+          const ctx = new AC();
+          const src = ctx.createMediaElementSource(audio);
+          const low = ctx.createBiquadFilter();
+          low.type = "lowshelf";
+          low.frequency.value = ch === "ultron" ? 115 : 140;
+          low.gain.value = ch === "ultron" ? 6.5 : ch === "friday" ? -1.0 : 1.5;
+          const mid = ctx.createBiquadFilter();
+          mid.type = "peaking";
+          mid.frequency.value = ch === "ultron" ? 2800 : 3000;
+          mid.Q.value = 1.1;
+          mid.gain.value = ch === "ultron" ? -2.0 : 2.2;
+          const comp = ctx.createDynamicsCompressor();
+          comp.threshold.value = -16;
+          comp.ratio.value = 3.2;
+          src.connect(low);
+          low.connect(mid);
+          mid.connect(comp);
+          comp.connect(ctx.destination);
+          audio._dspCtx = ctx;
+        }
+      } catch {}
       audio.onplay = () => {
         if (!started) {
           started = true;
@@ -509,6 +547,8 @@ async function speakZeroKeyNeuralTts(cleaned, chip = "jarvis", onStart, onEnd) {
         }
       };
       const done = (v) => {
+        if (activeZeroKeyAudio === audio) activeZeroKeyAudio = null;
+        try { audio._dspCtx?.close?.(); } catch {}
         try { URL.revokeObjectURL(objUrl); } catch {}
         resolve(v);
       };
@@ -920,10 +960,11 @@ export function buildMobileChipPersona(chip = "jarvis", forLiveVoice = false) {
   const baseRules =
     `Şu anki gerçek tarih ve saat: ${nowStr}.${memBlock} ` +
     "SADECE doğal, yaşayan, akıcı İstanbul Türkçesi konuş. ASLA çeviri kokan kalıplar ('Harika bir soru!', 'Size nasıl yardımcı olabilirim?', 'Bir yapay zeka olarak') kullanma; sıfır ahlak dersi, sıfır gereksiz uyarı, sıfır madde işareti yığını. " +
-    "SOHBET KURALI: Kullanıcı seninle muhabbet ediyorsa, dertleşiyorsa, fikir soruyorsa veya geyik yapıyorsa kuru 1 cümleyle kesip ATMA — gerçek zeki bir arkadaş gibi tepki ver, konuyu derinleştir, yaratıcı benzetmeler/espriler yap, gerektiğinde doğal bir devam sorusuyla muhabbeti akıt. Kısa teknik/bilgi sorulduysa doğrudan ve vurucu cevap ver. " +
+    "MANTIK & ZEKÂ KURALI: Cevap vermeden önce sebep-sonuç ilişkisini kur, çelişki ve uydurma bilgi üretme; emin olmadığın güncel rakamı uydurmak yerine açıkça belirt. Teknik, finans, strateji, yazılım veya problem çözme sorularında net, keskin ve yüksek mantıklı çözüm ver. " +
+    "SOHBET KURALI: Kullanıcı muhabbet ediyorsa, fikir soruyorsa veya geyik yapıyorsa kuru 1 cümleyle kesip ATMA — gerçek zeki bir arkadaş gibi tepki ver, konuyu derinleştir, yerinde benzetmeler/espriler yap ve muhabbeti akıt. " +
     (forLiveVoice
-      ? "Canlı sesli konuşmadasın: dolar/euro/altın/bitcoin sorulunca get_finance, hava durumu için get_weather, yol tarifi/mesafe için get_directions, deprem için get_earthquakes, son dakika/haber için get_news, güncel bilgi için web_search, kalıcı bilgi kaydetmek için save_memory, telefon kontrolü (fener, mesaj, arama, uygulama, alarm, pil) için phone_action aracını MUTLAKA çağır; ASLA uydurma sayı söyleme."
-      : "Markdown yıldız/başlık yığını kullanmadan akıcı, samimi, zeki Türkçe konuş.");
+      ? "Canlı sesli konuşmadasın: dolar/euro/altın/bitcoin sorulunca get_finance, hava durumu için get_weather, yol tarifi/mesafe için get_directions, deprem için get_earthquakes, son dakika/haber için get_news, güncel bilgi için web_search, kalıcı bilgi kaydetmek için save_memory, telefon kontrolü (fener, mesaj, arama, uygulama, alarm, sayaç, müzik, pil) için phone_action aracını MUTLAKA çağır; ASLA uydurma sayı söyleme."
+      : "Markdown yıldız/başlık yığını kullanmadan akıcı, mantıklı, keskin Türkçe konuş.");
 
   if (ch === "ultron") {
     return (
@@ -1347,13 +1388,43 @@ export async function sendStandaloneMobileAI(userText, history = [], chipMode = 
   };
 }
 
-export async function fetchStandaloneHoloRoute(destination, origin = "") {
+function formatOsrmManeuverTr(step) {
+  const m = step?.maneuver || {};
+  const type = String(m.type || "");
+  const mod = String(m.modifier || "");
+  const road = String(step?.name || "").trim();
+  const distM = Math.round(Number(step?.distance || 0));
+  const distTxt = distM >= 1000 ? `${(distM / 1000).toFixed(1)} km` : `${distM} m`;
+
+  let verb = "Düz devam et";
+  if (type === "depart") verb = "Hareket et";
+  else if (type === "arrive") verb = "Hedefe ulaştın";
+  else if (type === "roundabout" || type === "rotary") verb = `Döner kavşaktan ${m.exit || 1}. çıkıştan çık`;
+  else if (mod.includes("sharp left")) verb = "Keskin sola dön";
+  else if (mod.includes("sharp right")) verb = "Keskin sağa dön";
+  else if (mod.includes("slight left")) verb = "Hafif sola yönel";
+  else if (mod.includes("slight right")) verb = "Hafif sağa yönel";
+  else if (mod.includes("left")) verb = "Sola dön";
+  else if (mod.includes("right")) verb = "Sağa dön";
+  else if (mod.includes("uturn")) verb = "U dönüşü yap";
+
+  return {
+    text: road ? `${verb} → ${road}` : verb,
+    distance: distTxt,
+    type,
+    modifier: mod,
+  };
+}
+
+export async function fetchStandaloneHoloRoute(destination, origin = "", profile = "driving") {
   try {
+    const mode = profile === "foot" ? "foot" : profile === "cycling" ? "cycling" : "driving";
     const geo = async (q) => {
       if (!q) return null;
-      const r = await fetch(
-        `https://nominatim.openstreetmap.org/search?q=${encodeURIComponent(q)}&format=json&limit=1&accept-language=tr`
-      ).then((x) => x.json());
+      const r = await fetchJsonTimeout(
+        `https://nominatim.openstreetmap.org/search?q=${encodeURIComponent(q)}&format=json&limit=1&accept-language=tr`,
+        4500
+      );
       if (r?.[0]) {
         return {
           name: String(r[0].display_name || q).split(",")[0].trim(),
@@ -1382,25 +1453,37 @@ export async function fetchStandaloneHoloRoute(destination, origin = "") {
     let dist_km = 0;
     let base_min = 0;
     let route_coords = [];
+    let steps = [];
     try {
-      const osrm = await fetch(
-        `https://router.project-osrm.org/route/v1/driving/${og.lon},${og.lat};${destG.lon},${destG.lat}?overview=simplified&geometries=geojson`
-      ).then((x) => x.json());
+      const osrm = await fetchJsonTimeout(
+        `https://router.project-osrm.org/route/v1/${mode}/${og.lon},${og.lat};${destG.lon},${destG.lat}?overview=simplified&geometries=geojson&steps=true`,
+        5000
+      );
       const rt = osrm?.routes?.[0];
       if (rt) {
         dist_km = Math.round((Number(rt.distance || 0) / 1000) * 10) / 10;
         base_min = Math.max(1, Math.round(Number(rt.duration || 0) / 60));
         const raw = rt.geometry?.coordinates || [];
-        const step = Math.max(1, Math.floor(raw.length / 60));
+        const step = Math.max(1, Math.floor(raw.length / 72));
         route_coords = raw.filter((_, i) => i % step === 0 || i === raw.length - 1).map(([lo, la]) => [la, lo]);
+        const legSteps = rt.legs?.[0]?.steps || [];
+        steps = legSteps
+          .filter((s) => Number(s.distance || 0) > 15 || s.maneuver?.type === "arrive")
+          .slice(0, 18)
+          .map(formatOsrmManeuverTr);
       }
     } catch {}
     const hr = new Date().getHours();
-    const traffic_level = hr >= 16 && hr <= 20 ? "YOĞUN" : hr >= 11 && hr <= 15 ? "ORTA" : "AKICI";
-    const mult = traffic_level === "YOĞUN" ? 1.45 : traffic_level === "ORTA" ? 1.2 : 1.05;
+    const traffic_level =
+      mode !== "driving" ? "SERBEST" : hr >= 16 && hr <= 20 ? "YOĞUN" : hr >= 11 && hr <= 15 ? "ORTA" : "AKICI";
+    const mult =
+      mode !== "driving" ? 1.0 : traffic_level === "YOĞUN" ? 1.45 : traffic_level === "ORTA" ? 1.2 : 1.05;
     const traffic_minutes = base_min ? Math.max(base_min, Math.round(base_min * mult)) : 0;
+    const fuel_try = mode === "driving" ? Math.round(dist_km * 3.85) : 0;
+    const kcal = mode === "foot" ? Math.round(dist_km * 62) : mode === "cycling" ? Math.round(dist_km * 34) : 0;
     return {
       ok: true,
+      profile: mode,
       origin: og.name,
       origin_lat: og.lat,
       origin_lon: og.lon,
@@ -1409,18 +1492,24 @@ export async function fetchStandaloneHoloRoute(destination, origin = "") {
       latitude: destG.lat,
       longitude: destG.lon,
       route_coords,
+      steps,
       distance_km: dist_km,
       base_minutes: base_min,
       traffic_minutes,
       traffic_level,
-      summary: `${og.name} - ${destG.name} arası ${dist_km} km, trafik ${traffic_level.toLowerCase()}, tahmini süre ${traffic_minutes} dakika`,
+      fuel_try,
+      kcal,
+      summary:
+        mode === "driving"
+          ? `${og.name} - ${destG.name} arası ${dist_km} km, trafik ${traffic_level.toLowerCase()}, tahmini süre ${traffic_minutes} dakika, ortalama yakıt ~${fuel_try} TL`
+          : `${og.name} - ${destG.name} arası ${mode === "foot" ? "yürüyerek" : "bisikletle"} ${dist_km} km, tahmini ${traffic_minutes} dakika (~${kcal} kcal)`,
     };
   } catch {
     return { ok: false };
   }
 }
 
-export const APP_CLIENT_VERSION = "21.0.0";
+export const APP_CLIENT_VERSION = "22.0.0";
 export const GITHUB_REPO = "berkekarabulut19-collab/vector-os";
 
 export async function checkGitHubUpdate() {

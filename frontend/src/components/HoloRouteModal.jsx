@@ -1,8 +1,24 @@
 // language: JavaScript, file: frontend/src/components/HoloRouteModal.jsx, target: React 18
-// Stark-Grade 3D Holographic Interactive Route, Satellite & Live Traffic Projection Overlay
+// HOLO-NAV v3 — Stark 3D Holographic Map: Turn-by-Turn Steps, 3 Modes (Car/Walk/Bike), Fuel/Kcal, Voice Briefing, Nearby POI Radar & Satellite Layer
 import React, { useMemo, useState } from "react";
-import { X, Navigation, MapPin, Clock, Activity, Search, Plus, Minus, Layers, Box, Compass } from "lucide-react";
-import { apiFetch, fetchStandaloneHoloRoute, isEmbeddedLocalOrigin, isNativeAndroid } from "../api.js";
+import {
+  X,
+  Navigation,
+  MapPin,
+  Clock,
+  Activity,
+  Search,
+  Plus,
+  Minus,
+  Layers,
+  Box,
+  Compass,
+  List,
+  Volume2,
+  Copy,
+  Flame,
+} from "lucide-react";
+import { executeClientAction, fetchStandaloneHoloRoute, isNativeAndroid, speakBrowserLocal } from "../api.js";
 
 function projectWebMercator(lat, lon, zoom) {
   const n = 2 ** zoom;
@@ -44,7 +60,10 @@ export default function HoloRouteModal({ routeData, chip = "jarvis", onUpdateRou
   const [zoomOffset, setZoomOffset] = useState(0);
   const [layer, setLayer] = useState("holo"); // holo | sat | dark
   const [tilt3d, setTilt3d] = useState(true);
+  const [showSteps, setShowSteps] = useState(false);
+  const [copied, setCopied] = useState(false);
 
+  const activeProfile = routeData?.profile || "driving";
   const accent = chip === "ultron" ? "#ff2a4a" : chip === "friday" ? "#ff9f1c" : "#00e5ff";
   const accentGlow =
     chip === "ultron"
@@ -105,18 +124,23 @@ export default function HoloRouteModal({ routeData, chip = "jarvis", onUpdateRou
 
     const toSvg = (la, lo) => {
       const p = projectWebMercator(la, lo, zoom);
-      return {
-        x: (p.x - leftX) * 256,
-        y: (p.y - topY) * 256,
-      };
+      return { x: (p.x - leftX) * 256, y: (p.y - topY) * 256 };
     };
 
     const svgPts = rawPts.map(([la, lo]) => toSvg(la, lo));
     const polyStr = svgPts.map((p) => `${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(" ");
-    const startPt = svgPts[0];
-    const endPt = svgPts[svgPts.length - 1];
-
-    return { zoom, baseTx, baseTy, tileCols, tileRows, totalW, totalH, polyStr, startPt, endPt };
+    return {
+      zoom,
+      baseTx,
+      baseTy,
+      tileCols,
+      tileRows,
+      totalW,
+      totalH,
+      polyStr,
+      startPt: svgPts[0],
+      endPt: svgPts[svgPts.length - 1],
+    };
   }, [routeData, zoomOffset]);
 
   if (!routeData || !geo) return null;
@@ -127,38 +151,38 @@ export default function HoloRouteModal({ routeData, chip = "jarvis", onUpdateRou
     : `${String(routeData.origin || "KONUM").toUpperCase()}  ➔  ${String(routeData.destination || "HEDEF").toUpperCase()}`;
 
   const lvl = String(routeData.traffic_level || "ORTA").toUpperCase();
-  const lvlColor = lvl.includes("YOĞUN") ? "#ff3b5c" : lvl.includes("AKICI") ? "#00f5a0" : "#ffb020";
+  const lvlColor = lvl.includes("YOĞUN") ? "#ff3b5c" : lvl.includes("AKICI") || lvl.includes("SERBEST") ? "#00f5a0" : "#ffb020";
 
   const etaClock = (() => {
     const mins = Number(routeData.traffic_minutes || routeData.base_minutes || 0);
     if (!mins) return "";
-    const d = new Date(Date.now() + mins * 60000);
-    return d.toLocaleTimeString("tr-TR", { hour: "2-digit", minute: "2-digit" });
+    return new Date(Date.now() + mins * 60000).toLocaleTimeString("tr-TR", { hour: "2-digit", minute: "2-digit" });
   })();
 
-  const handleQuickRoute = async (e) => {
-    e.preventDefault();
-    if (!query.trim() || loading) return;
+  const runRoute = async (destText, nextProfile = activeProfile) => {
+    if (!destText || loading) return;
     setLoading(true);
     setErrMsg("");
     try {
-      const res = isEmbeddedLocalOrigin()
-        ? await fetchStandaloneHoloRoute(query.trim())
-        : await apiFetch("/api/holo-route", {
-            method: "POST",
-            body: JSON.stringify({ destination: query.trim() }),
-          }).catch(() => fetchStandaloneHoloRoute(query.trim()));
+      const res = await fetchStandaloneHoloRoute(destText, "", nextProfile);
       if (res?.ok) {
         setZoomOffset(0);
         onUpdateRoute?.(res);
-        setQuery("");
       } else {
-        setErrMsg(`"${query.trim()}" haritada bulunamadı.`);
+        setErrMsg(`"${destText}" haritada bulunamadı.`);
       }
     } catch {
       setErrMsg("Rota hesaplanamadı, bağlantını kontrol et.");
     }
     setLoading(false);
+  };
+
+  const handleQuickRoute = async (e) => {
+    e.preventDefault();
+    if (!query.trim()) return;
+    const q = query.trim();
+    await runRoute(q, activeProfile);
+    setQuery("");
   };
 
   const openMapsNav = () => {
@@ -172,62 +196,73 @@ export default function HoloRouteModal({ routeData, chip = "jarvis", onUpdateRou
     }
   };
 
-  const cycleLayer = () => {
-    setLayer((prev) => (prev === "holo" ? "sat" : prev === "sat" ? "dark" : "holo"));
+  const speakBriefing = () => {
+    const firstTurns = Array.isArray(routeData.steps)
+      ? routeData.steps.slice(0, 3).map((s) => `${s.text} (${s.distance})`).join(". ")
+      : "";
+    const msg = `${routeData.summary || "Rota hazır"}. ${firstTurns}`;
+    speakBrowserLocal(msg, null, null, chip);
   };
+
+  const copyRoute = () => {
+    const txt = `${routeData.origin || "Konum"} -> ${routeData.destination || "Hedef"} | ${routeData.distance_km} km | ${routeData.traffic_minutes} dk | https://maps.google.com/?q=${routeData.latitude},${routeData.longitude}`;
+    executeClientAction({ type: "clipboard", text: txt });
+    try { navigator.clipboard?.writeText?.(txt); } catch {}
+    setCopied(true);
+    setTimeout(() => setCopied(false), 1800);
+  };
+
+  const stepsList = Array.isArray(routeData.steps) ? routeData.steps : [];
 
   return (
     <div
-      onClick={(e) => {
-        if (e.target === e.currentTarget) onClose?.();
-      }}
+      onClick={(e) => { if (e.target === e.currentTarget) onClose?.(); }}
       style={{
         position: "fixed",
         inset: 0,
         zIndex: 92,
-        background: "rgba(2, 6, 12, 0.78)",
-        backdropFilter: "blur(12px)",
+        background: "rgba(2, 6, 12, 0.82)",
         display: "flex",
         alignItems: "center",
         justifyContent: "center",
-        padding: 10,
+        padding: 8,
       }}
     >
       <div
         style={{
-          width: "min(960px, 97vw)",
-          maxHeight: "93vh",
+          width: "min(960px, 98vw)",
+          maxHeight: "94vh",
           display: "flex",
           flexDirection: "column",
           borderRadius: 16,
           overflow: "hidden",
-          background: "linear-gradient(160deg, rgba(4, 14, 24, 0.96), rgba(2, 7, 14, 0.98))",
+          background: "linear-gradient(160deg, rgba(4, 14, 24, 0.97), rgba(2, 7, 14, 0.99))",
           border: `1.5px solid ${accent}`,
-          boxShadow: `0 0 48px ${accentGlow}, inset 0 0 32px rgba(0, 229, 255, 0.08)`,
+          boxShadow: `0 0 48px ${accentGlow}`,
           position: "relative",
         }}
       >
-        {/* Holographic Header */}
+        {/* Header */}
         <div
           style={{
             display: "flex",
             alignItems: "center",
             justifyContent: "space-between",
-            padding: "10px 14px",
+            padding: "9px 12px",
             borderBottom: `1px solid ${accent}44`,
-            background: "rgba(0, 12, 22, 0.86)",
+            background: "rgba(0, 12, 22, 0.9)",
             gap: 8,
           }}
         >
-          <div style={{ display: "flex", alignItems: "center", gap: 9, minWidth: 0 }}>
-            <Compass size={17} color={accent} style={{ flexShrink: 0 }} />
+          <div style={{ display: "flex", alignItems: "center", gap: 8, minWidth: 0 }}>
+            <Compass size={16} color={accent} style={{ flexShrink: 0 }} />
             <div style={{ minWidth: 0 }}>
               <div
                 className="mono"
                 style={{
-                  fontSize: 12,
+                  fontSize: 11.5,
                   fontWeight: 800,
-                  letterSpacing: "0.14em",
+                  letterSpacing: "0.12em",
                   color: "#fff",
                   whiteSpace: "nowrap",
                   overflow: "hidden",
@@ -237,40 +272,92 @@ export default function HoloRouteModal({ routeData, chip = "jarvis", onUpdateRou
                 {titleText}
               </div>
               {routeData.address && (
-                <div
-                  style={{
-                    fontSize: 10,
-                    color: "#94a3b8",
-                    whiteSpace: "nowrap",
-                    overflow: "hidden",
-                    textOverflow: "ellipsis",
-                    maxWidth: 460,
-                  }}
-                >
+                <div style={{ fontSize: 9.5, color: "#94a3b8", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", maxWidth: 420 }}>
                   {routeData.address}
                 </div>
               )}
             </div>
           </div>
 
-          <div style={{ display: "flex", alignItems: "center", gap: 6, flexShrink: 0 }}>
+          <div style={{ display: "flex", alignItems: "center", gap: 5, flexShrink: 0 }}>
             <span
               className="mono"
               style={{
-                fontSize: 9.5,
+                fontSize: 9,
                 fontWeight: 800,
-                padding: "3px 8px",
+                padding: "3px 7px",
                 borderRadius: 99,
                 border: `1px solid ${lvlColor}`,
                 color: lvlColor,
                 background: `${lvlColor}1a`,
               }}
             >
-              TRAFİK: {lvl}
+              {lvl}
             </span>
-            <button className="hud-btn" style={{ padding: "5px 8px" }} onClick={onClose} title="Kapat">
+            <button className="hud-btn" style={{ padding: "5px 7px" }} onClick={speakBriefing} title="Rotayı Sesli Anlat">
+              <Volume2 size={13} />
+            </button>
+            <button className="hud-btn" style={{ padding: "5px 7px" }} onClick={copyRoute} title="Rotayı Kopyala">
+              <Copy size={13} />
+            </button>
+            <button className="hud-btn" style={{ padding: "5px 7px" }} onClick={onClose} title="Kapat">
               <X size={14} />
             </button>
+          </div>
+        </div>
+
+        {/* 3 Transport Modes + Nearby POI Radar Bar */}
+        <div
+          style={{
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "space-between",
+            gap: 6,
+            padding: "6px 12px",
+            background: "rgba(2, 10, 18, 0.92)",
+            borderBottom: `1px solid ${accent}26`,
+            overflowX: "auto",
+            flexShrink: 0,
+          }}
+        >
+          <div style={{ display: "flex", alignItems: "center", gap: 4, flexShrink: 0 }}>
+            {[
+              { id: "driving", lbl: "🚗 Araç" },
+              { id: "foot", lbl: "🚶 Yürüyüş" },
+              { id: "cycling", lbl: "🚲 Bisiklet" },
+            ].map((m) => (
+              <button
+                key={m.id}
+                type="button"
+                className={`hud-btn ${activeProfile === m.id ? "active" : ""}`}
+                style={{ padding: "4px 8px", fontSize: 10, borderRadius: 999 }}
+                disabled={loading}
+                onClick={() => runRoute(routeData.destination || "Kadıköy", m.id)}
+              >
+                {m.lbl}
+              </button>
+            ))}
+          </div>
+
+          <div style={{ display: "flex", alignItems: "center", gap: 4, flexShrink: 0 }}>
+            {[
+              { lbl: "⛽ Benzin", q: "benzin istasyonu" },
+              { lbl: "💊 Eczane", q: "eczane" },
+              { lbl: "🏥 Hastane", q: "hastane" },
+              { lbl: "☕ Kafe", q: "kafe" },
+              { lbl: "🅿️ Otopark", q: "otopark" },
+            ].map((p) => (
+              <button
+                key={p.lbl}
+                type="button"
+                className="hud-btn"
+                style={{ padding: "4px 7px", fontSize: 9.5, borderRadius: 999 }}
+                disabled={loading}
+                onClick={() => runRoute(`${routeData.destination || "İstanbul"} ${p.q}`, activeProfile)}
+              >
+                {p.lbl}
+              </button>
+            ))}
           </div>
         </div>
 
@@ -279,11 +366,12 @@ export default function HoloRouteModal({ routeData, chip = "jarvis", onUpdateRou
           style={{
             position: "relative",
             width: "100%",
-            minHeight: 280,
-            height: "min(48vh, 420px)",
+            minHeight: 240,
+            height: showSteps ? "30vh" : "min(44vh, 390px)",
             overflow: "hidden",
             background: "radial-gradient(circle at center, #061826 0%, #020810 100%)",
             perspective: "920px",
+            transition: "height 0.25s ease",
           }}
         >
           <div
@@ -295,7 +383,6 @@ export default function HoloRouteModal({ routeData, chip = "jarvis", onUpdateRou
               transition: "transform 0.4s cubic-bezier(0.22, 1, 0.36, 1)",
             }}
           >
-            {/* Multi-Layer Map Tiles with automatic CDN failover */}
             <div
               style={{
                 position: "absolute",
@@ -326,7 +413,6 @@ export default function HoloRouteModal({ routeData, chip = "jarvis", onUpdateRou
               )}
             </div>
 
-            {/* Neon Hologram Grid & Scanline Overlay */}
             <div
               style={{
                 position: "absolute",
@@ -337,7 +423,6 @@ export default function HoloRouteModal({ routeData, chip = "jarvis", onUpdateRou
               }}
             />
 
-            {/* SVG Real OSRM Vector Route + Animated Energy Pulse + Radar Sweep + Pin Labels */}
             <svg
               viewBox={`0 0 ${geo.totalW} ${geo.totalH}`}
               preserveAspectRatio="none"
@@ -359,46 +444,16 @@ export default function HoloRouteModal({ routeData, chip = "jarvis", onUpdateRou
 
               {!isTrafficOnly && (
                 <>
-                  {/* Outer Plasma Aura */}
-                  <polyline
-                    points={geo.polyStr}
-                    fill="none"
-                    stroke={accent}
-                    strokeWidth="15"
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                    opacity="0.32"
-                    filter="url(#holoGlow)"
-                  />
-                  {/* Crisp White Vector Core */}
-                  <polyline
-                    points={geo.polyStr}
-                    fill="none"
-                    stroke="#ffffff"
-                    strokeWidth="5"
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                    opacity="0.95"
-                  />
-                  {/* Animated High-Speed Flow */}
-                  <polyline
-                    points={geo.polyStr}
-                    fill="none"
-                    stroke={accent}
-                    strokeWidth="5.5"
-                    strokeDasharray="18 14"
-                    strokeLinecap="round"
-                  >
+                  <polyline points={geo.polyStr} fill="none" stroke={accent} strokeWidth="15" strokeLinecap="round" strokeLinejoin="round" opacity="0.32" filter="url(#holoGlow)" />
+                  <polyline points={geo.polyStr} fill="none" stroke="#ffffff" strokeWidth="5" strokeLinecap="round" strokeLinejoin="round" opacity="0.95" />
+                  <polyline points={geo.polyStr} fill="none" stroke={accent} strokeWidth="5.5" strokeDasharray="18 14" strokeLinecap="round">
                     <animate attributeName="stroke-dashoffset" from="64" to="0" dur="0.95s" repeatCount="indefinite" />
                   </polyline>
-
-                  {/* Origin Pin */}
                   <circle cx={geo.startPt.x} cy={geo.startPt.y} r="15" fill="rgba(0,0,0,0.72)" stroke="#00f5a0" strokeWidth="3.5" />
                   <circle cx={geo.startPt.x} cy={geo.startPt.y} r="6" fill="#00f5a0" />
                 </>
               )}
 
-              {/* Destination Animated Radar Rings */}
               <circle cx={geo.endPt.x} cy={geo.endPt.y} r="64" fill="url(#radarCone)" opacity="0.55">
                 <animate attributeName="r" values="24;84;24" dur="2.6s" repeatCount="indefinite" />
                 <animate attributeName="opacity" values="0.7;0.05;0.7" dur="2.6s" repeatCount="indefinite" />
@@ -412,73 +467,58 @@ export default function HoloRouteModal({ routeData, chip = "jarvis", onUpdateRou
             </svg>
           </div>
 
-          {/* Floating Interactive Map Controls (Zoom, Layer, 3D Tilt) */}
-          <div style={{ position: "absolute", top: 10, right: 10, display: "flex", flexDirection: "column", gap: 6, zIndex: 4 }}>
-            <button
-              type="button"
-              className="hud-btn"
-              style={{ padding: "6px 8px", background: "rgba(2,10,18,0.88)" }}
-              onClick={() => setZoomOffset((z) => Math.min(4, z + 1))}
-              title="Yakınlaştır"
-            >
+          {/* Floating Map Controls */}
+          <div style={{ position: "absolute", top: 8, right: 8, display: "flex", flexDirection: "column", gap: 5, zIndex: 4 }}>
+            <button type="button" className="hud-btn" style={{ padding: "5px 7px", background: "rgba(2,10,18,0.88)" }} onClick={() => setZoomOffset((z) => Math.min(4, z + 1))}>
               <Plus size={13} />
             </button>
-            <button
-              type="button"
-              className="hud-btn"
-              style={{ padding: "6px 8px", background: "rgba(2,10,18,0.88)" }}
-              onClick={() => setZoomOffset((z) => Math.max(-3, z - 1))}
-              title="Uzaklaştır"
-            >
+            <button type="button" className="hud-btn" style={{ padding: "5px 7px", background: "rgba(2,10,18,0.88)" }} onClick={() => setZoomOffset((z) => Math.max(-3, z - 1))}>
               <Minus size={13} />
             </button>
             <button
               type="button"
               className={`hud-btn ${layer === "sat" ? "emerald" : ""}`}
-              style={{ padding: "6px 8px", fontSize: 9.5, background: "rgba(2,10,18,0.88)" }}
-              onClick={cycleLayer}
-              title="Katman Değiştir (HOLO / UYDU / GECE)"
+              style={{ padding: "5px 7px", fontSize: 9, background: "rgba(2,10,18,0.88)" }}
+              onClick={() => setLayer((prev) => (prev === "holo" ? "sat" : prev === "sat" ? "dark" : "holo"))}
             >
-              <Layers size={12} /> {layer === "holo" ? "HOLO" : layer === "sat" ? "UYDU" : "GECE"}
+              <Layers size={11} /> {layer === "holo" ? "HOLO" : layer === "sat" ? "UYDU" : "GECE"}
             </button>
             <button
               type="button"
               className={`hud-btn ${tilt3d ? "active" : ""}`}
-              style={{ padding: "6px 8px", fontSize: 9.5, background: "rgba(2,10,18,0.88)" }}
+              style={{ padding: "5px 7px", fontSize: 9, background: "rgba(2,10,18,0.88)" }}
               onClick={() => setTilt3d((v) => !v)}
-              title="3D Hologram Açısı"
             >
-              <Box size={12} /> 3D
+              <Box size={11} /> 3D
             </button>
           </div>
 
-          {/* HUD Corner Reticle Telemetry */}
           <div
             className="mono"
             style={{
               position: "absolute",
-              top: 10,
-              left: 12,
-              fontSize: 9.5,
+              top: 8,
+              left: 10,
+              fontSize: 9,
               color: accent,
-              background: "rgba(2,10,18,0.72)",
-              padding: "3px 8px",
+              background: "rgba(2,10,18,0.75)",
+              padding: "3px 7px",
               borderRadius: 6,
               border: `1px solid ${accent}44`,
             }}
           >
-            HOLO-NAV v2 // Z{geo.zoom} · {layer.toUpperCase()}
+            HOLO-NAV v3 // Z{geo.zoom} · {copied ? "KOPYALANDI!" : layer.toUpperCase()}
           </div>
           <div
             className="mono"
             style={{
               position: "absolute",
-              bottom: 10,
-              left: 12,
-              fontSize: 9.5,
+              bottom: 8,
+              left: 10,
+              fontSize: 9,
               color: "#cbd5e1",
-              background: "rgba(2,10,18,0.72)",
-              padding: "3px 8px",
+              background: "rgba(2,10,18,0.75)",
+              padding: "3px 7px",
               borderRadius: 6,
             }}
           >
@@ -486,72 +526,125 @@ export default function HoloRouteModal({ routeData, chip = "jarvis", onUpdateRou
           </div>
         </div>
 
+        {/* Turn-by-Turn Steps Drawer */}
+        {showSteps && stepsList.length > 0 && (
+          <div
+            style={{
+              maxHeight: 145,
+              overflowY: "auto",
+              padding: "8px 12px",
+              background: "rgba(1, 7, 13, 0.96)",
+              borderTop: `1px solid ${accent}33`,
+              display: "flex",
+              flexDirection: "column",
+              gap: 5,
+            }}
+          >
+            {stepsList.map((st, idx) => (
+              <div
+                key={idx}
+                style={{
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "space-between",
+                  fontSize: 11.5,
+                  color: "#e2e8f0",
+                  padding: "4px 8px",
+                  borderRadius: 7,
+                  background: "rgba(255,255,255,0.03)",
+                }}
+              >
+                <span>
+                  <strong className="mono" style={{ color: accent, marginRight: 6 }}>{idx + 1}.</strong>
+                  {st.text}
+                </span>
+                <span className="mono" style={{ fontSize: 10, color: "#94a3b8", flexShrink: 0, marginLeft: 8 }}>
+                  {st.distance}
+                </span>
+              </div>
+            ))}
+          </div>
+        )}
+
         {/* Telemetry Strip + Quick Search */}
         <div
           style={{
-            padding: "11px 14px",
+            padding: "10px 12px",
             display: "flex",
             flexWrap: "wrap",
             alignItems: "center",
             justifyContent: "space-between",
-            gap: 10,
+            gap: 8,
             borderTop: `1px solid ${accent}33`,
-            background: "rgba(3, 10, 18, 0.96)",
+            background: "rgba(3, 10, 18, 0.97)",
           }}
         >
-          <div style={{ display: "flex", alignItems: "center", gap: 14, flexWrap: "wrap" }}>
+          <div style={{ display: "flex", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
             {!isTrafficOnly && (
               <>
-                <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
-                  <MapPin size={14} color={accent} />
+                <div style={{ display: "flex", alignItems: "center", gap: 5 }}>
+                  <MapPin size={13} color={accent} />
                   <div>
-                    <div className="mono" style={{ fontSize: 8.5, color: "#94a3b8" }}>MESAFE</div>
-                    <div className="mono" style={{ fontSize: 14.5, fontWeight: 800, color: "#fff" }}>
-                      {routeData.distance_km} km
-                    </div>
+                    <div className="mono" style={{ fontSize: 8, color: "#94a3b8" }}>MESAFE</div>
+                    <div className="mono" style={{ fontSize: 14, fontWeight: 800, color: "#fff" }}>{routeData.distance_km} km</div>
                   </div>
                 </div>
-                <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
-                  <Clock size={14} color="#00f5a0" />
+                <div style={{ display: "flex", alignItems: "center", gap: 5 }}>
+                  <Clock size={13} color="#00f5a0" />
                   <div>
-                    <div className="mono" style={{ fontSize: 8.5, color: "#94a3b8" }}>VARIŞ</div>
-                    <div className="mono" style={{ fontSize: 14.5, fontWeight: 800, color: "#00f5a0" }}>
-                      {etaClock || `${routeData.base_minutes} dk`}
-                    </div>
+                    <div className="mono" style={{ fontSize: 8, color: "#94a3b8" }}>VARIŞ</div>
+                    <div className="mono" style={{ fontSize: 14, fontWeight: 800, color: "#00f5a0" }}>{etaClock || `${routeData.base_minutes} dk`}</div>
                   </div>
                 </div>
-                <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
-                  <Activity size={14} color={lvlColor} />
+                <div style={{ display: "flex", alignItems: "center", gap: 5 }}>
+                  <Activity size={13} color={lvlColor} />
                   <div>
-                    <div className="mono" style={{ fontSize: 8.5, color: "#94a3b8" }}>TRAFİKLİ SÜRE</div>
-                    <div className="mono" style={{ fontSize: 14.5, fontWeight: 800, color: lvlColor }}>
-                      {routeData.traffic_minutes} dk
-                    </div>
+                    <div className="mono" style={{ fontSize: 8, color: "#94a3b8" }}>SÜRE</div>
+                    <div className="mono" style={{ fontSize: 14, fontWeight: 800, color: lvlColor }}>{routeData.traffic_minutes} dk</div>
                   </div>
                 </div>
+                {(routeData.fuel_try > 0 || routeData.kcal > 0) && (
+                  <div style={{ display: "flex", alignItems: "center", gap: 5 }}>
+                    <Flame size={13} color="#ffb020" />
+                    <div>
+                      <div className="mono" style={{ fontSize: 8, color: "#94a3b8" }}>
+                        {routeData.fuel_try > 0 ? "YAKIT" : "KALORİ"}
+                      </div>
+                      <div className="mono" style={{ fontSize: 13.5, fontWeight: 800, color: "#ffb020" }}>
+                        {routeData.fuel_try > 0 ? `~${routeData.fuel_try} ₺` : `~${routeData.kcal} kcal`}
+                      </div>
+                    </div>
+                  </div>
+                )}
               </>
-            )}
-            {isTrafficOnly && (
-              <div style={{ fontSize: 12, color: "#e2e8f0", maxWidth: 460 }}>{routeData.summary}</div>
             )}
           </div>
 
-          <div style={{ display: "flex", alignItems: "center", gap: 7, flexWrap: "wrap" }}>
-            <form onSubmit={handleQuickRoute} style={{ display: "flex", alignItems: "center", gap: 6 }}>
+          <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
+            {stepsList.length > 0 && (
+              <button
+                type="button"
+                className={`hud-btn ${showSteps ? "active" : ""}`}
+                style={{ padding: "6px 9px", fontSize: 10.5 }}
+                onClick={() => setShowSteps((v) => !v)}
+              >
+                <List size={12} /> Adımlar ({stepsList.length})
+              </button>
+            )}
+            <form onSubmit={handleQuickRoute} style={{ display: "flex", alignItems: "center", gap: 5 }}>
               <input
                 className="hud-input"
-                style={{ width: 160, padding: "6px 9px", fontSize: 11.5 }}
+                style={{ width: 145, padding: "6px 8px", fontSize: 11 }}
                 placeholder="Hedef ara..."
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
               />
-              <button type="submit" className="hud-btn active" style={{ padding: "6px 9px", fontSize: 11 }} disabled={loading}>
+              <button type="submit" className="hud-btn active" style={{ padding: "6px 9px", fontSize: 10.5 }} disabled={loading}>
                 <Search size={12} /> {loading ? "..." : "Rota"}
               </button>
             </form>
-
-            <button className="hud-btn emerald" style={{ padding: "6px 10px", fontSize: 11 }} onClick={openMapsNav}>
-              <Navigation size={12} /> Navigasyon
+            <button className="hud-btn emerald" style={{ padding: "6px 9px", fontSize: 10.5 }} onClick={openMapsNav}>
+              <Navigation size={12} /> Nav
             </button>
           </div>
 
