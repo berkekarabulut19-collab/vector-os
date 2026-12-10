@@ -1065,7 +1065,7 @@ export default function App() {
             <ShieldCheck size={38} color="#00e5ff" />
           </div>
           <div className="mono" style={{ fontSize: 18, fontWeight: 800, color: "#00e5ff", letterSpacing: "0.2em" }}>
-            V.E.C.T.O.R. OS
+            A.E.G.I.S. OS
           </div>
           <div style={{ fontSize: 12, color: "#94a3b8" }}>
             Güvenli erişim için PIN kodunu girin (varsayılan: <span className="mono">2026</span>)

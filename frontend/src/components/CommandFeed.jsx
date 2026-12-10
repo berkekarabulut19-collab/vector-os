@@ -85,7 +85,8 @@ function MessageBody({ text }) {
   );
 }
 
-export default function CommandFeed({ messages = [] }) {
+export default function CommandFeed({ messages = [], chip = "jarvis" }) {
+  const chipLabel = chip === "ultron" ? "V.O.I.D." : chip === "friday" ? "N.O.V.A." : "V.E.C.T.O.R.";
   const endRef = useRef(null);
 
   useEffect(() => {
@@ -96,7 +97,7 @@ export default function CommandFeed({ messages = [] }) {
     <div className="scroll-thin" style={{ flex: 1, display: "flex", flexDirection: "column", gap: 10, paddingRight: 4 }}>
       {messages.length === 0 && (
         <div style={{ textAlign: "center", color: "#64748b", fontSize: 12, padding: "28px 12px" }}>
-          "Jarvis, günlük özet", "Python ile şifre üretici yaz" veya "Oyun modu aç" diyerek başla.
+          "Günaydın", "Kadıköy yol tarifi" veya "Feneri aç" diyerek başla.
         </div>
       )}
 
@@ -137,7 +138,7 @@ export default function CommandFeed({ messages = [] }) {
                 }}
               >
                 {isUser ? <User size={11} /> : <Bot size={11} />}
-                <span>{isUser ? "RIOT" : "V.E.C.T.O.R."}</span>
+                <span>{isUser ? "RIOT" : chipLabel}</span>
               </div>
 
               <MessageBody text={m.text} />

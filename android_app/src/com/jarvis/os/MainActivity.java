@@ -90,7 +90,10 @@ import java.util.Set;
 public class MainActivity extends Activity {
     private static final int REQ_VOICE = 7001;
     private static final int REQ_PERMS = 7002;
+    private static final int REQ_FILE_CHOOSER = 7003;
+    private static final int REQ_CAMERA_CAPTURE = 7004;
     private static final int LOCAL_PORT = 18765;
+    private android.webkit.ValueCallback<Uri[]> filePathCallback;
     private static final String PREFS_NAME = "jarvis_native_prefs";
 
     private static final Map<String, String> APP_PACKAGES = new HashMap<>();
@@ -230,7 +233,33 @@ public class MainActivity extends Activity {
         webView.setWebChromeClient(new WebChromeClient() {
             @Override
             public void onPermissionRequest(final PermissionRequest request) {
-                runOnUiThread(() -> request.grant(request.getResources()));
+                runOnUiThread(() -> {
+                    try {
+                        if (Build.VERSION.SDK_INT >= 23 && checkSelfPermission(Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) {
+                            requestPermissions(new String[]{Manifest.permission.CAMERA, Manifest.permission.RECORD_AUDIO}, REQ_PERMS);
+                        }
+                        request.grant(request.getResources());
+                    } catch (Exception ignored) {}
+                });
+            }
+
+            @Override
+            public boolean onShowFileChooser(WebView view, android.webkit.ValueCallback<Uri[]> callback, FileChooserParams params) {
+                if (filePathCallback != null) {
+                    try { filePathCallback.onReceiveValue(null); } catch (Exception ignored) {}
+                }
+                filePathCallback = callback;
+                try {
+                    Intent pick = new Intent(Intent.ACTION_GET_CONTENT);
+                    pick.addCategory(Intent.CATEGORY_OPENABLE);
+                    pick.setType("image/*");
+                    Intent chooser = Intent.createChooser(pick, "Fotoğraf Seç / Kamera");
+                    startActivityForResult(chooser, REQ_FILE_CHOOSER);
+                    return true;
+                } catch (Exception e) {
+                    filePathCallback = null;
+                    return false;
+                }
             }
         });
         webView.setDownloadListener((url, userAgent, contentDisposition, mimetype, contentLength) -> {
@@ -996,6 +1025,32 @@ public class MainActivity extends Activity {
     @Override
     protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode == REQ_FILE_CHOOSER) {
+            Uri[] results = null;
+            if (resultCode == RESULT_OK && data != null && data.getData() != null) {
+                results = new Uri[]{data.getData()};
+            }
+            if (filePathCallback != null) {
+                try { filePathCallback.onReceiveValue(results); } catch (Exception ignored) {}
+                filePathCallback = null;
+            }
+            return;
+        }
+        if (requestCode == REQ_CAMERA_CAPTURE) {
+            if (resultCode == RESULT_OK && data != null && data.getExtras() != null) {
+                try {
+                    android.graphics.Bitmap bmp = (android.graphics.Bitmap) data.getExtras().get("data");
+                    if (bmp != null) {
+                        ByteArrayOutputStream bos = new ByteArrayOutputStream();
+                        bmp.compress(android.graphics.Bitmap.CompressFormat.JPEG, 85, bos);
+                        String b64 = "data:image/jpeg;base64," + Base64.encodeToString(bos.toByteArray(), Base64.NO_WRAP);
+                        final String safeJs = JSONObject.quote(b64);
+                        runOnUiThread(() -> webView.evaluateJavascript("window.__onNativeCameraPhoto && window.__onNativeCameraPhoto(" + safeJs + ");", null));
+                    }
+                } catch (Exception ignored) {}
+            }
+            return;
+        }
         if (requestCode == REQ_VOICE) {
             String spoken = "";
             if (resultCode == RESULT_OK && data != null) {
@@ -1090,9 +1145,7 @@ public class MainActivity extends Activity {
     @Override
     protected void onPause() {
         super.onPause();
-        if (webView != null && !liveAudioActive) {
-            webView.onPause();
-        }
+        // NEVER call webView.onPause() here — keeps app alive & responsive when opening Maps, WhatsApp, or Camera!
     }
 
     @Override
@@ -1943,6 +1996,21 @@ public class MainActivity extends Activity {
                     Intent i = new Intent(Intent.ACTION_DIAL, Uri.parse("tel:" + Uri.encode(number.trim())));
                     i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
                     startActivity(i);
+                } catch (Exception ignored) {}
+            });
+            return true;
+        }
+
+        @JavascriptInterface
+        public boolean captureNativeCameraPhoto() {
+            runOnUiThread(() -> {
+                try {
+                    if (Build.VERSION.SDK_INT >= 23 && checkSelfPermission(Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) {
+                        requestPermissions(new String[]{Manifest.permission.CAMERA}, REQ_PERMS);
+                        return;
+                    }
+                    Intent cam = new Intent(android.provider.MediaStore.ACTION_IMAGE_CAPTURE);
+                    startActivityForResult(cam, REQ_CAMERA_CAPTURE);
                 } catch (Exception ignored) {}
             });
             return true;

@@ -245,7 +245,7 @@ export default function TitanToolsModal({ open, initialTab = "council", chip = "
         {/* Header */}
         <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", padding: "10px 14px", borderBottom: `1px solid ${accent}44` }}>
           <span className="mono" style={{ fontSize: 12, fontWeight: 800, color: accent, letterSpacing: "0.14em" }}>
-            V.E.C.T.O.R. // ARAÇ MERKEZİ
+            {chip === "ultron" ? "V.O.I.D." : chip === "friday" ? "N.O.V.A." : "V.E.C.T.O.R."} // ARAÇ MERKEZİ
           </span>
           <button className="hud-btn" style={{ padding: "5px 8px" }} onClick={onClose}><X size={14} /></button>
         </div>

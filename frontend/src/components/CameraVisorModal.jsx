@@ -34,10 +34,15 @@ export default function CameraVisorModal({ open, chip = "jarvis", onResult, onCl
           setCamErr("Canlı kamera akışı bu ortamda kapalı — alttan fotoğraf çekebilirsin.");
           return;
         }
-        const s = await navigator.mediaDevices.getUserMedia({
-          video: { facingMode: { ideal: facing }, width: { ideal: 1280 }, height: { ideal: 720 } },
-          audio: false,
-        });
+        let s = null;
+        try {
+          s = await navigator.mediaDevices.getUserMedia({
+            video: { facingMode: { ideal: facing }, width: { ideal: 1280 }, height: { ideal: 720 } },
+            audio: false,
+          });
+        } catch {
+          s = await navigator.mediaDevices.getUserMedia({ video: true, audio: false });
+        }
         if (!alive) {
           s.getTracks().forEach((t) => t.stop());
           return;
@@ -48,12 +53,19 @@ export default function CameraVisorModal({ open, chip = "jarvis", onResult, onCl
           await videoRef.current.play().catch(() => {});
         }
       } catch {
-        if (alive) setCamErr("Kamera izni alınamadı — alttaki Fotoğraf Yükle ile devam edebilirsin.");
+        if (alive) setCamErr("Canlı önizleme kapalı — alttaki 'Kamera ile Çek' tuşuyla doğrudan fotoğraf çekebilirsin.");
+      }
+    };
+    window.__onNativeCameraPhoto = (b64) => {
+      if (b64) {
+        const p = customPrompt.trim() || PRESETS[0].prompt;
+        runAnalysis(b64, p);
       }
     };
     startCam();
     return () => {
       alive = false;
+      delete window.__onNativeCameraPhoto;
       if (streamRef.current) {
         streamRef.current.getTracks().forEach((t) => t.stop());
         streamRef.current = null;
@@ -76,7 +88,14 @@ export default function CameraVisorModal({ open, chip = "jarvis", onResult, onCl
   };
 
   const captureFromVideo = async (promptText) => {
-    if (!videoRef.current || busy) return;
+    if (busy) return;
+    if (!videoRef.current || !streamRef.current) {
+      if (typeof window.AndroidJarvis?.captureNativeCameraPhoto === "function") {
+        window.AndroidJarvis.captureNativeCameraPhoto();
+        return;
+      }
+      return;
+    }
     const v = videoRef.current;
     const w = v.videoWidth || 720;
     const h = v.videoHeight || 540;

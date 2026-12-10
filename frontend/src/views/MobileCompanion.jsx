@@ -276,7 +276,7 @@ export default function MobileCompanion({
               {customChipNames[chip] || (chip === "ultron" ? "V.O.I.D." : chip === "friday" ? "N.O.V.A." : "V.E.C.T.O.R.")}
             </span>
             <span className="hud-badge" style={{ fontSize: 8.5, padding: "2px 6px", flexShrink: 0, borderRadius: 999 }}>
-              {geminiLive?.connected ? "LIVE" : pcOnline ? "PC" : "v37.0"}
+              {geminiLive?.connected ? "LIVE" : pcOnline ? "PC" : "v38.0"}
             </span>
             {battery && (
               <span className="mono" style={{ fontSize: 9.5, color: "#94a3b8", flexShrink: 0 }}>
@@ -340,7 +340,7 @@ export default function MobileCompanion({
                   border: "1px solid rgba(148, 163, 184, 0.22)",
                 }}
               >
-                {clockText} · {localAi.ready ? "YEREL ÇEKİRDEK" : geminiLive?.connected ? "CANLI SES" : "V.E.C.T.O.R. AĞI"}
+                {clockText} · {localAi.ready ? "YEREL ÇEKİRDEK" : geminiLive?.connected ? "CANLI SES" : `${customChipNames[chip] || (chip === "ultron" ? "V.O.I.D." : chip === "friday" ? "N.O.V.A." : "V.E.C.T.O.R.")} AĞI`}
               </span>
               <div style={{ display: "flex", gap: 6 }}>
                 <button
@@ -540,7 +540,7 @@ export default function MobileCompanion({
                 >
                   <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
                     <span className="mono" style={{ fontSize: 11, fontWeight: 800, color: "var(--cyan)", letterSpacing: "0.16em" }}>
-                      KONTROL MERKEZİ · v37.0
+                      {customChipNames[chip] || (chip === "ultron" ? "V.O.I.D." : chip === "friday" ? "N.O.V.A." : "V.E.C.T.O.R.")} · v38.0
                     </span>
                     <button className="hud-btn" style={{ padding: "5px 8px", borderRadius: 999 }} onClick={() => setDrawerOpen(false)}>
                       <X size={13} />
@@ -885,7 +885,7 @@ export default function MobileCompanion({
         {tab === "chat" && (
           <div style={{ flex: 1, minHeight: 0, display: "flex", flexDirection: "column", gap: 8 }}>
             <div className="hud-panel" style={{ flex: 1, minHeight: 0, padding: 10, display: "flex", flexDirection: "column" }}>
-              <CommandFeed messages={messages} />
+              <CommandFeed messages={messages} chip={chip} />
             </div>
             <form onSubmit={handleSubmit} style={{ display: "flex", gap: 6, flexShrink: 0 }}>
               <input

@@ -112,7 +112,7 @@ export default function BootOverlay({ chip = "jarvis", customName = "", onDone }
             opacity: 0.88,
           }}
         >
-          NÖRAL ÇEKİRDEK SENKRONİZE · V.E.C.T.O.R. NEURAL ENGINE
+          NÖRAL ÇEKİRDEK SENKRONİZE · A.E.G.I.S. OS
         </div>
       </div>
     </div>
