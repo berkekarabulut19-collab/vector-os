@@ -45,6 +45,15 @@ import {
   summarizeVoiceMemosZeroKey,
   triggerRedAlertProtocol,
 } from "./zeroKeyFeatures.js";
+import {
+  addTask,
+  addWaterMl,
+  generateStrongPassword,
+  getTasksBrief,
+  getWaterStatusBrief,
+  pickRandomDecision,
+  smartCalculateOrConvert,
+} from "./superToolsV29.js";
 
 // Lazy-loaded heavy modules -> ~55% faster mobile cold start!
 const DesktopHUD = lazy(() => import("./views/DesktopHUD.jsx"));
@@ -677,6 +686,69 @@ export default function App() {
           setMessages((prev) => [...prev, { role: "assistant", text: rep, mode: "memo" }]);
           speakBrowserLocal(rep, () => setAiState("speaking"), () => setAiState("idle"), chip);
           return;
+        }
+        // v29.0 Voice Shortcuts for 10 New 0-Key Power Features
+        if (anyMatch(low, ["su içtim", "bir bardak su"])) {
+          addWaterMl(250);
+          const rep = getWaterStatusBrief(chip);
+          setMessages((prev) => [...prev, { role: "assistant", text: rep, mode: "water" }]);
+          speakBrowserLocal(rep, () => setAiState("speaking"), () => setAiState("idle"), chip);
+          return;
+        }
+        if (anyMatch(low, ["kaç bardak su", "su durumum", "ne kadar su içtim"])) {
+          const rep = getWaterStatusBrief(chip);
+          setMessages((prev) => [...prev, { role: "assistant", text: rep, mode: "water" }]);
+          speakBrowserLocal(rep, () => setAiState("speaking"), () => setAiState("idle"), chip);
+          return;
+        }
+        const mTask = low.match(/^görev\s*(?:ekle|oluştur)[:\s]+(.+)$/);
+        if (mTask) {
+          const title = text.slice(text.length - mTask[1].length).trim();
+          addTask(title, low.includes("acil") ? "high" : "normal");
+          const rep = `Görev listene eklendi kral: ${title}.`;
+          setMessages((prev) => [...prev, { role: "assistant", text: rep, mode: "tasks" }]);
+          speakBrowserLocal(rep, () => setAiState("speaking"), () => setAiState("idle"), chip);
+          return;
+        }
+        if (anyMatch(low, ["görevlerim", "yapılacaklar listesi"])) {
+          const rep = getTasksBrief(chip);
+          setMessages((prev) => [...prev, { role: "assistant", text: rep, mode: "tasks" }]);
+          speakBrowserLocal(rep, () => setAiState("speaking"), () => setAiState("idle"), chip);
+          return;
+        }
+        if (anyMatch(low, ["güçlü şifre üret", "şifre oluştur"])) {
+          const pw = generateStrongPassword(16, true);
+          try { navigator.clipboard?.writeText?.(pw); } catch {}
+          const rep = `Yeni 16 karakterlik kırılmaz şifren hazır ve panoya kopyalandı: ${pw}`;
+          setMessages((prev) => [...prev, { role: "assistant", text: rep, mode: "password" }]);
+          speakBrowserLocal("Yeni güçlü şifren üretildi ve panoya kopyalandı kral.", () => setAiState("speaking"), () => setAiState("idle"), chip);
+          return;
+        }
+        const mDec = low.match(/^karar ver[:\s]+(.+)$/);
+        if (mDec) {
+          const d = pickRandomDecision(mDec[1]);
+          if (d.ok) {
+            const rep = `Karar motoru seçti kral: ${d.choice}!`;
+            setMessages((prev) => [...prev, { role: "assistant", text: rep, mode: "decision" }]);
+            speakBrowserLocal(rep, () => setAiState("speaking"), () => setAiState("idle"), chip);
+            return;
+          }
+        }
+        if (anyMatch(low, ["nefes egzersizi", "stres koçu", "nefes aç"])) {
+          setTitanTools({ open: true, tab: "health" });
+          return;
+        }
+        if (anyMatch(low, ["qr kod üret", "qr oluştur"])) {
+          setTitanTools({ open: true, tab: "utils" });
+          return;
+        }
+        if (/([\d.,]+\s*(?:dolar|usd|euro|eur|sterlin|gbp|tl|km|mil|kg|lb|cm|inç|gb|mb)\s*(?:kaç|kac))|([\d.,]+(?:'?[uüıi]n)?\s*(?:yüzde|%)\s*[\d.,]+)/.test(low)) {
+          const calc = await smartCalculateOrConvert(text);
+          if (calc.ok) {
+            setMessages((prev) => [...prev, { role: "assistant", text: calc.result, mode: "calc" }]);
+            speakBrowserLocal(calc.result, () => setAiState("speaking"), () => setAiState("idle"), chip);
+            return;
+          }
         }
         if (anyMatch(low, ["özetleyici aç", "ders dinleyici"])) {
           setTitanTools({ open: true, tab: "scribe" });

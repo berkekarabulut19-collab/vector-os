@@ -33,6 +33,30 @@ import {
   translateTextZeroKey,
   triggerRedAlertProtocol,
 } from "../zeroKeyFeatures.js";
+import {
+  BREATH_MODES,
+  DAILY_VOCAB_DECK,
+  addTask,
+  addVaultItem,
+  addWaterMl,
+  analyzeDecisionZeroKey,
+  analyzePasswordStrength,
+  analyzeTextStats,
+  buildQrImageUrl,
+  buildQrPayload,
+  generateStrongPassword,
+  getKnownVocab,
+  getQuickVault,
+  getTasks,
+  getWaterStatusBrief,
+  getWaterToday,
+  pickRandomDecision,
+  removeTask,
+  removeVaultItem,
+  smartCalculateOrConvert,
+  toggleKnownVocab,
+  toggleTask,
+} from "../superToolsV29.js";
 
 export default function TitanToolsModal({ open, initialTab = "council", chip = "jarvis", onClose }) {
   const [tab, setTab] = useState(initialTab);
@@ -81,6 +105,63 @@ export default function TitanToolsModal({ open, initialTab = "council", chip = "
   const [memoInput, setMemoInput] = useState("");
   const [memoSummary, setMemoSummary] = useState("");
   const [memoBusy, setMemoBusy] = useState(false);
+
+  // v29.0 — 10 New 0-Key Power Features State
+  const [tasks, setTasks] = useState(() => getTasks());
+  const [taskInput, setTaskInput] = useState("");
+  const [taskPrio, setTaskPrio] = useState("normal");
+  const [decInput, setDecInput] = useState("");
+  const [decOut, setDecOut] = useState("");
+  const [decBusy, setDecBusy] = useState(false);
+
+  const [water, setWater] = useState(() => getWaterToday());
+  const [breathIdx, setBreathIdx] = useState(0);
+  const [breathOn, setBreathOn] = useState(false);
+  const [breathPhase, setBreathPhase] = useState(0);
+  const [breathLeft, setBreathLeft] = useState(4);
+  const [swMs, setSwMs] = useState(0);
+  const [swOn, setSwOn] = useState(false);
+  const [swLaps, setSwLaps] = useState([]);
+
+  const [calcInput, setCalcInput] = useState("");
+  const [calcOut, setCalcOut] = useState("");
+  const [pwVal, setPwVal] = useState(() => generateStrongPassword(16, true));
+  const [pwLen, setPwLen] = useState(16);
+  const [qrMode, setQrMode] = useState("text");
+  const [qrText, setQrText] = useState("");
+  const [qrSsid, setQrSsid] = useState("");
+  const [qrPass, setQrPass] = useState("");
+  const [qrPhone, setQrPhone] = useState("");
+
+  const [vocabIdx, setVocabIdx] = useState(0);
+  const [vocabFlip, setVocabFlip] = useState(false);
+  const [knownVocab, setKnownVocab] = useState(() => getKnownVocab());
+  const [vaultItems, setVaultItems] = useState(() => getQuickVault());
+  const [vaultLabel, setVaultLabel] = useState("");
+  const [vaultVal, setVaultVal] = useState("");
+  const [textStatIn, setTextStatIn] = useState("");
+
+  useEffect(() => {
+    if (!breathOn) return;
+    const mode = BREATH_MODES[breathIdx] || BREATH_MODES[0];
+    const t = setInterval(() => {
+      setBreathLeft((s) => {
+        if (s > 1) return s - 1;
+        const nextP = (breathPhase + 1) % mode.phases.length;
+        setBreathPhase(nextP);
+        try { navigator.vibrate?.(25); } catch {}
+        return mode.phases[nextP].sec;
+      });
+    }, 1000);
+    return () => clearInterval(t);
+  }, [breathOn, breathIdx, breathPhase]);
+
+  useEffect(() => {
+    if (!swOn) return;
+    const start = Date.now() - swMs;
+    const t = setInterval(() => setSwMs(Date.now() - start), 80);
+    return () => clearInterval(t);
+  }, [swOn]);
 
   useEffect(() => {
     if (open && initialTab) setTab(initialTab);
@@ -174,6 +255,10 @@ export default function TitanToolsModal({ open, initialTab = "council", chip = "
             { id: "council", lbl: "⚡ Konsey" },
             { id: "macros", lbl: "🚀 Makro" },
             { id: "memos", lbl: "🎙️ Ses Not" },
+            { id: "tasks", lbl: "🎯 Görev/Karar" },
+            { id: "health", lbl: "💧 Su/Nefes/Saat" },
+            { id: "utils", lbl: "🧮 Hesap/QR/Şifre" },
+            { id: "vocab", lbl: "📚 Dil & Kasa" },
             { id: "translate", lbl: "🎧 Tercüman" },
             { id: "alerts", lbl: "📈 Alarm" },
             { id: "scribe", lbl: "📝 Özet" },
@@ -513,6 +598,254 @@ export default function TitanToolsModal({ open, initialTab = "council", chip = "
                   </div>
                 </div>
               ))}
+            </>
+          )}
+
+          {tab === "tasks" && (
+            <>
+              <div className="hud-panel" style={{ padding: 10, display: "flex", flexDirection: "column", gap: 7 }}>
+                <div className="mono" style={{ fontSize: 10.5, color: accent, fontWeight: 800 }}>🎯 GÜNLÜK GÖREV &amp; ÖNCELİK LİSTESİ</div>
+                <form
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    if (!taskInput.trim()) return;
+                    setTasks(addTask(taskInput, taskPrio));
+                    setTaskInput("");
+                  }}
+                  style={{ display: "flex", gap: 5 }}
+                >
+                  <input className="hud-input" style={{ flex: 1 }} placeholder="Görev yaz (ör. Fatura öde)" value={taskInput} onChange={(e) => setTaskInput(e.target.value)} />
+                  <select className="hud-input" style={{ width: 78 }} value={taskPrio} onChange={(e) => setTaskPrio(e.target.value)}>
+                    <option value="normal">Normal</option>
+                    <option value="high">Acil</option>
+                  </select>
+                  <button type="submit" className="hud-btn emerald">+</button>
+                </form>
+                {tasks.map((tk) => (
+                  <div key={tk.id} style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 6, padding: "5px 8px", borderRadius: 8, background: "rgba(15,23,42,0.7)", border: tk.priority === "high" ? "1px solid rgba(255,42,74,0.45)" : "1px solid var(--border-hud)" }}>
+                    <button type="button" className={`hud-btn ${tk.done ? "emerald" : ""}`} style={{ padding: "3px 7px", fontSize: 10 }} onClick={() => setTasks(toggleTask(tk.id))}>
+                      {tk.done ? "✓" : "○"}
+                    </button>
+                    <span style={{ flex: 1, fontSize: 12, color: tk.done ? "#64748b" : "#f1f5f9", textDecoration: tk.done ? "line-through" : "none" }}>
+                      {tk.priority === "high" ? "🔴 " : ""}{tk.title}
+                    </span>
+                    <button type="button" className="hud-btn danger" style={{ padding: "3px 6px" }} onClick={() => setTasks(removeTask(tk.id))}><Trash2 size={11} /></button>
+                  </div>
+                ))}
+              </div>
+
+              <div className="hud-panel" style={{ padding: 10, display: "flex", flexDirection: "column", gap: 7 }}>
+                <div className="mono" style={{ fontSize: 10.5, color: "#ff9f1c", fontWeight: 800 }}>🎲 HIZLI KARAR ÇARKI &amp; AI ARTI/EKSİ</div>
+                <input className="hud-input" placeholder="Seçenekler (ör. Pizza, Burger, Sushi)" value={decInput} onChange={(e) => setDecInput(e.target.value)} />
+                <div style={{ display: "flex", gap: 6 }}>
+                  <button
+                    type="button"
+                    className="hud-btn active"
+                    style={{ flex: 1, justifyContent: "center" }}
+                    onClick={() => {
+                      const r = pickRandomDecision(decInput);
+                      setDecOut(r.ok ? `🎯 Çark Seçimi: ${r.choice}` : "En az 2 seçenek yaz (virgülle ayır).");
+                    }}
+                  >
+                    🎲 Hemen Seç
+                  </button>
+                  <button
+                    type="button"
+                    className="hud-btn emerald"
+                    style={{ flex: 1, justifyContent: "center" }}
+                    disabled={decBusy}
+                    onClick={async () => {
+                      if (!decInput.trim()) return;
+                      setDecBusy(true);
+                      const r = await analyzeDecisionZeroKey(decInput, chip);
+                      setDecOut(r);
+                      setDecBusy(false);
+                    }}
+                  >
+                    {decBusy ? "Analiz..." : "🧠 AI Artı/Eksi"}
+                  </button>
+                </div>
+                {decOut && <div style={{ fontSize: 12, color: "#f1f5f9", whiteSpace: "pre-wrap", lineHeight: 1.45 }}>{decOut}</div>}
+              </div>
+            </>
+          )}
+
+          {tab === "health" && (
+            <>
+              {/* Water Tracker */}
+              <div className="hud-panel" style={{ padding: 10, display: "flex", flexDirection: "column", gap: 7 }}>
+                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+                  <span className="mono" style={{ fontSize: 10.5, color: "#38bdf8", fontWeight: 800 }}>💧 SU TAKİPÇİSİ · {water.ml} / {water.goal} ml</span>
+                  <span className="mono" style={{ fontSize: 10.5, color: "#00f5a0" }}>%{Math.min(100, Math.round((water.ml / Math.max(1, water.goal)) * 100))}</span>
+                </div>
+                <div style={{ height: 7, borderRadius: 99, background: "rgba(15,23,42,0.9)", overflow: "hidden" }}>
+                  <div style={{ width: `${Math.min(100, (water.ml / Math.max(1, water.goal)) * 100)}%`, height: "100%", background: "linear-gradient(90deg, #06b6d4, #00f5a0)", transition: "width 0.3s" }} />
+                </div>
+                <div style={{ display: "flex", gap: 6 }}>
+                  <button type="button" className="hud-btn active" onClick={() => setWater(addWaterMl(250))}>+250 ml</button>
+                  <button type="button" className="hud-btn emerald" onClick={() => setWater(addWaterMl(500))}>+500 ml</button>
+                  <button type="button" className="hud-btn" onClick={() => speakBrowserLocal(getWaterStatusBrief(chip), null, null, chip)}>🔊 Durum</button>
+                </div>
+              </div>
+
+              {/* Guided Breathing Coach */}
+              <div className="hud-panel" style={{ padding: 10, display: "flex", flexDirection: "column", gap: 7, alignItems: "center" }}>
+                <div className="mono" style={{ fontSize: 10.5, color: accent, fontWeight: 800, alignSelf: "flex-start" }}>🫁 NEFES &amp; STRES KOÇU</div>
+                <div style={{ display: "flex", gap: 5, flexWrap: "wrap", width: "100%" }}>
+                  {BREATH_MODES.map((bm, i) => (
+                    <button key={bm.id} type="button" className={`hud-btn ${breathIdx === i ? "active" : ""}`} style={{ fontSize: 10, padding: "4px 8px" }} onClick={() => { setBreathIdx(i); setBreathPhase(0); setBreathLeft(bm.phases[0].sec); setBreathOn(false); }}>
+                      {bm.name}
+                    </button>
+                  ))}
+                </div>
+                <div style={{ width: 96, height: 96, borderRadius: "50%", border: `2px solid ${accent}`, display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", boxShadow: breathOn ? `0 0 24px ${accent}55` : "none", transform: breathOn && breathPhase === 0 ? "scale(1.12)" : "scale(0.95)", transition: "transform 0.9s ease" }}>
+                  <div className="mono" style={{ fontSize: 22, fontWeight: 800, color: accent }}>{breathLeft}s</div>
+                  <div style={{ fontSize: 10, color: "#cbd5e1" }}>{(BREATH_MODES[breathIdx]?.phases[breathPhase] || {}).lbl}</div>
+                </div>
+                <button type="button" className={`hud-btn ${breathOn ? "danger" : "emerald"}`} onClick={() => setBreathOn((v) => !v)}>
+                  {breathOn ? "Durdur" : "Nefes Seansını Başlat"}
+                </button>
+              </div>
+
+              {/* Precision Stopwatch + Laps */}
+              <div className="hud-panel" style={{ padding: 10, display: "flex", flexDirection: "column", gap: 6 }}>
+                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+                  <span className="mono" style={{ fontSize: 10.5, color: "#ff9f1c", fontWeight: 800 }}>⏱️ KRONOMETRE &amp; TUR</span>
+                  <span className="mono" style={{ fontSize: 16, fontWeight: 800, color: "#f8fafc" }}>
+                    {String(Math.floor(swMs / 60000)).padStart(2, "0")}:{String(Math.floor((swMs % 60000) / 1000)).padStart(2, "0")}.{String(Math.floor((swMs % 1000) / 100))}
+                  </span>
+                </div>
+                <div style={{ display: "flex", gap: 6 }}>
+                  <button type="button" className={`hud-btn ${swOn ? "danger" : "active"}`} onClick={() => setSwOn((v) => !v)}>{swOn ? "Duraklat" : "Başlat"}</button>
+                  <button type="button" className="hud-btn" disabled={!swOn} onClick={() => setSwLaps((p) => [`Tur ${p.length + 1}: ${(swMs / 1000).toFixed(2)} sn`, ...p].slice(0, 8))}>Tur Ekle</button>
+                  <button type="button" className="hud-btn" onClick={() => { setSwOn(false); setSwMs(0); setSwLaps([]); }}>Sıfırla</button>
+                </div>
+                {swLaps.length > 0 && <div className="mono" style={{ fontSize: 10.5, color: "#94a3b8" }}>{swLaps.join(" · ")}</div>}
+              </div>
+            </>
+          )}
+
+          {tab === "utils" && (
+            <>
+              {/* Smart Calculator & Live FX/Unit Converter */}
+              <div className="hud-panel" style={{ padding: 10, display: "flex", flexDirection: "column", gap: 6 }}>
+                <div className="mono" style={{ fontSize: 10.5, color: accent, fontWeight: 800 }}>🧮 AKILLI HESAP &amp; DÖVİZ / BİRİM ÇEVİRİCİ</div>
+                <form
+                  onSubmit={async (e) => {
+                    e.preventDefault();
+                    const r = await smartCalculateOrConvert(calcInput);
+                    setCalcOut(r.result);
+                  }}
+                  style={{ display: "flex", gap: 6 }}
+                >
+                  <input className="hud-input" style={{ flex: 1 }} placeholder="500 dolar kaç tl / 100 km mil / (450*12)/3" value={calcInput} onChange={(e) => setCalcInput(e.target.value)} />
+                  <button type="submit" className="hud-btn active">Hesapla</button>
+                </form>
+                {calcOut && <div className="mono" style={{ fontSize: 12, color: "#00f5a0", fontWeight: 700 }}>{calcOut}</div>}
+              </div>
+
+              {/* Cryptographic Password Generator */}
+              <div className="hud-panel" style={{ padding: 10, display: "flex", flexDirection: "column", gap: 6 }}>
+                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+                  <span className="mono" style={{ fontSize: 10.5, color: "#00f5a0", fontWeight: 800 }}>🔐 KIRILMAZ ŞİFRE ÜRETİCİ ({pwLen} KRK)</span>
+                  <span className="mono" style={{ fontSize: 10, color: analyzePasswordStrength(pwVal).color }}>{analyzePasswordStrength(pwVal).label} ({analyzePasswordStrength(pwVal).bits} bit)</span>
+                </div>
+                <div className="mono" style={{ padding: "8px 10px", borderRadius: 8, background: "rgba(2,6,14,0.85)", border: "1px solid var(--border-hud)", fontSize: 12.5, color: "#f8fafc", wordBreak: "break-all" }}>{pwVal}</div>
+                <div style={{ display: "flex", gap: 6, alignItems: "center" }}>
+                  <input type="range" min={10} max={32} value={pwLen} onChange={(e) => { const n = Number(e.target.value); setPwLen(n); setPwVal(generateStrongPassword(n, true)); }} style={{ flex: 1 }} />
+                  <button type="button" className="hud-btn active" onClick={() => setPwVal(generateStrongPassword(pwLen, true))}>Yenile</button>
+                  <button type="button" className="hud-btn emerald" onClick={() => navigator.clipboard?.writeText?.(pwVal)}>Kopyala</button>
+                </div>
+              </div>
+
+              {/* Instant QR Generator */}
+              <div className="hud-panel" style={{ padding: 10, display: "flex", flexDirection: "column", gap: 6 }}>
+                <div className="mono" style={{ fontSize: 10.5, color: "#ff9f1c", fontWeight: 800 }}>📱 ANLIK QR KOD ÜRETİCİ (URL / WI-FI / WA)</div>
+                <div style={{ display: "flex", gap: 5 }}>
+                  {[{ id: "text", lbl: "Metin/URL" }, { id: "wifi", lbl: "Wi-Fi" }, { id: "wa", lbl: "WhatsApp" }].map((qm) => (
+                    <button key={qm.id} type="button" className={`hud-btn ${qrMode === qm.id ? "active" : ""}`} style={{ fontSize: 10, padding: "4px 8px" }} onClick={() => setQrMode(qm.id)}>{qm.lbl}</button>
+                  ))}
+                </div>
+                {qrMode === "wifi" ? (
+                  <div style={{ display: "flex", gap: 5 }}>
+                    <input className="hud-input" style={{ flex: 1 }} placeholder="Wi-Fi Adı (SSID)" value={qrSsid} onChange={(e) => setQrSsid(e.target.value)} />
+                    <input className="hud-input" style={{ flex: 1 }} placeholder="Wi-Fi Şifre" value={qrPass} onChange={(e) => setQrPass(e.target.value)} />
+                  </div>
+                ) : qrMode === "wa" ? (
+                  <div style={{ display: "flex", gap: 5 }}>
+                    <input className="hud-input" style={{ flex: 1 }} placeholder="05xx..." value={qrPhone} onChange={(e) => setQrPhone(e.target.value)} />
+                    <input className="hud-input" style={{ flex: 1 }} placeholder="Mesaj (opsiyonel)" value={qrText} onChange={(e) => setQrText(e.target.value)} />
+                  </div>
+                ) : (
+                  <input className="hud-input" placeholder="Link, IBAN veya metin yaz..." value={qrText} onChange={(e) => setQrText(e.target.value)} />
+                )}
+                {buildQrPayload({ mode: qrMode, text: qrText, ssid: qrSsid, pass: qrPass, phone: qrPhone }) && (
+                  <div style={{ display: "flex", justifyContent: "center", padding: 8, background: "#fff", borderRadius: 10, alignSelf: "center" }}>
+                    <img src={buildQrImageUrl(buildQrPayload({ mode: qrMode, text: qrText, ssid: qrSsid, pass: qrPass, phone: qrPhone }))} alt="QR" style={{ width: 156, height: 156 }} />
+                  </div>
+                )}
+              </div>
+            </>
+          )}
+
+          {tab === "vocab" && (
+            <>
+              {/* Daily English Flashcards */}
+              <div className="hud-panel" style={{ padding: 10, display: "flex", flexDirection: "column", gap: 7 }}>
+                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+                  <span className="mono" style={{ fontSize: 10.5, color: accent, fontWeight: 800 }}>📚 GÜNLÜK İNGİLİZCE KOÇU ({knownVocab.length}/{DAILY_VOCAB_DECK.length})</span>
+                  <button type="button" className="hud-btn" style={{ padding: "3px 7px", fontSize: 10 }} onClick={() => speakBrowserLocal(DAILY_VOCAB_DECK[vocabIdx].en, null, null, "jarvis")}>🔊 Dinle</button>
+                </div>
+                <div
+                  onClick={() => setVocabFlip((v) => !v)}
+                  style={{ padding: "14px 12px", borderRadius: 12, background: "rgba(3,12,24,0.9)", border: `1px solid ${accent}55`, textAlign: "center", cursor: "pointer" }}
+                >
+                  <div style={{ fontSize: 18, fontWeight: 800, color: "#f8fafc" }}>{DAILY_VOCAB_DECK[vocabIdx].en}</div>
+                  {vocabFlip ? (
+                    <>
+                      <div style={{ fontSize: 13, color: "#00f5a0", marginTop: 6, fontWeight: 700 }}>{DAILY_VOCAB_DECK[vocabIdx].tr}</div>
+                      <div style={{ fontSize: 11, color: "#94a3b8", marginTop: 4 }}>{DAILY_VOCAB_DECK[vocabIdx].ex}</div>
+                    </>
+                  ) : (
+                    <div style={{ fontSize: 10.5, color: "#64748b", marginTop: 6 }}>Anlamını görmek için dokun</div>
+                  )}
+                </div>
+                <div style={{ display: "flex", gap: 6 }}>
+                  <button type="button" className="hud-btn" style={{ flex: 1, justifyContent: "center" }} onClick={() => { setVocabIdx((i) => (i + 1) % DAILY_VOCAB_DECK.length); setVocabFlip(false); }}>Sonraki</button>
+                  <button type="button" className={`hud-btn ${knownVocab.includes(DAILY_VOCAB_DECK[vocabIdx].en) ? "emerald" : "active"}`} style={{ flex: 1, justifyContent: "center" }} onClick={() => setKnownVocab(toggleKnownVocab(DAILY_VOCAB_DECK[vocabIdx].en))}>
+                    {knownVocab.includes(DAILY_VOCAB_DECK[vocabIdx].en) ? "✓ Öğrenildi" : "Öğrendim İşaretle"}
+                  </button>
+                </div>
+              </div>
+
+              {/* Offline Quick Copy Vault (IBAN / Address / Snippets) */}
+              <div className="hud-panel" style={{ padding: 10, display: "flex", flexDirection: "column", gap: 6 }}>
+                <div className="mono" style={{ fontSize: 10.5, color: "#00f5a0", fontWeight: 800 }}>🧾 IBAN &amp; HIZLI KOPYALA KASASI (OFFLİNE)</div>
+                <div style={{ display: "flex", gap: 5 }}>
+                  <input className="hud-input" style={{ width: 105 }} placeholder="Etiket (IBAN)" value={vaultLabel} onChange={(e) => setVaultLabel(e.target.value)} />
+                  <input className="hud-input" style={{ flex: 1 }} placeholder="TR00... / Adres / Plaka" value={vaultVal} onChange={(e) => setVaultVal(e.target.value)} />
+                  <button type="button" className="hud-btn emerald" onClick={() => { if (!vaultLabel.trim() || !vaultVal.trim()) return; setVaultItems(addVaultItem(vaultLabel, vaultVal)); setVaultLabel(""); setVaultVal(""); }}>+</button>
+                </div>
+                {vaultItems.map((it) => (
+                  <div key={it.id} style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 6, padding: "5px 8px", borderRadius: 8, background: "rgba(15,23,42,0.7)", border: "1px solid var(--border-hud)" }}>
+                    <div style={{ flex: 1, minWidth: 0 }}>
+                      <div className="mono" style={{ fontSize: 10, color: accent }}>{it.label}</div>
+                      <div style={{ fontSize: 11.5, color: "#e2e8f0", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{it.value}</div>
+                    </div>
+                    <button type="button" className="hud-btn active" style={{ padding: "3px 7px", fontSize: 10 }} onClick={() => navigator.clipboard?.writeText?.(it.value)}>Kopyala</button>
+                    <button type="button" className="hud-btn danger" style={{ padding: "3px 6px" }} onClick={() => setVaultItems(removeVaultItem(it.id))}><Trash2 size={11} /></button>
+                  </div>
+                ))}
+              </div>
+
+              {/* Text Analyzer */}
+              <div className="hud-panel" style={{ padding: 10, display: "flex", flexDirection: "column", gap: 5 }}>
+                <div className="mono" style={{ fontSize: 10.5, color: "#94a3b8", fontWeight: 800 }}>✍️ METİN İSTATİSTİK &amp; OKUMA SÜRESİ</div>
+                <textarea className="hud-input" rows={2} placeholder="Metin yapıştır..." value={textStatIn} onChange={(e) => setTextStatIn(e.target.value)} />
+                <div className="mono" style={{ fontSize: 10.5, color: accent }}>
+                  Kelime: {analyzeTextStats(textStatIn).words} · Karakter: {analyzeTextStats(textStatIn).chars} · Cümle: {analyzeTextStats(textStatIn).sentences} · Okuma: ~{analyzeTextStats(textStatIn).readSec} sn
+                </div>
+              </div>
             </>
           )}
 

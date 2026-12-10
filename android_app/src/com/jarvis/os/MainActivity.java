@@ -485,13 +485,12 @@ public class MainActivity extends Activity {
                 String body = new String(resp.getData(), 0, resp.getLength(), StandardCharsets.UTF_8);
                 JSONObject obj = new JSONObject(body);
                 if (obj.optBoolean("ok", false)) {
-                    SharedPreferences.Editor ed = prefs.edit();
-                    if (!obj.optString("local_url").isEmpty()) ed.putString("local_url", obj.getString("local_url"));
-                    if (!obj.optString("public_url").isEmpty()) ed.putString("public_url", obj.getString("public_url"));
-                    if (!obj.optString("cloud_beacon_topic").isEmpty()) ed.putString("cloud_beacon_topic", obj.getString("cloud_beacon_topic"));
-                    if (!obj.optString("token").isEmpty()) ed.putString("api_token", obj.getString("token"));
-                    if (!obj.optString("mac").isEmpty()) ed.putString("pc_mac", obj.getString("mac"));
-                    ed.apply();
+                    // ZERO-TRUST LAN SECURITY: Never accept or overwrite api_token / cloud_beacon_topic / mac from unauthenticated UDP broadcasts!
+                    // Only store local_url if this phone is ALREADY paired with a valid secret api_token.
+                    String existingToken = prefs.getString("api_token", "").trim();
+                    if (!existingToken.isEmpty() && !obj.optString("local_url").isEmpty()) {
+                        prefs.edit().putString("local_url", obj.getString("local_url")).apply();
+                    }
                     return obj;
                 }
             }
@@ -507,12 +506,16 @@ public class MainActivity extends Activity {
 
     private boolean isHealthOk(String baseUrl) {
         if (baseUrl == null || baseUrl.trim().isEmpty()) return false;
+        String token = prefs.getString("api_token", "").trim();
+        if (token.isEmpty()) return false;
         HttpURLConnection conn = null;
         try {
-            conn = (HttpURLConnection) new URL(baseUrl.replaceAll("/+$", "") + "/api/health").openConnection();
+            // Verify BOTH health AND that THIS phone's paired api_token is accepted by THIS PC (blocks other phones on same Wi-Fi!)
+            conn = (HttpURLConnection) new URL(baseUrl.replaceAll("/+$", "") + "/api/state").openConnection();
             conn.setConnectTimeout(1200);
             conn.setReadTimeout(1200);
             conn.setRequestMethod("GET");
+            conn.setRequestProperty("X-Jarvis-Token", token);
             return conn.getResponseCode() == 200;
         } catch (Exception e) {
             return false;
@@ -568,29 +571,31 @@ public class MainActivity extends Activity {
         });
 
         new Thread(() -> {
-            // 1. Live UDP LAN discovery (finds PC even after IP changes on same Wi-Fi!)
-            discoverPcOnLan();
-
-            String localUrl = prefs.getString("local_url", "");
-            String publicUrl = prefs.getString("public_url", "");
-            String beaconTopic = prefs.getString("cloud_beacon_topic", "");
-            String token = prefs.getString("api_token", "");
-
+            String token = prefs.getString("api_token", "").trim();
             String liveBase = null;
-            if (isHealthOk(localUrl)) {
-                liveBase = localUrl;
-            } else if (isHealthOk(publicUrl)) {
-                liveBase = publicUrl;
-            } else {
-                // 2. Off-network 4G/5G: resolve PC's newest Cloudflare Tunnel URL from private Cloud Beacon!
-                String freshUrl = fetchLiveUrlFromCloudBeacon(beaconTopic);
-                if (freshUrl != null && isHealthOk(freshUrl)) {
-                    liveBase = freshUrl;
+
+            // STRICT PAIRING LOCK: Unpaired phones on the same Wi-Fi NEVER probe, discover, or connect to any PC!
+            if (!token.isEmpty()) {
+                discoverPcOnLan();
+
+                String localUrl = prefs.getString("local_url", "");
+                String publicUrl = prefs.getString("public_url", "");
+                String beaconTopic = prefs.getString("cloud_beacon_topic", "");
+
+                if (isHealthOk(localUrl)) {
+                    liveBase = localUrl;
+                } else if (isHealthOk(publicUrl)) {
+                    liveBase = publicUrl;
+                } else {
+                    String freshUrl = fetchLiveUrlFromCloudBeacon(beaconTopic);
+                    if (freshUrl != null && isHealthOk(freshUrl)) {
+                        liveBase = freshUrl;
+                    }
                 }
             }
 
             if (liveBase != null) {
-                String tokParam = token.isEmpty() ? "" : "&auto=" + Uri.encode(token);
+                String tokParam = "&auto=" + Uri.encode(token);
                 final String pcTargetUrl = liveBase.replaceAll("/+$", "") + "/?mode=mobile" + tokParam + "&ota=" + System.currentTimeMillis();
                 runOnUiThread(() -> {
                     if (webView != null) webView.loadUrl(pcTargetUrl);

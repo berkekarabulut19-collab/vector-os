@@ -275,7 +275,7 @@ export default function MobileCompanion({
               {customChipNames[chip] || (chip === "ultron" ? "V.O.I.D." : chip === "friday" ? "N.O.V.A." : "V.E.C.T.O.R.")}
             </span>
             <span className="hud-badge" style={{ fontSize: 8.5, padding: "2px 6px", flexShrink: 0, borderRadius: 999 }}>
-              {geminiLive?.connected ? "LIVE" : pcOnline ? "PC" : "v28.0"}
+              {geminiLive?.connected ? "LIVE" : pcOnline ? "PC" : "v29.0"}
             </span>
             {battery && (
               <span className="mono" style={{ fontSize: 9.5, color: "#94a3b8", flexShrink: 0 }}>
@@ -567,7 +567,7 @@ export default function MobileCompanion({
                 >
                   <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
                     <span className="mono" style={{ fontSize: 11, fontWeight: 800, color: "var(--cyan)", letterSpacing: "0.16em" }}>
-                      KONTROL MERKEZİ · v28.0
+                      KONTROL MERKEZİ · v29.0
                     </span>
                     <button className="hud-btn" style={{ padding: "4px 7px", borderRadius: 999 }} onClick={() => setDrawerOpen(false)}>
                       <X size={13} />
@@ -712,6 +712,38 @@ export default function MobileCompanion({
                       onClick={() => { buzz(); setDrawerOpen(false); onOpenTitanTools?.("macros"); }}
                     >
                       <span>🚀</span><span>Makrolar</span>
+                    </button>
+                    <button
+                      type="button"
+                      className="hud-btn"
+                      style={{ padding: "9px 6px", fontSize: 10, flexDirection: "column", gap: 3 }}
+                      onClick={() => { buzz(); setDrawerOpen(false); onOpenTitanTools?.("tasks"); }}
+                    >
+                      <span>🎯</span><span>Görev/Karar</span>
+                    </button>
+                    <button
+                      type="button"
+                      className="hud-btn"
+                      style={{ padding: "9px 6px", fontSize: 10, flexDirection: "column", gap: 3 }}
+                      onClick={() => { buzz(); setDrawerOpen(false); onOpenTitanTools?.("health"); }}
+                    >
+                      <span>💧</span><span>Su &amp; Nefes</span>
+                    </button>
+                    <button
+                      type="button"
+                      className="hud-btn"
+                      style={{ padding: "9px 6px", fontSize: 10, flexDirection: "column", gap: 3 }}
+                      onClick={() => { buzz(); setDrawerOpen(false); onOpenTitanTools?.("utils"); }}
+                    >
+                      <span>🧮</span><span>Hesap/QR</span>
+                    </button>
+                    <button
+                      type="button"
+                      className="hud-btn"
+                      style={{ padding: "9px 6px", fontSize: 10, flexDirection: "column", gap: 3 }}
+                      onClick={() => { buzz(); setDrawerOpen(false); onOpenTitanTools?.("vocab"); }}
+                    >
+                      <span>📚</span><span>Dil &amp; Kasa</span>
                     </button>
                     <button
                       type="button"

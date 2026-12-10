@@ -122,7 +122,7 @@ async def _telemetry_loop() -> None:
 
 
 class _LanDiscoveryProtocol(asyncio.DatagramProtocol):
-    """UDP Port 8766 LAN Radar: Android APK broadcasts 'JARVIS_DISCOVER' and finds PC's current IP in 50ms!"""
+    """UDP Port 8766 LAN Radar (Zero-Leak): announces LAN URL only — NEVER leaks api_token, MAC, or cloud beacon to unauthenticated Wi-Fi devices!"""
 
     def connection_made(self, transport):
         self.transport = transport
@@ -131,16 +131,15 @@ class _LanDiscoveryProtocol(asyncio.DatagramProtocol):
         try:
             if b"JARVIS_DISCOVER" in data:
                 cfg = load_config()
+                if not cfg.get("lan_discovery_enabled", True):
+                    return
                 ip = get_lan_ip()
                 port = int(cfg.get("port", 8765))
                 payload = json.dumps(
                     {
                         "ok": True,
                         "local_url": f"http://{ip}:{port}",
-                        "public_url": tunnel.public_url or "",
-                        "cloud_beacon_topic": cfg.get("cloud_beacon_topic", ""),
-                        "token": cfg.get("api_token", ""),
-                        "mac": cfg.get("pc_mac_address", ""),
+                        "requires_pairing": True,
                     }
                 ).encode("utf-8")
                 self.transport.sendto(payload, addr)
