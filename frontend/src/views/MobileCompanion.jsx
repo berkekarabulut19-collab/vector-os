@@ -48,7 +48,14 @@ import {
   removeMobileMemory,
   voicePlayer,
 } from "../api.js";
-import { getLocalAiStatus, initLocalQwenEngine, subscribeLocalAiStatus } from "../localAiEngine.js";
+import {
+  detectOptimalHereticProfile,
+  getLocalAiStatus,
+  initLocalQwenEngine,
+  isPreferLocalEnabled,
+  setPreferLocalEnabled,
+  subscribeLocalAiStatus,
+} from "../localAiEngine.js";
 import { downloadLocalNeuralVoice, getLocalVoiceStatus, subscribeLocalVoiceStatus } from "../localVoiceEngine.js";
 import { playChipSwapCinema, playMicDisengage, playMicEngage } from "../soundFx.js";
 
@@ -87,6 +94,7 @@ export default function MobileCompanion({
   const [ringerIdx, setRingerIdx] = useState(0); // 0=normal, 1=vibrate, 2=silent
   const [battery, setBattery] = useState(null);
   const [localAi, setLocalAi] = useState(() => getLocalAiStatus());
+  const [preferLocal, setPreferLocal] = useState(() => isPreferLocalEnabled());
   const [localVoice, setLocalVoice] = useState(() => getLocalVoiceStatus());
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [memories, setMemories] = useState(() => getMobileMemories());
@@ -276,7 +284,7 @@ export default function MobileCompanion({
               {customChipNames[chip] || (chip === "ultron" ? "V.O.I.D." : chip === "friday" ? "N.O.V.A." : "V.E.C.T.O.R.")}
             </span>
             <span className="hud-badge" style={{ fontSize: 8.5, padding: "2px 6px", flexShrink: 0, borderRadius: 999 }}>
-              {geminiLive?.connected ? "LIVE" : pcOnline ? "PC" : "v38.0"}
+              {geminiLive?.connected ? "LIVE" : pcOnline ? "PC" : "v39.0"}
             </span>
             {battery && (
               <span className="mono" style={{ fontSize: 9.5, color: "#94a3b8", flexShrink: 0 }}>
@@ -540,7 +548,7 @@ export default function MobileCompanion({
                 >
                   <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
                     <span className="mono" style={{ fontSize: 11, fontWeight: 800, color: "var(--cyan)", letterSpacing: "0.16em" }}>
-                      {customChipNames[chip] || (chip === "ultron" ? "V.O.I.D." : chip === "friday" ? "N.O.V.A." : "V.E.C.T.O.R.")} · v38.0
+                      {customChipNames[chip] || (chip === "ultron" ? "V.O.I.D." : chip === "friday" ? "N.O.V.A." : "V.E.C.T.O.R.")} · v39.0
                     </span>
                     <button className="hud-btn" style={{ padding: "5px 8px", borderRadius: 999 }} onClick={() => setDrawerOpen(false)}>
                       <X size={13} />
@@ -603,15 +611,27 @@ export default function MobileCompanion({
                       disabled={localAi.loading}
                       onClick={async () => {
                         buzz();
-                        if (localAi.ready) { notify("Yerel Nöral Çekirdek aktif!"); return; }
-                        notify("Yerel Nöral Çekirdek hazırlanıyor...");
-                        const ok = await initLocalQwenEngine(false);
-                        if (ok) notify("Yerel Nöral Çekirdek hazır!");
-                        else if (getLocalAiStatus().error) notify(getLocalAiStatus().error);
+                        if (localAi.ready) {
+                          const nextPref = !preferLocal;
+                          setPreferLocal(nextPref);
+                          setPreferLocalEnabled(nextPref);
+                          notify(nextPref ? "Heretic 4B Yerel Öncelik AÇIK (Online'da bile sansürsüz yerel!)" : "Hibrit Mod: Online'da bulut, offline'da Heretic 4B!");
+                          return;
+                        }
+                        const prof = detectOptimalHereticProfile();
+                        notify(`Heretic ${prof.label} indiriliyor (RAM: ${prof.ram.toFixed(1)} GB)...`);
+                        const ok = await initLocalQwenEngine(true);
+                        if (ok) {
+                          setPreferLocal(true);
+                          setPreferLocalEnabled(true);
+                          notify("Heretic 4B Sansürsüz Yerel Çekirdek HAZIR!");
+                        } else if (getLocalAiStatus().error) {
+                          notify(getLocalAiStatus().error);
+                        }
                       }}
                     >
-                      <span>🧠</span>
-                      <span>{localAi.ready ? "Yerel AI OK" : localAi.loading ? `%${localAi.progress}` : "Offline AI"}</span>
+                      <span>🔥</span>
+                      <span>{localAi.ready ? (preferLocal ? "Heretic AKTİF" : "Heretic Hazır") : localAi.loading ? `%${localAi.progress}` : "Heretic 4B"}</span>
                     </button>
                     <button
                       type="button"

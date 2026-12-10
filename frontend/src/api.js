@@ -1,5 +1,5 @@
 // language: JavaScript, file: frontend/src/api.js, target: Browser & Native Android APK
-import { generateWithLocalQwen, isLocalAiReady, tryLocalLoopbackOllama } from "./localAiEngine.js";
+import { generateWithLocalQwen, isLocalAiReady, isPreferLocalEnabled, tryLocalLoopbackOllama } from "./localAiEngine.js";
 import { isLocalNeuralVoiceReady, speakWithLocalNeuralVoice, stopLocalNeuralVoice } from "./localVoiceEngine.js";
 
 const TOKEN_KEY = "jarvis_auth_token";
@@ -1599,11 +1599,11 @@ export async function sendStandaloneMobileAI(userText, history = [], chipMode = 
   const personaSys = buildMobileChipPersona(activeChip, false);
   const finalUserPrompt = `${userText}${localRag}${deepWebContext}`;
 
-  // 3.9 ZERO-API-KEY ON-DEVICE LOCAL QWEN 2.5 (Used automatically when OFFLINE / Airplane mode — online ALWAYS uses full flagship cloud intelligence even on low-end phones!)
+  // 3.9 ZERO-API-KEY ON-DEVICE HERETIC 4B GGUF / LOCAL ENGINE (Used automatically when OFFLINE OR when user enables 'Yerel Öncelik' for 100% uncensored local mode!)
   const offlineNow = typeof navigator !== "undefined" && navigator.onLine === false;
-  if (isLocalAiReady() && offlineNow) {
-    const loc = await generateWithLocalQwen(finalUserPrompt, history, activeChip, personaSys);
-    if (loc) return loc;
+  if (isLocalAiReady() && (offlineNow || isPreferLocalEnabled())) {
+    const loc = await generateWithLocalQwen(finalUserPrompt, history, activeChip, personaSys, onToken);
+    if (loc?.reply) return { ...loc, reply: extractAndRunInlineActions(loc.reply) };
   }
 
   // 4. PRIORITY: Direct Gemini from phone with Live SSE Token Streaming + Google Search Grounding (4096 tokens, 36-turn context, BLOCK_NONE!)
@@ -1693,12 +1693,12 @@ export async function sendStandaloneMobileAI(userText, history = [], chipMode = 
     }
   }
 
-  // 4.5 Local Loopback Ollama / llama-server (127.0.0.1:11434) or Loaded Qwen2.5 fallback!
+  // 4.5 Local Loopback Ollama / llama-server (127.0.0.1:11434) or Loaded Heretic 4B GGUF fallback!
   const loopback = await tryLocalLoopbackOllama(finalUserPrompt, history, activeChip, personaSys);
-  if (loopback) return loopback;
+  if (loopback?.reply) return { ...loopback, reply: extractAndRunInlineActions(loopback.reply) };
   if (isLocalAiReady()) {
-    const locFb = await generateWithLocalQwen(finalUserPrompt, history, activeChip, personaSys);
-    if (locFb) return locFb;
+    const locFb = await generateWithLocalQwen(finalUserPrompt, history, activeChip, personaSys, onToken);
+    if (locFb?.reply) return { ...locFb, reply: extractAndRunInlineActions(locFb.reply) };
   }
 
   const messages = [
@@ -2005,7 +2005,7 @@ export async function fetchStandaloneHoloRoute(destination, origin = "", profile
   }
 }
 
-export const APP_CLIENT_VERSION = "38.0.0";
+export const APP_CLIENT_VERSION = "39.0.0";
 export const GITHUB_REPO = "berkekarabulut19-collab/vector-os";
 
 export async function checkGitHubUpdate() {
