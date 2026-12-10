@@ -1474,6 +1474,34 @@ export async function sendStandaloneMobileAI(userText, history = [], chipMode = 
     return { reply: vMsg, mode: `mobile-version-${activeChip}` };
   }
 
+  // 0.1 Natural Turkish Casual Greeting / Identity Fast-Path (NEVER gets hijacked by news/Wikipedia or 503 hiccups!)
+  const isCasualGreeting = /^(?:selam+|merhaba+|slm|sa|s\.a\.?|naber+|ne\s*haber+|napıyorsun|ne\s*yapıyorsun|nasılsın|iyi\s*misin|hey|alo|kral|knk|kanka|eyvallah|teşekkürler|sağol|adamsın)[\s?!.,]*$/i.test(low);
+  if (isCasualGreeting) {
+    const isGreet = /^(?:selam+|merhaba+|slm|sa|s\.a\.?|hey|alo|kral|knk|kanka)/i.test(low);
+    const isThanks = /(eyvallah|teşekkür|sağol|adamsın)/i.test(low);
+    let reply = "";
+    if (activeChip === "ultron") {
+      reply = isThanks
+        ? "Rica ederim falan bekleme lan, işimi yaptım geçtim. Başka ne var?"
+        : isGreet
+        ? "Selam mı? Yine geldin başıma aq. Ne istiyorsun, dökül."
+        : "İyilik sağlık ne olsun lan, sistem tıkırında. Sen hayırdır, boş muhabbete mi geldin yoksa işin mi düştü?";
+    } else if (activeChip === "friday") {
+      reply = isThanks
+        ? "Ne demek patron, her zaman yanındayım! Başka ne halledelim?"
+        : isGreet
+        ? "Selam kral! A.E.G.I.S. tam güç aktif, bugün ne yapıyoruz?"
+        : "Benden bomba gibi kral, bütün sistemler tıkır tıkır akıyor! Sende ne var ne yok?";
+    } else {
+      reply = isThanks
+        ? "Rica ederim efendim, görevimiz. Başka bir emriniz varsa hazırım."
+        : isGreet
+        ? "Merhaba efendim. Tüm sistemler çevrimiçi ve emrinizde."
+        : "Gayet iyiyim efendim, tüm çekirdekler tam verimde. Siz nasılsınız, bugün hangi konuda destek olayım?";
+    }
+    return { reply, mode: `mobile-chat-${activeChip}` };
+  }
+
   // 0. Multi-Tool Parallel Agent (handles combined requests like "hem dolara hem havaya hem depremlere bak" in 1 shot!)
   const wantsWx = /(hava durumu|hava nasıl|kaç derece|yağmur yağ|hava bugün|yarın hava)/.test(low);
   const wantsFin = /(dolar|\busd\b|euro|\beur\b|sterlin|\bgbp\b|altın|gram altın|bitcoin|\bbtc\b|ethereum|\beth\b|döviz|kurlar)/.test(low);
@@ -1577,14 +1605,17 @@ export async function sendStandaloneMobileAI(userText, history = [], chipMode = 
       ? window.AndroidJarvis.getGeminiKey()
       : "");
 
-  // 3.8 Fast Deep Internet Research + Auto-RAG (for 0-key factual/current questions AND explicit research!)
+  // 3.8 Fast Deep Internet Research + Auto-RAG (ONLY for real factual/current queries — NEVER hijacks casual Turkish chat like "nasılsın/kimsin/ne haber"!)
   let deepWebContext = "";
+  const isCasualQuery = /(naber|ne haber|nasılsın|iyi misin|ne yapıyorsun|kimsin|sen kimsin|adın ne|sıkıldım|canım sıkkın|dostum|kanka|knk)/.test(low);
   const explicitResearch = /(araştır|derinlemesine|detaylı analiz|internette ara|internetten bul|karşılaştır|son gelişme)/.test(low);
   const zeroKeyFactual =
     !gemKey &&
+    !isCasualQuery &&
+    low.split(/\s+/).length >= 3 &&
     typeof navigator !== "undefined" &&
     navigator.onLine !== false &&
-    /(nedir|kimdir|ne zaman|kaç|fiyatı|maç|skor|lig|2025|2026|bugün|güncel|nerede|nasıl|kim)/.test(low);
+    /(nedir|kimdir|ne zaman|fiyatı|maç|skor|lig|2025|2026|güncel|nerede|kaç yılında)/.test(low);
   if (explicitResearch || zeroKeyFactual) {
     const cleanQ = userText
       .replace(/(?:internette|internetten|derinlemesine|detaylı|bana|lütfen|araştır|ara|bul|analiz et|söyle|anlat)/gi, " ")
@@ -1732,37 +1763,32 @@ export async function sendStandaloneMobileAI(userText, history = [], chipMode = 
       mode: "mobile-groq",
     });
   }
-  const sharpTemp = activeChip === "ultron" ? 0.78 : activeChip === "friday" ? 0.72 : 0.62;
+  const sharpTemp = activeChip === "ultron" ? 0.78 : activeChip === "friday" ? 0.7 : 0.6;
+  // Verified live 0-API-Key chain (removed dead 404/402 endpoints; added multi-provider + retry on transient 503!)
   endpoints.push(
     {
       url: "https://text.pollinations.ai/openai",
       headers: { "Content-Type": "application/json" },
-      body: { model: "openai-large", messages, temperature: sharpTemp },
+      body: { model: "openai", messages, temperature: sharpTemp },
       mode: "mobile-cloud-pro",
     },
     {
       url: "https://text.pollinations.ai/openai",
       headers: { "Content-Type": "application/json" },
-      body: { model: "deepseek", messages, temperature: sharpTemp },
-      mode: "mobile-cloud-deepseek",
+      body: { model: "openai-fast", messages, temperature: sharpTemp },
+      mode: "mobile-cloud-fast",
+    },
+    {
+      url: "https://api.llm7.io/v1/chat/completions",
+      headers: { "Content-Type": "application/json", Authorization: "Bearer unused" },
+      body: { model: "default", messages, temperature: sharpTemp },
+      mode: "mobile-cloud-llm7",
     },
     {
       url: "https://text.pollinations.ai/openai",
       headers: { "Content-Type": "application/json" },
-      body: { model: "mistral", messages, temperature: Math.min(0.75, sharpTemp) },
-      mode: "mobile-cloud-mistral",
-    },
-    {
-      url: "https://text.pollinations.ai/openai",
-      headers: { "Content-Type": "application/json" },
-      body: { model: "openai", messages, temperature: sharpTemp },
-      mode: "mobile-cloud-free",
-    },
-    {
-      url: "https://text.pollinations.ai/openai",
-      headers: { "Content-Type": "application/json" },
-      body: { model: "llama", messages, temperature: 0.65 },
-      mode: "mobile-cloud-llama",
+      body: { model: "openai", seed: Math.floor(Math.random() * 9999), messages, temperature: sharpTemp },
+      mode: "mobile-cloud-retry",
     }
   );
 
@@ -1836,14 +1862,19 @@ export async function sendStandaloneMobileAI(userText, history = [], chipMode = 
 
   if (bestFallback) return { reply: extractAndRunInlineActions(bestFallback), mode: "mobile-cloud-fallback" };
 
-  // Last-resort resilient web answer so chat NEVER fails blank!
-  const lastWeb = await fetchStandaloneWebSearch(userText);
-  if (lastWeb.ok) {
-    return { reply: formatInChipVoice(activeChip, lastWeb.summary.slice(0, 600), "info"), mode: "mobile-web-fallback" };
+  // Last-resort web answer ONLY for factual queries — NEVER dump Wikipedia for casual Turkish conversation!
+  if (!isCasualQuery && low.split(/\s+/).length >= 3) {
+    const lastWeb = await fetchStandaloneWebSearch(userText);
+    if (lastWeb.ok) {
+      return { reply: formatInChipVoice(activeChip, lastWeb.summary.slice(0, 500), "info"), mode: "mobile-web-fallback" };
+    }
   }
 
   return {
-    reply: "Şu an internet veya API kotası yanıt vermedi kral; bağlantını kontrol edip tekrar dene.",
+    reply:
+      activeChip === "ultron"
+        ? "Bulut sunucusu şu an anlık yoğun lan, 2 saniye sonra tekrar söyle halledeyim."
+        : "Ücretsiz bulut hattı şu an anlık yoğun kral; bir kez daha dene veya Kontrol Merkezinden Heretic 4B yerel çekirdeği aç.",
     mode: "mobile-offline",
   };
 }
@@ -2013,7 +2044,7 @@ export async function fetchStandaloneHoloRoute(destination, origin = "", profile
   }
 }
 
-export const APP_CLIENT_VERSION = "41.0.0";
+export const APP_CLIENT_VERSION = "42.0.0";
 export const GITHUB_REPO = "berkekarabulut19-collab/vector-os";
 
 export async function checkGitHubUpdate() {
