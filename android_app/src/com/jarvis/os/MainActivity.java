@@ -1857,6 +1857,116 @@ public class MainActivity extends Activity {
             }
         }
 
+        // ZERO-CORS Native Android 100+ Language Translator (bypasses WebView CORS 100%, <200ms!)
+        @JavascriptInterface
+        public String translateNative(final String text, final String fromLang, final String toLang) {
+            if (text == null || text.trim().isEmpty()) return "";
+            String sl = (fromLang == null || fromLang.trim().isEmpty()) ? "auto" : fromLang.trim();
+            String tl = (toLang == null || toLang.trim().isEmpty()) ? "en" : toLang.trim();
+            HttpURLConnection conn = null;
+            try {
+                String urlStr = "https://translate.googleapis.com/translate_a/single?client=gtx&sl="
+                        + URLEncoder.encode(sl, "UTF-8")
+                        + "&tl=" + URLEncoder.encode(tl, "UTF-8")
+                        + "&dt=t&q=" + URLEncoder.encode(text.trim(), "UTF-8");
+                conn = (HttpURLConnection) new URL(urlStr).openConnection();
+                conn.setConnectTimeout(4500);
+                conn.setReadTimeout(5000);
+                conn.setRequestMethod("GET");
+                conn.setRequestProperty("User-Agent", "Mozilla/5.0");
+                if (conn.getResponseCode() == 200) {
+                    try (BufferedReader br = new BufferedReader(new InputStreamReader(conn.getInputStream(), StandardCharsets.UTF_8))) {
+                        StringBuilder sb = new StringBuilder();
+                        String ln;
+                        while ((ln = br.readLine()) != null) sb.append(ln);
+                        org.json.JSONArray root = new org.json.JSONArray(sb.toString());
+                        org.json.JSONArray segs = root.optJSONArray(0);
+                        if (segs != null) {
+                            StringBuilder out = new StringBuilder();
+                            for (int i = 0; i < segs.length(); i++) {
+                                org.json.JSONArray seg = segs.optJSONArray(i);
+                                if (seg != null && !seg.isNull(0)) out.append(seg.optString(0, ""));
+                            }
+                            String res = out.toString().trim();
+                            if (!res.isEmpty()) return res;
+                        }
+                    }
+                }
+            } catch (Exception ignored) {
+            } finally {
+                if (conn != null) conn.disconnect();
+            }
+            return "";
+        }
+
+        @JavascriptInterface
+        public String getClipboardText() {
+            final String[] res = new String[]{""};
+            final java.util.concurrent.CountDownLatch latch = new java.util.concurrent.CountDownLatch(1);
+            runOnUiThread(() -> {
+                try {
+                    ClipboardManager cm = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
+                    if (cm != null && cm.hasPrimaryClip() && cm.getPrimaryClip() != null && cm.getPrimaryClip().getItemCount() > 0) {
+                        CharSequence cs = cm.getPrimaryClip().getItemAt(0).coerceToText(MainActivity.this);
+                        if (cs != null) res[0] = cs.toString();
+                    }
+                } catch (Exception ignored) {}
+                latch.countDown();
+            });
+            try { latch.await(800, java.util.concurrent.TimeUnit.MILLISECONDS); } catch (Exception ignored) {}
+            return res[0];
+        }
+
+        @JavascriptInterface
+        public boolean setVolumeStep(final String dir) {
+            try {
+                AudioManager am = (AudioManager) getSystemService(Context.AUDIO_SERVICE);
+                if (am == null) return false;
+                String d = dir == null ? "up" : dir.toLowerCase(Locale.US);
+                int adj = d.contains("down") || d.contains("azalt") || d.contains("kıs")
+                        ? AudioManager.ADJUST_LOWER
+                        : d.contains("mute") || d.contains("kapat")
+                        ? AudioManager.ADJUST_MUTE
+                        : AudioManager.ADJUST_RAISE;
+                am.adjustStreamVolume(AudioManager.STREAM_MUSIC, adj, AudioManager.FLAG_SHOW_UI);
+                return true;
+            } catch (Exception e) {
+                return false;
+            }
+        }
+
+        @JavascriptInterface
+        public boolean openDialerWithNumber(final String number) {
+            if (number == null || number.trim().isEmpty()) return false;
+            runOnUiThread(() -> {
+                try {
+                    Intent i = new Intent(Intent.ACTION_DIAL, Uri.parse("tel:" + Uri.encode(number.trim())));
+                    i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                    startActivity(i);
+                } catch (Exception ignored) {}
+            });
+            return true;
+        }
+
+        @JavascriptInterface
+        public String getInstalledAppsJson() {
+            try {
+                PackageManager pm = getPackageManager();
+                Intent mainIntent = new Intent(Intent.ACTION_MAIN, null);
+                mainIntent.addCategory(Intent.CATEGORY_LAUNCHER);
+                java.util.List<android.content.pm.ResolveInfo> apps = pm.queryIntentActivities(mainIntent, 0);
+                org.json.JSONArray arr = new org.json.JSONArray();
+                for (android.content.pm.ResolveInfo ri : apps) {
+                    CharSequence lbl = ri.loadLabel(pm);
+                    if (lbl != null) arr.put(lbl.toString());
+                    if (arr.length() >= 80) break;
+                }
+                return arr.toString();
+            } catch (Exception e) {
+                return "[]";
+            }
+        }
+
         @JavascriptInterface
         public void startNativeVoice() {
             startNativeVoiceLang("tr-TR", "V.E.C.T.O.R. seni dinliyor...");

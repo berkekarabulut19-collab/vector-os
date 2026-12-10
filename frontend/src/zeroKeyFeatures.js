@@ -225,10 +225,16 @@ export async function buildMorningBriefing(chip = "jarvis") {
   return parts.join(" ");
 }
 
-// #3 — Zero-API-Key Bidirectional Translator (MyMemory free API)
+// #3 — Zero-CORS Bidirectional Translator (Android Native HTTP -> MyMemory -> AI Fallback)
 export async function translateTextZeroKey(text, fromLang = "tr", toLang = "en") {
   const q = String(text || "").trim();
   if (!q) return { ok: false, translated: "" };
+  try {
+    if (typeof window !== "undefined" && typeof window.AndroidJarvis?.translateNative === "function") {
+      const nat = window.AndroidJarvis.translateNative(q, fromLang, toLang);
+      if (nat && String(nat).trim()) return { ok: true, translated: String(nat).trim() };
+    }
+  } catch {}
   try {
     const ctrl = new AbortController();
     const tid = setTimeout(() => ctrl.abort(), 4500);
@@ -238,9 +244,11 @@ export async function translateTextZeroKey(text, fromLang = "tr", toLang = "en")
     if (r.ok) {
       const d = await r.json();
       const tr = d?.responseData?.translatedText;
-      if (tr) return { ok: true, translated: tr };
+      if (tr && !String(tr).includes("MYMEMORY WARNING")) return { ok: true, translated: tr };
     }
   } catch {}
+  const ai = await sendStandaloneMobileAI(`SADECE şunun ${toLang} diline çevirisini yaz, başka hiçbir şey ekleme: "${q}"`, [], "jarvis");
+  if (ai?.reply) return { ok: true, translated: ai.reply };
   return { ok: false, translated: "Çeviri servisine ulaşılamadı." };
 }
 

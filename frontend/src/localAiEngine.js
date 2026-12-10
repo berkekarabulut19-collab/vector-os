@@ -78,7 +78,7 @@ export async function initLocalQwenEngine(useLite = false) {
     let lastErr = null;
     for (const targetModel of uniqueChain) {
       const tag = targetModel.includes("3B") ? "3B Pro" : targetModel.includes("0.5B") ? "0.5B" : "1.5B";
-      emitStatus({ loading: true, ready: false, progress: 2, text: `Qwen2.5 ${tag} otomatik hazırlanıyor...`, error: "", model: targetModel });
+      emitStatus({ loading: true, ready: false, progress: 2, text: `Yerel Çekirdek (${tag}) hazırlanıyor...`, error: "", model: targetModel });
       try {
         const webllm = await import(/* @vite-ignore */ "https://esm.run/@mlc-ai/web-llm@0.2.79");
         const eng = await webllm.CreateMLCEngine(targetModel, {
@@ -87,14 +87,14 @@ export async function initLocalQwenEngine(useLite = false) {
             emitStatus({
               loading: true,
               progress: pct,
-              text: rep?.text ? String(rep.text).slice(0, 80) : `Qwen2.5 ${tag} indiriliyor %${pct}...`,
+              text: rep?.text ? String(rep.text).slice(0, 80) : `Yerel Çekirdek indiriliyor %${pct}...`,
             });
           },
         });
         engineInstance = eng;
         loadedModelId = targetModel;
         try { localStorage.setItem(LOCAL_MODEL_KEY, targetModel); } catch {}
-        emitStatus({ loading: false, ready: true, progress: 100, text: `Qwen2.5 ${tag} Hazır`, model: targetModel, error: "" });
+        emitStatus({ loading: false, ready: true, progress: 100, text: `Yerel Çekirdek (${tag}) Hazır`, model: targetModel, error: "" });
         return true;
       } catch (err) {
         lastErr = err;
@@ -105,7 +105,7 @@ export async function initLocalQwenEngine(useLite = false) {
       ready: false,
       progress: 0,
       text: "",
-      error: `Yerel Qwen2.5 yüklenemedi: ${lastErr?.message || "WebGPU/bellek hatası"}`,
+      error: `Yerel Çekirdek yüklenemedi: ${lastErr?.message || "WebGPU/bellek hatası"}`,
     });
     return false;
   })();

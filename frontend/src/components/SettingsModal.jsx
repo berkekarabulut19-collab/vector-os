@@ -311,13 +311,13 @@ export default function SettingsModal({ open, onClose, tunnelInfo, onTunnelRefre
               value={cfg.gemini_live_voice || "Charon"}
               onChange={(e) => updateField("gemini_live_voice", e.target.value)}
             >
-              <option value="Charon">Charon (JARVIS V4 Orijinal — Saf Tok Erkek • Önerilen)</option>
-              <option value="Fenrir">Fenrir (U.L.T.R.O.N. Derin Bariton)</option>
-              <option value="Orus">Orus (Karizmatik & Keskin Erkek)</option>
-              <option value="Alnilam">Alnilam (Sıcak & Doğal Erkek)</option>
-              <option value="Puck">Puck (Dinamik Genç Erkek)</option>
-              <option value="Aoede">Aoede (F.R.I.D.A.Y. Kadın)</option>
-              <option value="Kore">Kore (Akıcı Kadın)</option>
+              <option value="Charon">V.E.C.T.O.R. Ana Ses (Saf Tok Erkek • Önerilen)</option>
+              <option value="Fenrir">V.O.I.D. Derin Bariton</option>
+              <option value="Orus">V.E.C.T.O.R. Strateji (Keskin Erkek)</option>
+              <option value="Alnilam">Sıcak &amp; Doğal Erkek</option>
+              <option value="Puck">Dinamik Genç Erkek</option>
+              <option value="Aoede">N.O.V.A. Ana Ses (Kadın)</option>
+              <option value="Kore">Akıcı Kadın</option>
             </select>
           </div>
           <div style={{ display: "grid", gridTemplateColumns: "2fr 1fr", gap: 8, alignItems: "end" }}>

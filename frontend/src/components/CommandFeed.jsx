@@ -137,7 +137,7 @@ export default function CommandFeed({ messages = [] }) {
                 }}
               >
                 {isUser ? <User size={11} /> : <Bot size={11} />}
-                <span>{isUser ? "RIOT" : `J.A.R.V.I.S.${m.mode ? ` • ${m.mode.toUpperCase()}` : ""}`}</span>
+                <span>{isUser ? "RIOT" : "V.E.C.T.O.R."}</span>
               </div>
 
               <MessageBody text={m.text} />

@@ -799,14 +799,14 @@ export default function MegaSuitePanel({ chip = "jarvis", accent = "#00e5ff" }) 
         <input
           className="hud-input"
           style={{ width: "100%", paddingLeft: 30, boxSizing: "border-box" }}
-          placeholder="50 süper araç içinde ara (kredi, plaka, elektrik, json, mors...)"
+          placeholder="Araç ara (kredi, plaka, elektrik, json, mors...)"
           value={query}
           onChange={(e) => setQuery(e.target.value)}
         />
       </div>
       <div style={{ display: "flex", gap: 6, overflowX: "auto", paddingBottom: 2 }}>
         {[
-          { id: "all", lbl: "Tümü (50)" },
+          { id: "all", lbl: "Tümü" },
           { id: "fin", lbl: "💰 Finans" },
           { id: "health", lbl: "🏃 Sağlık" },
           { id: "ai", lbl: "🧠 0-Key AI" },

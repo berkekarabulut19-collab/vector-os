@@ -276,7 +276,7 @@ export default function MobileCompanion({
               {customChipNames[chip] || (chip === "ultron" ? "V.O.I.D." : chip === "friday" ? "N.O.V.A." : "V.E.C.T.O.R.")}
             </span>
             <span className="hud-badge" style={{ fontSize: 8.5, padding: "2px 6px", flexShrink: 0, borderRadius: 999 }}>
-              {geminiLive?.connected ? "LIVE" : pcOnline ? "PC" : "v35.0"}
+              {geminiLive?.connected ? "LIVE" : pcOnline ? "PC" : "v36.0"}
             </span>
             {battery && (
               <span className="mono" style={{ fontSize: 9.5, color: "#94a3b8", flexShrink: 0 }}>
@@ -340,7 +340,7 @@ export default function MobileCompanion({
                   border: "1px solid rgba(148, 163, 184, 0.22)",
                 }}
               >
-                {clockText} · {localAi.ready ? "QWEN" : geminiLive?.connected ? "LIVE" : "0-KEY CLOUD"}
+                {clockText} · {localAi.ready ? "YEREL ÇEKİRDEK" : geminiLive?.connected ? "CANLI SES" : "V.E.C.T.O.R. AĞI"}
               </span>
               <div style={{ display: "flex", gap: 6 }}>
                 <button
@@ -357,7 +357,7 @@ export default function MobileCompanion({
                   style={{ padding: "4px 11px", fontSize: 10.5, borderRadius: 999 }}
                   onClick={() => { buzz(); onOpenTitanTools?.("mega40"); }}
                 >
-                  🌟 50+ Araç
+                  ⚡ Araçlar
                 </button>
               </div>
             </div>
@@ -540,7 +540,7 @@ export default function MobileCompanion({
                 >
                   <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
                     <span className="mono" style={{ fontSize: 11, fontWeight: 800, color: "var(--cyan)", letterSpacing: "0.16em" }}>
-                      KONTROL MERKEZİ · v35.0
+                      KONTROL MERKEZİ · v36.0
                     </span>
                     <button className="hud-btn" style={{ padding: "5px 8px", borderRadius: 999 }} onClick={() => setDrawerOpen(false)}>
                       <X size={13} />
@@ -562,7 +562,7 @@ export default function MobileCompanion({
                       style={{ padding: "11px 6px", fontSize: 10.5, flexDirection: "column", gap: 4 }}
                       onClick={() => { buzz(); setDrawerOpen(false); onOpenTitanTools?.("mega40"); }}
                     >
-                      <span>🌟</span><span>40+ Araç</span>
+                      <span>⚡</span><span>Araçlar</span>
                     </button>
                     <button
                       type="button"
@@ -603,15 +603,15 @@ export default function MobileCompanion({
                       disabled={localAi.loading}
                       onClick={async () => {
                         buzz();
-                        if (localAi.ready) { notify("Yerel Qwen2.5 Offline AI aktif!"); return; }
-                        notify("Qwen2.5-1.5B indiriliyor...");
+                        if (localAi.ready) { notify("Yerel Nöral Çekirdek aktif!"); return; }
+                        notify("Yerel Nöral Çekirdek hazırlanıyor...");
                         const ok = await initLocalQwenEngine(false);
-                        if (ok) notify("Qwen2.5 Offline AI hazır!");
+                        if (ok) notify("Yerel Nöral Çekirdek hazır!");
                         else if (getLocalAiStatus().error) notify(getLocalAiStatus().error);
                       }}
                     >
                       <span>🧠</span>
-                      <span>{localAi.ready ? "Qwen2.5 OK" : localAi.loading ? `%${localAi.progress}` : "Offline AI"}</span>
+                      <span>{localAi.ready ? "Yerel AI OK" : localAi.loading ? `%${localAi.progress}` : "Offline AI"}</span>
                     </button>
                     <button
                       type="button"

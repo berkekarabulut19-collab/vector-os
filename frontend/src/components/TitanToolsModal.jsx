@@ -245,7 +245,7 @@ export default function TitanToolsModal({ open, initialTab = "council", chip = "
         {/* Header */}
         <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", padding: "10px 14px", borderBottom: `1px solid ${accent}44` }}>
           <span className="mono" style={{ fontSize: 12, fontWeight: 800, color: accent, letterSpacing: "0.14em" }}>
-            V.E.C.T.O.R. // 0-KEY SÜPER ARAÇLAR
+            V.E.C.T.O.R. // ARAÇ MERKEZİ
           </span>
           <button className="hud-btn" style={{ padding: "5px 8px" }} onClick={onClose}><X size={14} /></button>
         </div>
@@ -253,7 +253,7 @@ export default function TitanToolsModal({ open, initialTab = "council", chip = "
         {/* Tabs */}
         <div style={{ display: "flex", gap: 5, padding: "8px 10px", overflowX: "auto", borderBottom: "1px solid var(--border-hud)", flexShrink: 0 }}>
           {[
-            { id: "mega40", lbl: "🌟 40+ Araç" },
+            { id: "mega40", lbl: "⚡ Araçlar" },
             { id: "council", lbl: "⚡ Konsey" },
             { id: "macros", lbl: "🚀 Makro" },
             { id: "memos", lbl: "🎙️ Ses Not" },
