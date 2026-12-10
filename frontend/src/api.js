@@ -753,6 +753,45 @@ export function extractAndRunInlineActions(rawReply) {
 export function tryLocalPhoneAction(text) {
   const low = text.replace(/İ/g, "i").replace(/I/g, "ı").toLowerCase().trim();
 
+  // 0ms Offline Native Fast-Path: Brightness, System Settings Panels, Media Keys, Battery & Dynamic ANY-App Launch!
+  if (/(parlakl[ıi][ğg][ıi]|ekran parlakl[ıi][ğg][ıi])/.test(low)) {
+    const mPct = low.match(/(\d{1,3})/);
+    const lvl = mPct ? Math.max(5, Math.min(100, Number(mPct[1]))) : /(fulle|en yüksek|maksimum|artır|aç)/.test(low) ? 100 : /(kıs|düşür|en düşük|azalt)/.test(low) ? 20 : 65;
+    executeClientAction({ type: "set_brightness", level: lvl });
+    return `Ekran parlaklığı yüzde ${lvl} yapıldı kral.`;
+  }
+  if (/(wifi|wi-fi|bluetooth|ekran|ses|pil|konum|bildirim|uygulama)\s*ayar/.test(low)) {
+    const panel = low.includes("wifi") || low.includes("wi-fi") ? "wifi"
+      : low.includes("bluetooth") ? "bluetooth"
+      : low.includes("ekran") ? "display"
+      : low.includes("ses") ? "sound"
+      : low.includes("pil") ? "battery"
+      : low.includes("konum") ? "location"
+      : low.includes("bildirim") ? "notifications"
+      : "apps";
+    executeClientAction({ type: "open_settings", panel });
+    return `İstediğin sistem ayarları panelini açtım kral.`;
+  }
+  if (/(sonraki şarkı|sıradaki şarkı|şarkıyı geç|müziği geç)/.test(low)) {
+    executeClientAction({ type: "media_key", cmd: "next" });
+    return "Sonraki parçaya geçtim kral.";
+  }
+  if (/(önceki şarkı|bir önceki şarkı)/.test(low)) {
+    executeClientAction({ type: "media_key", cmd: "previous" });
+    return "Önceki parçaya döndüm kral.";
+  }
+  if (/(şarkıyı durdur|müziği durdur|müziği kapat|müziği devam ettir|şarkıyı başlat)/.test(low)) {
+    const cmd = /(devam|başlat)/.test(low) ? "play" : "stop";
+    executeClientAction({ type: "media_key", cmd });
+    return cmd === "play" ? "Müziği devam ettirdim kral." : "Müziği durdurdum kral.";
+  }
+  if (/(şarjım kaç|pil durumu|batarya kaç|pilim kaç)/.test(low) && isNativeAndroid() && typeof window.AndroidJarvis?.getBatteryJson === "function") {
+    try {
+      const b = JSON.parse(window.AndroidJarvis.getBatteryJson());
+      if (b && b.level >= 0) return `Telefonunun şarjı yüzde ${b.level}${b.charging ? " ve şu an şarja takılı" : ""} kral.`;
+    } catch {}
+  }
+
   const mMsg = low.match(
     /^(.+?)(?:'?[ae]|'?y[ae])\s+(?:whatsapp(?:'tan|tan|dan)?\s+)?(?:mesaj\s*(?:at|gönder|yaz)|sms\s*(?:at|gönder|yaz)|yaz)[:\s]+(.+)$/
   );
@@ -1571,7 +1610,9 @@ export async function sendStandaloneMobileAI(userText, history = [], chipMode = 
                   const chunk = j.candidates?.[0]?.content?.parts?.map((p) => p.text || "").join("") || "";
                   if (chunk) {
                     full += chunk;
-                    onToken(full);
+                    // Never flash raw [[ACTION:{...}]] tags on screen while streaming!
+                    const cleanLive = full.replace(/\[\[ACTION:[\s\S]*$/g, "").trim();
+                    if (cleanLive) onToken(cleanLive);
                   }
                 } catch {}
               }
@@ -1842,7 +1883,7 @@ export async function fetchStandaloneHoloRoute(destination, origin = "", profile
   }
 }
 
-export const APP_CLIENT_VERSION = "33.0.0";
+export const APP_CLIENT_VERSION = "34.0.0";
 export const GITHUB_REPO = "berkekarabulut19-collab/vector-os";
 
 export async function checkGitHubUpdate() {

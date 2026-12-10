@@ -4,8 +4,12 @@ import ReactDOM from "react-dom/client";
 import App from "./App.jsx";
 import "./index.css";
 
-if (typeof window !== "undefined" && window.__vectorBootTimer) {
-  clearTimeout(window.__vectorBootTimer);
+if (typeof window !== "undefined") {
+  if (window.__vectorBootTimer) clearTimeout(window.__vectorBootTimer);
+  // Silent global guard so background network aborts never crash Android WebView
+  window.addEventListener("unhandledrejection", (ev) => {
+    try { ev.preventDefault(); } catch {}
+  });
 }
 
 class RootErrorBoundary extends React.Component {
