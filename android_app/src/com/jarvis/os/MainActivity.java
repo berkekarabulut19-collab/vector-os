@@ -1107,6 +1107,10 @@ public class MainActivity extends Activity {
     protected void onDestroy() {
         stopNativeLiveInternal();
         stopNativeTtsInternal();
+        try {
+            if (inlineRecognizer != null) { inlineRecognizer.destroy(); inlineRecognizer = null; }
+            if (wakeRecognizer != null) { wakeRecognizer.destroy(); wakeRecognizer = null; }
+        } catch (Exception ignored) {}
         serverRunning = false;
         try {
             if (localServer != null) localServer.close();
@@ -1696,6 +1700,12 @@ public class MainActivity extends Activity {
             final String lang = (bcp47Lang == null || bcp47Lang.trim().isEmpty()) ? "tr-TR" : bcp47Lang.trim();
             runOnUiThread(() -> {
                 try {
+                    if (Build.VERSION.SDK_INT >= 23 &&
+                            checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+                        requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO}, REQ_PERMS);
+                        if (webView != null) webView.evaluateJavascript("window.__onNativeVoiceResult && window.__onNativeVoiceResult('');", null);
+                        return;
+                    }
                     if (!SpeechRecognizer.isRecognitionAvailable(MainActivity.this)) {
                         startNativeVoiceLang(lang, "Dinleniyor (" + lang + ")...");
                         return;
@@ -1731,6 +1741,10 @@ public class MainActivity extends Activity {
                             }
                         }
                         @Override public void onError(int error) {
+                            if (error == SpeechRecognizer.ERROR_CLIENT || error == SpeechRecognizer.ERROR_SERVER || error == SpeechRecognizer.ERROR_RECOGNIZER_BUSY) {
+                                startNativeVoiceLang(lang, "Dinleniyor (" + lang + ")...");
+                                return;
+                            }
                             if (webView != null) {
                                 webView.evaluateJavascript("window.__onNativeVoiceResult && window.__onNativeVoiceResult('');", null);
                             }
@@ -1796,6 +1810,7 @@ public class MainActivity extends Activity {
             if (tts != null && text != null) {
                 String ch = chip == null ? "jarvis" : chip.toLowerCase(Locale.US);
                 try {
+                    tts.setLanguage(new Locale("tr", "TR"));
                     if ("ultron".equals(ch)) {
                         tts.setPitch(0.66f);
                         tts.setSpeechRate(0.90f);

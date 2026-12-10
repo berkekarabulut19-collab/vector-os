@@ -138,6 +138,21 @@ export default function LiveInterpreterModal({ open, chip = "jarvis", onClose })
   const metaA = INTERPRETER_LANGS.find((l) => l.code === langA) || INTERPRETER_LANGS[0];
   const metaB = INTERPRETER_LANGS.find((l) => l.code === langB) || INTERPRETER_LANGS[1];
 
+  const stopListening = () => {
+    setActiveSide(null);
+    setLivePartial("");
+    setMicRms(0);
+    try { window.AndroidJarvis?.stopInlineSpeech?.(); } catch {}
+    try { recRef.current?.stop?.(); } catch {}
+    recRef.current = null;
+    if (prevHandlersRef.current.saved) {
+      window.__onNativeVoiceResult = prevHandlersRef.current.onResult;
+      window.__onInlineSpeechPartial = prevHandlersRef.current.onPartial;
+      window.__onInlineSpeechRms = prevHandlersRef.current.onRms;
+      prevHandlersRef.current = {};
+    }
+  };
+
   useEffect(() => {
     if (!open) {
       stopListening();
@@ -146,19 +161,6 @@ export default function LiveInterpreterModal({ open, chip = "jarvis", onClose })
   }, [open]);
 
   if (!open) return null;
-
-  const stopListening = () => {
-    setActiveSide(null);
-    setLivePartial("");
-    setMicRms(0);
-    try { window.AndroidJarvis?.stopInlineSpeech?.(); } catch {}
-    try { recRef.current?.stop?.(); } catch {}
-    recRef.current = null;
-    if (prevHandlersRef.current.onResult) {
-      window.__onNativeVoiceResult = prevHandlersRef.current.onResult;
-      prevHandlersRef.current = {};
-    }
-  };
 
   const handleTranslateAndSpeak = async (spokenText, side) => {
     const clean = String(spokenText || "").trim();
@@ -198,13 +200,21 @@ export default function LiveInterpreterModal({ open, chip = "jarvis", onClose })
 
     // Priority 1: Android Native Inline High-Accuracy SpeechRecognizer (zero popup, live partials, 2s silence!)
     if (window.AndroidJarvis?.startInlineSpeech || window.AndroidJarvis?.startNativeVoiceLang) {
-      prevHandlersRef.current.onResult = window.__onNativeVoiceResult;
+      prevHandlersRef.current = {
+        saved: true,
+        onResult: window.__onNativeVoiceResult,
+        onPartial: window.__onInlineSpeechPartial,
+        onRms: window.__onInlineSpeechRms,
+      };
       window.__onInlineSpeechPartial = (p) => setLivePartial(p || "");
       window.__onInlineSpeechRms = (v) => setMicRms(Number(v) || 0);
       window.__onNativeVoiceResult = (finalTxt) => {
-        const restore = prevHandlersRef.current.onResult;
-        if (restore) window.__onNativeVoiceResult = restore;
-        prevHandlersRef.current = {};
+        if (prevHandlersRef.current.saved) {
+          window.__onNativeVoiceResult = prevHandlersRef.current.onResult;
+          window.__onInlineSpeechPartial = prevHandlersRef.current.onPartial;
+          window.__onInlineSpeechRms = prevHandlersRef.current.onRms;
+          prevHandlersRef.current = {};
+        }
         setActiveSide(null);
         setLivePartial("");
         setMicRms(0);

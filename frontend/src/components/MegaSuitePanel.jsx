@@ -5,37 +5,50 @@ import { ArrowLeft, Search, Volume2, Trash2 } from "lucide-react";
 import { speakBrowserLocal } from "../api.js";
 import {
   addCaffeineMg,
+  addCarMaintLog,
   addCountdown,
+  addFocusMins,
   addMoodLog,
   addShoppingItem,
   base64Tool,
   blinkMorseFlashlight,
+  caesarCipher,
   calcAgeZodiac,
   calcBmi,
   calcCaloriesMacro,
   calcCompound,
   calcDateDiff,
+  calcDownloadTime,
+  calcElectricityCost,
   calcFeelsLike,
   calcFuelCost,
   calcKdv,
   calcLoan,
   calcMarginDiscount,
+  calcNeededFinal,
   calcSalaryBreakdown,
+  calcSavingsGoal,
+  calcScreenDimensions,
   calcSleepCycles,
   calcSplitBill,
   cleanTrackingUrl,
   convertHexColor,
+  convertKitchenUnit,
   convertNumberBase,
   evaluatePortfolioLive,
   formatJsonTool,
   generateUuidAndToken,
   getCaffeineToday,
+  getCarMaintLogs,
   getCountdowns,
+  getFocusTotalMins,
   getMoodLogs,
   getPortfolio,
   getShoppingList,
   getTallyCount,
   getWorldClocks,
+  lookupPlateOrDial,
+  removeCarMaintLog,
   removeCountdown,
   removeShoppingItem,
   runAiTemplateTool,
@@ -95,6 +108,17 @@ const TOOLS = [
   { id: "mood", cat: "life", ico: "📝", name: "Ruh Hali Günlüğü", desc: "Offline günlük kayıt" },
   { id: "textfmt", cat: "life", ico: "🔤", name: "Roma & Metin", desc: "Roma rakamı / Slug" },
   { id: "tally", cat: "life", ico: "📊", name: "Hızlı Sayaç", desc: "Rep / Zikir / Adet" },
+  // Group 6: v32.0 10 New Power Tools (41-50)
+  { id: "screen", cat: "dev", ico: "📏", name: "Ekran Boyutu", desc: "İnç → Genişlik/Yükseklik cm" },
+  { id: "elec", cat: "fin", ico: "⚡", name: "Elektrik Faturası", desc: "Watt → Aylık/Yıllık TL" },
+  { id: "carmaint", cat: "life", ico: "🚗", name: "Araç Bakım/Muayene", desc: "KM & muayene takip" },
+  { id: "dltime", cat: "dev", ico: "📶", name: "İndirme Süresi", desc: "GB + Mbps → tam süre" },
+  { id: "exam", cat: "life", ico: "🎓", name: "Final Not Hesabı", desc: "Geçmek için kaç lazım?" },
+  { id: "kitchen", cat: "health", ico: "🥄", name: "Mutfak Ölçüleri", desc: "Bardak/Kaşık → ml & gr" },
+  { id: "caesar", cat: "dev", ico: "🕵️", name: "Sezar / ROT13", desc: "Gizli metin şifrele" },
+  { id: "focuslog", cat: "health", ico: "🏆", name: "Odak İstatistiği", desc: "Toplam odak dakikası" },
+  { id: "savings", cat: "fin", ico: "💰", name: "Birikim Planlayıcı", desc: "Hedefe kaç ay kaldı?" },
+  { id: "plates", cat: "life", ico: "🗺️", name: "81 İl Plaka & Kod", desc: "01–81 plaka & +90/+49" },
 ];
 
 export default function MegaSuitePanel({ chip = "jarvis", accent = "#00e5ff" }) {
@@ -117,6 +141,8 @@ export default function MegaSuitePanel({ chip = "jarvis", accent = "#00e5ff" }) 
   const [moods, setMoods] = useState(() => getMoodLogs());
   const [cds, setCds] = useState(() => getCountdowns());
   const [tally, setTally] = useState(() => getTallyCount());
+  const [carLogs, setCarLogs] = useState(() => getCarMaintLogs());
+  const [focusMins, setFocusMins] = useState(() => getFocusTotalMins());
   const [hiitOn, setHiitOn] = useState(false);
   const [hiitWork, setHiitWork] = useState(true);
   const [hiitSec, setHiitSec] = useState(20);
@@ -628,6 +654,131 @@ export default function MegaSuitePanel({ chip = "jarvis", accent = "#00e5ff" }) 
             </div>
           </div>
         )}
+
+        {/* GROUP 6: v32.0 10 NEW POWER TOOLS (41-50) */}
+        {activeId === "screen" && (
+          <div className="hud-panel" style={{ padding: 12, display: "flex", flexDirection: "column", gap: 8 }}>
+            <div style={{ display: "flex", gap: 6 }}>
+              <input className="hud-input" style={{ flex: 1 }} type="number" placeholder="Ekran İnç (ör. 55)" value={a} onChange={(e) => setA(e.target.value)} />
+              <select className="hud-input" style={{ width: 92 }} value={b || "16:9"} onChange={(e) => setB(e.target.value)}>
+                <option value="16:9">16:9</option><option value="21:9">21:9</option><option value="4:3">4:3</option>
+              </select>
+            </div>
+            {Number(a) > 0 && (() => {
+              const r = calcScreenDimensions(a, b || "16:9");
+              return r ? <div className="mono" style={{ fontSize: 12, color: "#00f5a0" }}>Çapraz: {r.diagCm.toFixed(1)} cm · Genişlik: {r.widthCm.toFixed(1)} cm · Yükseklik: {r.heightCm.toFixed(1)} cm</div> : null;
+            })()}
+          </div>
+        )}
+
+        {activeId === "elec" && (
+          <div className="hud-panel" style={{ padding: 12, display: "flex", flexDirection: "column", gap: 8 }}>
+            <div style={{ display: "flex", gap: 6 }}>
+              <input className="hud-input" style={{ flex: 1 }} type="number" placeholder="Güç (Watt, ör. 750)" value={a} onChange={(e) => setA(e.target.value)} />
+              <input className="hud-input" style={{ flex: 1 }} type="number" placeholder="Günlük Saat (ör. 6)" value={b} onChange={(e) => setB(e.target.value)} />
+              <input className="hud-input" style={{ width: 80 }} type="number" step="0.1" placeholder="TL/kWh" value={c} onChange={(e) => setC(e.target.value)} />
+            </div>
+            {Number(a) > 0 && (() => {
+              const r = calcElectricityCost(a, b || 4, c || 3.2);
+              return <div className="mono" style={{ fontSize: 12, color: "#00f5a0", lineHeight: 1.6 }}>Aylık: {r.kwhMonth.toFixed(1)} kWh · {fmt(r.monthly)} TL<br />Günlük: {fmt(r.daily)} TL · Yıllık: {fmt(r.yearly)} TL</div>;
+            })()}
+          </div>
+        )}
+
+        {activeId === "carmaint" && (
+          <div className="hud-panel" style={{ padding: 12, display: "flex", flexDirection: "column", gap: 7 }}>
+            <input className="hud-input" placeholder="İşlem (ör. Yağ Değişimi / Muayene)" value={a} onChange={(e) => setA(e.target.value)} />
+            <div style={{ display: "flex", gap: 6 }}>
+              <input className="hud-input" style={{ flex: 1 }} placeholder="KM (ör. 125000)" value={b} onChange={(e) => setB(e.target.value)} />
+              <input className="hud-input" style={{ flex: 1 }} type="date" value={c} onChange={(e) => setC(e.target.value)} />
+              <button type="button" className="hud-btn emerald" onClick={() => { setCarLogs(addCarMaintLog(a, b, c)); setA(""); setB(""); }}>+</button>
+            </div>
+            {carLogs.map((x) => (
+              <div key={x.id} style={{ display: "flex", justifyContent: "space-between", alignItems: "center", fontSize: 12 }}>
+                <span>🚗 {x.title} {x.km ? `(${x.km} km)` : ""} {x.nextDate ? `· ${x.nextDate}` : ""}</span>
+                <button type="button" className="hud-btn danger" style={{ padding: "2px 6px" }} onClick={() => setCarLogs(removeCarMaintLog(x.id))}><Trash2 size={10} /></button>
+              </div>
+            ))}
+          </div>
+        )}
+
+        {activeId === "dltime" && (
+          <div className="hud-panel" style={{ padding: 12, display: "flex", flexDirection: "column", gap: 8 }}>
+            <div style={{ display: "flex", gap: 6 }}>
+              <input className="hud-input" style={{ flex: 1 }} type="number" step="0.1" placeholder="Boyut (GB, ör. 50)" value={a} onChange={(e) => setA(e.target.value)} />
+              <input className="hud-input" style={{ flex: 1 }} type="number" placeholder="Hız (Mbps, ör. 100)" value={b} onChange={(e) => setB(e.target.value)} />
+            </div>
+            {Number(a) > 0 && Number(b) > 0 && <div className="mono" style={{ fontSize: 13, color: "#00f5a0", fontWeight: 800 }}>Tahmini Süre: {calcDownloadTime(a, b).text}</div>}
+          </div>
+        )}
+
+        {activeId === "exam" && (
+          <div className="hud-panel" style={{ padding: 12, display: "flex", flexDirection: "column", gap: 8 }}>
+            <div style={{ display: "flex", gap: 6 }}>
+              <input className="hud-input" style={{ flex: 1 }} type="number" placeholder="Vize Notun (ör. 45)" value={a} onChange={(e) => setA(e.target.value)} />
+              <input className="hud-input" style={{ flex: 1 }} type="number" placeholder="Vize % (40)" value={b} onChange={(e) => setB(e.target.value)} />
+              <input className="hud-input" style={{ flex: 1 }} type="number" placeholder="Geçme (60)" value={c} onChange={(e) => setC(e.target.value)} />
+            </div>
+            {a !== "" && (() => {
+              const r = calcNeededFinal(a, b || 40, c || 60);
+              return <div className="mono" style={{ fontSize: 13, color: r.impossible ? "#ff2a4a" : "#00f5a0", fontWeight: 800 }}>{r.impossible ? `Finalden ${r.needed.toFixed(1)} lazım (100 üstü!)` : `Finalden en az ${r.needed.toFixed(1)} almalısın.`}</div>;
+            })()}
+          </div>
+        )}
+
+        {activeId === "kitchen" && (
+          <div className="hud-panel" style={{ padding: 12, display: "flex", flexDirection: "column", gap: 8 }}>
+            <div style={{ display: "flex", gap: 6 }}>
+              <input className="hud-input" style={{ width: 90 }} type="number" step="0.5" placeholder="Adet" value={a || "1"} onChange={(e) => setA(e.target.value)} />
+              <select className="hud-input" style={{ flex: 1 }} value={b || "Su Bardağı"} onChange={(e) => setB(e.target.value)}>
+                {["Su Bardağı", "Çay Bardağı", "Yemek Kaşığı", "Tatlı Kaşığı", "Çay Kaşığı", "Cup (ABD)"].map((u) => <option key={u} value={u}>{u}</option>)}
+              </select>
+            </div>
+            {(() => {
+              const r = convertKitchenUnit(a || 1, b || "Su Bardağı");
+              return <div className="mono" style={{ fontSize: 12, color: "#00f5a0" }}>Sıvı: {r.ml} ml · Un: ~{r.flourG} g · Şeker: ~{r.sugarG} g · Yağ: ~{r.oilG} g</div>;
+            })()}
+          </div>
+        )}
+
+        {activeId === "caesar" && (
+          <div className="hud-panel" style={{ padding: 12, display: "flex", flexDirection: "column", gap: 8 }}>
+            <input className="hud-input" placeholder="Şifrelenecek metin..." value={a} onChange={(e) => setA(e.target.value)} />
+            <input className="hud-input" type="number" placeholder="Kaydırma (ROT13 için 13)" value={b} onChange={(e) => setB(e.target.value)} />
+            {a && <div className="mono" style={{ fontSize: 13, color: "#00f5a0", wordBreak: "break-all" }}>{caesarCipher(a, b || 13)}</div>}
+          </div>
+        )}
+
+        {activeId === "focuslog" && (
+          <div className="hud-panel" style={{ padding: 14, display: "flex", flexDirection: "column", alignItems: "center", gap: 10 }}>
+            <div className="mono" style={{ fontSize: 32, fontWeight: 900, color: accent }}>{focusMins} dk ({(focusMins / 60).toFixed(1)} sa)</div>
+            <div style={{ display: "flex", gap: 8 }}>
+              <button type="button" className="hud-btn active" onClick={() => setFocusMins(addFocusMins(25))}>+25 dk</button>
+              <button type="button" className="hud-btn emerald" onClick={() => setFocusMins(addFocusMins(50))}>+50 dk</button>
+            </div>
+          </div>
+        )}
+
+        {activeId === "savings" && (
+          <div className="hud-panel" style={{ padding: 12, display: "flex", flexDirection: "column", gap: 8 }}>
+            <input className="hud-input" type="number" placeholder="Hedef Tutar (TL)" value={a} onChange={(e) => setA(e.target.value)} />
+            <div style={{ display: "flex", gap: 6 }}>
+              <input className="hud-input" style={{ flex: 1 }} type="number" placeholder="Mevcut Birikim TL" value={b} onChange={(e) => setB(e.target.value)} />
+              <input className="hud-input" style={{ flex: 1 }} type="number" placeholder="Aylık Kenara Atılan TL" value={c} onChange={(e) => setC(e.target.value)} />
+            </div>
+            {Number(a) > 0 && Number(c) > 0 && (() => {
+              const r = calcSavingsGoal(a, b || 0, c);
+              return <div className="mono" style={{ fontSize: 12.5, color: "#00f5a0", fontWeight: 800 }}>Hedefe {r.months} ay kaldı → Tahmini Tarih: {r.targetDate}</div>;
+            })()}
+          </div>
+        )}
+
+        {activeId === "plates" && (
+          <div className="hud-panel" style={{ padding: 12, display: "flex", flexDirection: "column", gap: 8 }}>
+            <input className="hud-input" placeholder="Plaka (34), il (İzmir) veya alan kodu (+49)..." value={a} onChange={(e) => setA(e.target.value)} />
+            {a && <div className="mono" style={{ fontSize: 14, color: "#00f5a0", fontWeight: 800 }}>{lookupPlateOrDial(a)}</div>}
+          </div>
+        )}
       </div>
     );
   }
@@ -648,14 +799,14 @@ export default function MegaSuitePanel({ chip = "jarvis", accent = "#00e5ff" }) 
         <input
           className="hud-input"
           style={{ width: "100%", paddingLeft: 30, boxSizing: "border-box" }}
-          placeholder="40 yeni araç içinde ara (kredi, kalori, json, mors...)"
+          placeholder="50 süper araç içinde ara (kredi, plaka, elektrik, json, mors...)"
           value={query}
           onChange={(e) => setQuery(e.target.value)}
         />
       </div>
       <div style={{ display: "flex", gap: 6, overflowX: "auto", paddingBottom: 2 }}>
         {[
-          { id: "all", lbl: "Tümü (40)" },
+          { id: "all", lbl: "Tümü (50)" },
           { id: "fin", lbl: "💰 Finans" },
           { id: "health", lbl: "🏃 Sağlık" },
           { id: "ai", lbl: "🧠 0-Key AI" },

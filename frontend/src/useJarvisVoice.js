@@ -81,6 +81,7 @@ export function useJarvisVoice({ onCommand, wakeWord = "jarvis", lang = "tr-TR" 
 
   const recRef = useRef(null);
   const wakeModeRef = useRef(false);
+  const listeningRef = useRef(false);
   const awaitingAfterWakeRef = useRef(false);
   const onCommandRef = useRef(onCommand);
   const micRafRef = useRef(0);
@@ -109,6 +110,7 @@ export function useJarvisVoice({ onCommand, wakeWord = "jarvis", lang = "tr-TR" 
       setMicLevel(Math.max(0, Math.min(1, Number(lvl) || 0)));
     };
     window.__onNativeVoiceResult = (spoken) => {
+      listeningRef.current = false;
       setListening(false);
       setInterimText("");
       setMicLevel(0);
@@ -303,11 +305,13 @@ export function useJarvisVoice({ onCommand, wakeWord = "jarvis", lang = "tr-TR" 
   const startSingleListen = useCallback(() => {
     voicePlayer.stop();
     if (isNativeAndroid() && typeof window.AndroidJarvis.startInlineSpeech === "function") {
-      if (listening) {
+      if (listeningRef.current) {
         window.AndroidJarvis.stopInlineSpeech?.();
+        listeningRef.current = false;
         setListening(false);
         return;
       }
+      listeningRef.current = true;
       setListening(true);
       setInterimText("Dinliyorum efendim...");
       window.AndroidJarvis.startInlineSpeech(lang || "tr-TR");

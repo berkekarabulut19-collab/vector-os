@@ -465,3 +465,127 @@ export function setTallyCount(val) {
   localStorage.setItem(TALLY_KEY, String(n));
   return n;
 }
+
+// ==================== GROUP 6: v32.0 10 NEW POWER FEATURES (41-50) ====================
+const CAR_MAINT_KEY = "vector_car_maint_v32";
+const FOCUS_STATS_KEY = "vector_focus_mins_v32";
+
+// 41. Screen Size (Inch -> Width/Height CM)
+export function calcScreenDimensions(inches, aspect = "16:9") {
+  const diagCm = (Number(inches) || 0) * 2.54;
+  if (diagCm <= 0) return null;
+  const [rw, rh] = aspect === "21:9" ? [21, 9] : aspect === "4:3" ? [4, 3] : [16, 9];
+  const k = diagCm / Math.sqrt(rw * rw + rh * rh);
+  return { diagCm, widthCm: rw * k, heightCm: rh * k };
+}
+
+// 42. Electricity Cost Estimator
+export function calcElectricityCost(watts, hoursPerDay, tlPerKwh = 3.2) {
+  const kwhDay = ((Number(watts) || 0) / 1000) * (Number(hoursPerDay) || 0);
+  const daily = kwhDay * (Number(tlPerKwh) || 3.2);
+  return { kwhMonth: kwhDay * 30, daily, monthly: daily * 30, yearly: daily * 365 };
+}
+
+// 43. Car Maintenance & Inspection Tracker
+export function getCarMaintLogs() {
+  try { return JSON.parse(localStorage.getItem(CAR_MAINT_KEY) || "[]"); } catch { return []; }
+}
+export function addCarMaintLog(title, km, nextDate) {
+  if (!String(title || "").trim()) return getCarMaintLogs();
+  const list = getCarMaintLogs();
+  list.unshift({ id: Date.now(), title: title.trim(), km: String(km || "").trim(), nextDate: String(nextDate || "").trim() });
+  localStorage.setItem(CAR_MAINT_KEY, JSON.stringify(list.slice(0, 20)));
+  return list;
+}
+export function removeCarMaintLog(id) {
+  const next = getCarMaintLogs().filter((x) => x.id !== id);
+  localStorage.setItem(CAR_MAINT_KEY, JSON.stringify(next));
+  return next;
+}
+
+// 44. Download Time Calculator (GB + Mbps)
+export function calcDownloadTime(sizeGb, speedMbps) {
+  const gb = Number(sizeGb) || 0;
+  const mbps = Math.max(0.1, Number(speedMbps) || 1);
+  const totalSec = Math.round((gb * 8192) / mbps);
+  const h = Math.floor(totalSec / 3600);
+  const m = Math.floor((totalSec % 3600) / 60);
+  const s = totalSec % 60;
+  return { totalSec, text: `${h > 0 ? `${h} sa ` : ""}${m} dk ${s} sn` };
+}
+
+// 45. Exam Final Grade Calculator (Midterm + Weight -> Needed Final)
+export function calcNeededFinal(midtermScore, midtermWeightPct = 40, passGrade = 60) {
+  const m = Number(midtermScore) || 0;
+  const w = Math.max(1, Math.min(99, Number(midtermWeightPct) || 40)) / 100;
+  const p = Number(passGrade) || 60;
+  const needed = (p - m * w) / (1 - w);
+  return { needed: Math.max(0, needed), impossible: needed > 100 };
+}
+
+// 46. Kitchen Measure Converter
+export function convertKitchenUnit(amount, unit) {
+  const a = Number(amount) || 0;
+  const mlMap = { "Su Bardağı": 200, "Çay Bardağı": 100, "Yemek Kaşığı": 15, "Tatlı Kaşığı": 10, "Çay Kaşığı": 5, "Cup (ABD)": 240 };
+  const ml = a * (mlMap[unit] || 200);
+  return { ml, flourG: Math.round(ml * 0.55), sugarG: Math.round(ml * 0.85), oilG: Math.round(ml * 0.92) };
+}
+
+// 47. Caesar / ROT13 Cipher
+export function caesarCipher(text, shift = 13) {
+  const s = ((Number(shift) || 0) % 26 + 26) % 26;
+  return String(text || "").replace(/[a-zA-Z]/g, (ch) => {
+    const base = ch <= "Z" ? 65 : 97;
+    return String.fromCharCode(((ch.charCodeAt(0) - base + s) % 26) + base);
+  });
+}
+
+// 48. Total Focus Minutes Tracker
+export function getFocusTotalMins() {
+  try { return Number(localStorage.getItem(FOCUS_STATS_KEY) || "0"); } catch { return 0; }
+}
+export function addFocusMins(mins = 25) {
+  const next = Math.max(0, getFocusTotalMins() + (Number(mins) || 0));
+  localStorage.setItem(FOCUS_STATS_KEY, String(next));
+  return next;
+}
+
+// 49. Savings Goal Planner
+export function calcSavingsGoal(targetTry, currentTry, monthlyTry) {
+  const rem = Math.max(0, (Number(targetTry) || 0) - (Number(currentTry) || 0));
+  const m = Number(monthlyTry) || 0;
+  if (rem === 0) return { months: 0, targetDate: "Hedefe ulaştın!" };
+  if (m <= 0) return { months: Infinity, targetDate: "Aylık birikim gir" };
+  const months = Math.ceil(rem / m);
+  const dt = new Date();
+  dt.setMonth(dt.getMonth() + months);
+  return { months, targetDate: dt.toLocaleDateString("tr-TR", { month: "long", year: "numeric" }) };
+}
+
+// 50. 81 Turkish License Plates + World Dial Codes Lookup
+const TR_PLATES = [
+  "", "Adana", "Adıyaman", "Afyonkarahisar", "Ağrı", "Amasya", "Ankara", "Antalya", "Artvin", "Aydın", "Balıkesir",
+  "Bilecik", "Bingöl", "Bitlis", "Bolu", "Burdur", "Bursa", "Çanakkale", "Çankırı", "Çorum", "Denizli",
+  "Diyarbakır", "Edirne", "Elazığ", "Erzincan", "Erzurum", "Eskişehir", "Gaziantep", "Giresun", "Gümüşhane", "Hakkâri",
+  "Hatay", "Isparta", "Mersin", "İstanbul", "İzmir", "Kars", "Kastamonu", "Kayseri", "Kırklareli", "Kırşehir",
+  "Kocaeli", "Konya", "Kütahya", "Malatya", "Manisa", "Kahramanmaraş", "Mardin", "Muğla", "Muş", "Nevşehir",
+  "Niğde", "Ordu", "Rize", "Sakarya", "Samsun", "Siirt", "Sinop", "Sivas", "Tekirdağ", "Tokat",
+  "Trabzon", "Tunceli", "Şanlıurfa", "Uşak", "Van", "Yozgat", "Zonguldak", "Aksaray", "Bayburt", "Karaman",
+  "Kırıkkale", "Batman", "Şırnak", "Bartın", "Ardahan", "Iğdır", "Yalova", "Karabük", "Kilis", "Osmaniye", "Düzce",
+];
+const DIAL_CODES = {
+  "+90": "Türkiye", "+1": "ABD / Kanada", "+44": "İngiltere", "+49": "Almanya", "+33": "Fransa",
+  "+39": "İtalya", "+34": "İspanya", "+7": "Rusya / Kazakistan", "+81": "Japonya", "+82": "Güney Kore",
+  "+86": "Çin", "+971": "BAE (Dubai)", "+966": "Suudi Arabistan", "+994": "Azerbaycan", "+31": "Hollanda", "+30": "Yunanistan",
+};
+export function lookupPlateOrDial(query) {
+  const q = String(query || "").trim();
+  if (!q) return "";
+  if (q.startsWith("+")) return DIAL_CODES[q] ? `${q} → ${DIAL_CODES[q]}` : "Bilinmeyen alan kodu (ör. +90, +49, +1)";
+  const num = parseInt(q, 10);
+  if (!Number.isNaN(num) && num >= 1 && num <= 81) return `${String(num).padStart(2, "0")} → ${TR_PLATES[num]}`;
+  const low = q.toLowerCase();
+  const idx = TR_PLATES.findIndex((c) => c.toLowerCase().includes(low));
+  if (idx > 0) return `${TR_PLATES[idx]} → Plaka ${String(idx).padStart(2, "0")}`;
+  return "Plaka (01–81), il adı veya ülke kodu (+49) yaz.";
+}
