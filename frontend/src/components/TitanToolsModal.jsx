@@ -3,6 +3,7 @@
 import React, { useEffect, useState } from "react";
 import { X, Volume2, Trash2, Play, Square, ShieldAlert, Navigation, MapPin, Mic } from "lucide-react";
 import { executeClientAction, speakBrowserLocal } from "../api.js";
+import MegaSuitePanel from "./MegaSuitePanel.jsx";
 import {
   BUILTIN_MACROS,
   addCustomMacro,
@@ -252,6 +253,7 @@ export default function TitanToolsModal({ open, initialTab = "council", chip = "
         {/* Tabs */}
         <div style={{ display: "flex", gap: 5, padding: "8px 10px", overflowX: "auto", borderBottom: "1px solid var(--border-hud)", flexShrink: 0 }}>
           {[
+            { id: "mega40", lbl: "🌟 40+ Araç" },
             { id: "council", lbl: "⚡ Konsey" },
             { id: "macros", lbl: "🚀 Makro" },
             { id: "memos", lbl: "🎙️ Ses Not" },
@@ -280,6 +282,8 @@ export default function TitanToolsModal({ open, initialTab = "council", chip = "
 
         {/* Body */}
         <div style={{ flex: 1, overflowY: "auto", padding: 12, display: "flex", flexDirection: "column", gap: 10 }}>
+          {tab === "mega40" && <MegaSuitePanel chip={chip} accent={accent} />}
+
           {tab === "council" && (
             <>
               <div style={{ fontSize: 12, color: "#94a3b8" }}>

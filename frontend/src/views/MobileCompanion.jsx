@@ -275,7 +275,7 @@ export default function MobileCompanion({
               {customChipNames[chip] || (chip === "ultron" ? "V.O.I.D." : chip === "friday" ? "N.O.V.A." : "V.E.C.T.O.R.")}
             </span>
             <span className="hud-badge" style={{ fontSize: 8.5, padding: "2px 6px", flexShrink: 0, borderRadius: 999 }}>
-              {geminiLive?.connected ? "LIVE" : pcOnline ? "PC" : "v29.0"}
+              {geminiLive?.connected ? "LIVE" : pcOnline ? "PC" : "v30.0"}
             </span>
             {battery && (
               <span className="mono" style={{ fontSize: 9.5, color: "#94a3b8", flexShrink: 0 }}>
@@ -284,83 +284,56 @@ export default function MobileCompanion({
             )}
           </div>
 
-          <div style={{ display: "flex", alignItems: "center", gap: 4, flexShrink: 0 }}>
+          <div style={{ display: "flex", alignItems: "center", gap: 6, flexShrink: 0 }}>
             <button
               className="hud-btn"
-              style={{ padding: "5px 7px", borderRadius: 999 }}
+              style={{ padding: "6px 8px", borderRadius: 999 }}
               onClick={() => {
                 buzz();
                 onOpenCameraVisor?.();
               }}
               title="Canlı Kamera AI Vizörü"
             >
-              <Camera size={13} />
-            </button>
-            <button
-              className="hud-btn"
-              style={{ padding: "5px 7px", borderRadius: 999 }}
-              onClick={() => {
-                buzz();
-                window.__onCarBluetoothEvent?.({ connected: true, device: "V.E.C.T.O.R. AUTO v3" });
-              }}
-              title="V.E.C.T.O.R. AUTO v3 Araç Kokpiti"
-            >
-              <Car size={13} />
+              <Camera size={13.5} />
             </button>
             <button
               className={`hud-btn ${chip === "ultron" ? "ultron" : chip === "friday" ? "friday" : ""}`}
-              style={{ padding: "5px 7px", borderRadius: 999 }}
+              style={{ padding: "6px 8px", borderRadius: 999 }}
               onClick={() => {
                 buzz();
                 onOpenChipDock?.();
               }}
               title="Çip Yuvası"
             >
-              <Cpu size={13} />
+              <Cpu size={13.5} />
             </button>
-            <button
-              className="hud-btn"
-              style={{ padding: "5px 7px", borderRadius: 999 }}
-              onClick={() => {
-                buzz();
-                if (window.AndroidJarvis?.forceOtaSync) {
-                  notify("GitHub OTA kontrol ediliyor...");
-                  window.AndroidJarvis.forceOtaSync();
-                } else {
-                  window.location.reload();
-                }
-              }}
-              title="OTA Güncelle"
-            >
-              <RotateCcw size={12.5} />
-            </button>
-            <button className="hud-btn" style={{ padding: "5px 7px", borderRadius: 999 }} onClick={pcOnline ? onOpenSettings : onCheckOnline}>
-              <Settings size={12.5} />
+            <button className="hud-btn" style={{ padding: "6px 8px", borderRadius: 999 }} onClick={pcOnline ? onOpenSettings : onCheckOnline}>
+              <Settings size={13.5} />
             </button>
           </div>
         </div>
       </header>
 
-      {/* Main Stage (Zero Horizontal Overflow) */}
-      <main style={{ minHeight: 0, minWidth: 0, padding: "6px 12px 8px", display: "flex", flexDirection: "column", gap: 8, overflow: "hidden" }}>
+      {/* Main Stage (Zero Horizontal Overflow & Breathable Vertical Rhythm) */}
+      <main style={{ minHeight: 0, minWidth: 0, padding: "8px 14px 10px", display: "flex", flexDirection: "column", gap: 10, overflow: "hidden" }}>
         {toast && (
           <div className="hud-badge ok" style={{ justifyContent: "center", padding: "6px 12px", fontSize: 11, flexShrink: 0, borderRadius: 999 }}>
             {toast}
           </div>
         )}
 
-        {/* TAB 1: ZERO-CHROME CINEMA CORE STAGE — v28.0 Obsidian Neon Glass HUD */}
+        {/* TAB 1: ZERO-CHROME CINEMA CORE STAGE — v30.0 Breathable Obsidian HUD */}
         {tab === "voice" && (
-          <div style={{ flex: 1, minHeight: 0, display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "space-between", gap: 6, position: "relative" }}>
-            {/* Live Micro-Telemetry & Quick-Action Ribbon */}
-            <div style={{ display: "flex", alignItems: "center", justifyContent: "center", gap: 6, flexWrap: "wrap", width: "100%", zIndex: 2 }}>
+          <div style={{ flex: 1, minHeight: 0, display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "space-between", gap: 10, position: "relative" }}>
+            {/* Single-Line Breathable Telemetry + 50+ Tools Pill */}
+            <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, width: "100%", maxWidth: 360, zIndex: 2, flexShrink: 0 }}>
               <span
                 className="mono"
                 style={{
                   fontSize: 10,
                   fontWeight: 700,
                   color: "#cbd5e1",
-                  padding: "3px 9px",
+                  padding: "4px 10px",
                   borderRadius: 999,
                   background: "rgba(3, 12, 22, 0.82)",
                   border: "1px solid rgba(148, 163, 184, 0.22)",
@@ -371,37 +344,21 @@ export default function MobileCompanion({
               <button
                 type="button"
                 className="hud-btn active"
-                style={{ padding: "3px 9px", fontSize: 10, borderRadius: 999 }}
-                onClick={() => { buzz(); onOpenTitanTools?.("macros"); }}
+                style={{ padding: "4px 12px", fontSize: 10.5, borderRadius: 999 }}
+                onClick={() => { buzz(); onOpenTitanTools?.("mega40"); }}
               >
-                🚀 Makro
-              </button>
-              <button
-                type="button"
-                className="hud-btn"
-                style={{ padding: "3px 9px", fontSize: 10, borderRadius: 999 }}
-                onClick={() => { buzz(); onOpenTitanTools?.("memos"); }}
-              >
-                🎙️ Ses Not
-              </button>
-              <button
-                type="button"
-                className="hud-btn"
-                style={{ padding: "3px 9px", fontSize: 10, borderRadius: 999 }}
-                onClick={() => { buzz(); onOpenTitanTools?.("habits"); }}
-              >
-                🔥 Disiplin
+                🌟 50+ Süper Araç
               </button>
             </div>
 
-            <div style={{ flex: 1, minHeight: 0, display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: 10, position: "relative" }}>
+            <div style={{ flex: 1, minHeight: 0, display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: 12, position: "relative", width: "100%" }}>
               {/* Breathing Neon Plasma Aura behind Core */}
               <div
                 aria-hidden="true"
                 style={{
                   position: "absolute",
-                  width: 280,
-                  height: 280,
+                  width: 240,
+                  height: 240,
                   borderRadius: "50%",
                   pointerEvents: "none",
                   background:
@@ -418,7 +375,7 @@ export default function MobileCompanion({
                 state={effectiveState}
                 chip={chip}
                 liveActive={Boolean(geminiLive?.connected)}
-                size={256}
+                size={typeof window !== "undefined" ? Math.min(224, Math.max(176, Math.round(window.innerHeight * 0.27))) : 210}
                 micLevel={geminiLive?.connected ? geminiLive.liveMicLevel : voice.micLevel}
                 onClick={handleMobileVoiceClick}
               />
@@ -426,19 +383,22 @@ export default function MobileCompanion({
                 state={effectiveState}
                 chip={chip}
                 micLevel={geminiLive?.connected ? geminiLive.liveMicLevel : voice.micLevel}
-                width={220}
-                height={24}
+                width={200}
+                height={22}
               />
               <div
                 style={{
+                  width: "100%",
                   maxWidth: 344,
+                  maxHeight: 88,
+                  overflowY: "auto",
                   textAlign: "center",
                   fontSize: 13,
-                  lineHeight: 1.45,
+                  lineHeight: 1.48,
                   color: "var(--text-bright)",
-                  padding: "9px 15px",
+                  padding: "10px 16px",
                   borderRadius: 18,
-                  background: "linear-gradient(180deg, rgba(6, 18, 30, 0.86), rgba(2, 8, 16, 0.9))",
+                  background: "linear-gradient(180deg, rgba(6, 18, 30, 0.88), rgba(2, 8, 16, 0.92))",
                   border: "1px solid var(--border-bright)",
                   boxShadow: "0 10px 28px rgba(0,0,0,0.52), inset 0 1px 0 rgba(255,255,255,0.08)",
                 }}
@@ -555,26 +515,53 @@ export default function MobileCompanion({
                   style={{
                     width: "100%",
                     maxWidth: 520,
-                    borderTopLeftRadius: 22,
-                    borderTopRightRadius: 22,
+                    maxHeight: "78dvh",
+                    overflowY: "auto",
+                    borderTopLeftRadius: 24,
+                    borderTopRightRadius: 24,
                     background: "linear-gradient(180deg, rgba(4, 16, 24, 0.98), rgba(2, 7, 13, 0.99))",
                     borderTop: "1.5px solid var(--border-bright)",
-                    padding: "14px 14px 20px",
+                    padding: "16px 14px 24px",
                     display: "flex",
                     flexDirection: "column",
-                    gap: 10,
+                    gap: 12,
                   }}
                 >
                   <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
                     <span className="mono" style={{ fontSize: 11, fontWeight: 800, color: "var(--cyan)", letterSpacing: "0.16em" }}>
-                      KONTROL MERKEZİ · v29.0
+                      KONTROL MERKEZİ · v30.0
                     </span>
-                    <button className="hud-btn" style={{ padding: "4px 7px", borderRadius: 999 }} onClick={() => setDrawerOpen(false)}>
+                    <button className="hud-btn" style={{ padding: "5px 8px", borderRadius: 999 }} onClick={() => setDrawerOpen(false)}>
                       <X size={13} />
                     </button>
                   </div>
 
-                  <div style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: 7 }}>
+                  <div style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: 9 }}>
+                    <button
+                      type="button"
+                      className="hud-btn active"
+                      style={{ padding: "11px 6px", fontSize: 10.5, flexDirection: "column", gap: 4 }}
+                      onClick={() => { buzz(); setDrawerOpen(false); onOpenTitanTools?.("mega40"); }}
+                    >
+                      <span>🌟</span><span>40+ Araç</span>
+                    </button>
+                    <button
+                      type="button"
+                      className="hud-btn"
+                      style={{ padding: "11px 6px", fontSize: 10.5, flexDirection: "column", gap: 4 }}
+                      onClick={() => {
+                        buzz();
+                        setDrawerOpen(false);
+                        if (window.AndroidJarvis?.forceOtaSync) {
+                          notify("GitHub OTA kontrol ediliyor...");
+                          window.AndroidJarvis.forceOtaSync();
+                        } else {
+                          window.location.reload();
+                        }
+                      }}
+                    >
+                      <span>🔄</span><span>OTA Yenile</span>
+                    </button>
                     <button
                       type="button"
                       className={`hud-btn ${localAi.ready ? "emerald" : localAi.loading ? "active" : ""}`}
