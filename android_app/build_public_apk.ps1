@@ -44,6 +44,7 @@ Copy-Item -Path (Join-Path $ProjectRoot "frontend\dist\*") -Destination $AssetsW
 
 $javaFiles = @(
     (Join-Path $AndroidRoot "src\com\jarvis\os\MainActivity.java"),
+    (Join-Path $AndroidRoot "src\com\jarvis\os\EdgeNeuralTts.java"),
     (Join-Path $AndroidRoot "src\com\jarvis\os\JarvisAutoSenderService.java"),
     (Join-Path $AndroidRoot "src\com\jarvis\os\JarvisNotificationService.java"),
     (Join-Path $AndroidRoot "src\com\jarvis\os\FloatingOrbService.java"),

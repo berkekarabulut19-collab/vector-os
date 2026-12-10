@@ -591,8 +591,16 @@ export function speakBrowserLocal(text, onStart, onEnd, chip = null) {
   if (apiKey && speakWithGeminiLiveVoice(cleaned, activeChip, apiKey, onStart, onEnd)) {
     return;
   }
-  // Tier 2: On-Device Offline Piper Neural Turkish Voice (tr_TR-fahrettin-medium + 3-Chip Titanium/Studio DSP -> 0 API key & Airplane Mode!)
+  // Tier 1.5: 100% ZERO-API-KEY Studio Microsoft Neural Turkish Voices directly inside Android APK (tr-TR-AhmetNeural & tr-TR-EmelNeural + 3-Chip Cinema Pitch/Rate!)
   const isOnline = typeof navigator === "undefined" || navigator.onLine !== false;
+  if (isOnline && isNativeAndroid() && typeof window.AndroidJarvis?.speakNeuralNative === "function") {
+    window.__onNativeNeuralTtsStart = () => { try { onStart?.(); } catch {} };
+    window.__onNativeNeuralTtsEnd = () => { try { onEnd?.(); } catch {} };
+    if (window.AndroidJarvis.speakNeuralNative(cleaned, activeChip)) {
+      return;
+    }
+  }
+  // Tier 2: On-Device Offline Piper Neural Turkish Voice (tr_TR-fahrettin-medium + 3-Chip Titanium/Studio DSP -> 0 API key & Airplane Mode!)
   if (isLocalNeuralVoiceReady() && (activeChip !== "friday" || !isOnline)) {
     speakWithLocalNeuralVoice(cleaned, activeChip, onStart, onEnd).then((ok) => {
       if (!ok) {
@@ -2005,7 +2013,7 @@ export async function fetchStandaloneHoloRoute(destination, origin = "", profile
   }
 }
 
-export const APP_CLIENT_VERSION = "40.0.0";
+export const APP_CLIENT_VERSION = "41.0.0";
 export const GITHUB_REPO = "berkekarabulut19-collab/vector-os";
 
 export async function checkGitHubUpdate() {

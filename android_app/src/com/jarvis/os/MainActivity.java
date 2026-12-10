@@ -129,6 +129,8 @@ public class MainActivity extends Activity {
     private AudioRecord liveRecorder;
     private AudioTrack livePlayer;
     private AudioTrack ttsPlayer;
+    private android.media.MediaPlayer neuralPlayer;
+    private final java.util.concurrent.atomic.AtomicInteger neuralTtsSeq = new java.util.concurrent.atomic.AtomicInteger(0);
     private AcousticEchoCanceler liveAec;
     private final Object livePlayLock = new Object();
     private final Object ttsPlayLock = new Object();
@@ -1188,7 +1190,15 @@ public class MainActivity extends Activity {
     }
 
     private void stopNativeTtsInternal() {
+        neuralTtsSeq.incrementAndGet();
         synchronized (ttsPlayLock) {
+            try {
+                if (neuralPlayer != null) {
+                    try { neuralPlayer.stop(); } catch (Exception ignored) {}
+                    try { neuralPlayer.release(); } catch (Exception ignored) {}
+                    neuralPlayer = null;
+                }
+            } catch (Exception ignored) {}
             try {
                 if (ttsPlayer != null) {
                     ttsPlayer.pause();
@@ -2235,6 +2245,101 @@ public class MainActivity extends Activity {
                 tts.speak(text, TextToSpeech.QUEUE_FLUSH, null, "tr_" + System.currentTimeMillis());
             } catch (Exception ignored) {
             }
+        }
+
+        @JavascriptInterface
+        public boolean speakNeuralNative(final String rawText, final String chip) {
+            if (rawText == null || rawText.trim().isEmpty()) return false;
+            stopNativeTtsInternal();
+            if (tts != null) tts.stop();
+            final int mySeq = neuralTtsSeq.incrementAndGet();
+            final String ch = chip == null ? "jarvis" : chip.toLowerCase(Locale.US);
+
+            new Thread(() -> {
+                // Split into natural sentences so sentence #1 plays immediately (~600ms) while sentence #2 synthesizes!
+                String cleaned = rawText.replaceAll("[*#_`~]", " ").replaceAll("\\s+", " ").trim();
+                String[] rawSents = cleaned.split("(?<=[.!?])\\s+");
+                ArrayList<String> chunks = new ArrayList<>();
+                StringBuilder cur = new StringBuilder();
+                for (String s : rawSents) {
+                    if (s.trim().isEmpty()) continue;
+                    if (cur.length() > 0 && cur.length() + s.length() > 220) {
+                        chunks.add(cur.toString().trim());
+                        cur.setLength(0);
+                    }
+                    if (cur.length() > 0) cur.append(" ");
+                    cur.append(s.trim());
+                }
+                if (cur.length() > 0) chunks.add(cur.toString().trim());
+                if (chunks.isEmpty()) chunks.add(cleaned);
+
+                boolean anyPlayed = false;
+                for (int i = 0; i < chunks.size(); i++) {
+                    if (neuralTtsSeq.get() != mySeq) break;
+                    byte[] mp3 = EdgeNeuralTts.synthesizeMp3(chunks.get(i), ch);
+                    if (neuralTtsSeq.get() != mySeq) break;
+                    if (mp3 == null || mp3.length < 400) {
+                        if (!anyPlayed) {
+                            // Offline / network error -> graceful fallback to local TTS
+                            speakNativeForChip(cleaned, ch);
+                        }
+                        break;
+                    }
+                    File tmpMp3 = null;
+                    try {
+                        tmpMp3 = File.createTempFile("aegis_tts_", ".mp3", getCacheDir());
+                        try (FileOutputStream fos = new FileOutputStream(tmpMp3)) {
+                            fos.write(mp3);
+                        }
+                        final java.util.concurrent.CountDownLatch done = new java.util.concurrent.CountDownLatch(1);
+                        android.media.MediaPlayer mp = new android.media.MediaPlayer();
+                        mp.setAudioAttributes(new AudioAttributes.Builder()
+                                .setUsage(AudioAttributes.USAGE_MEDIA)
+                                .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                                .build());
+                        mp.setDataSource(tmpMp3.getAbsolutePath());
+                        mp.prepare();
+                        if (Build.VERSION.SDK_INT >= 23) {
+                            try {
+                                PlaybackParams pp = mp.getPlaybackParams();
+                                if ("ultron".equals(ch)) { pp.setPitch(0.92f); pp.setSpeed(0.97f); }
+                                else if ("friday".equals(ch)) { pp.setPitch(1.03f); pp.setSpeed(1.02f); }
+                                else { pp.setPitch(0.98f); pp.setSpeed(1.01f); }
+                                mp.setPlaybackParams(pp);
+                            } catch (Exception ignored) {}
+                        }
+                        synchronized (ttsPlayLock) {
+                            if (neuralTtsSeq.get() != mySeq) {
+                                mp.release();
+                                break;
+                            }
+                            if (neuralPlayer != null) {
+                                try { neuralPlayer.stop(); neuralPlayer.release(); } catch (Exception ignored) {}
+                            }
+                            neuralPlayer = mp;
+                        }
+                        mp.setOnCompletionListener(m -> done.countDown());
+                        mp.setOnErrorListener((m, what, extra) -> { done.countDown(); return true; });
+                        if (!anyPlayed) {
+                            anyPlayed = true;
+                            runOnUiThread(() -> {
+                                if (webView != null) webView.evaluateJavascript("window.__onNativeNeuralTtsStart && window.__onNativeNeuralTtsStart();", null);
+                            });
+                        }
+                        mp.start();
+                        done.await(35, java.util.concurrent.TimeUnit.SECONDS);
+                    } catch (Exception ignored) {
+                    } finally {
+                        if (tmpMp3 != null) { try { tmpMp3.delete(); } catch (Exception ignored) {} }
+                    }
+                }
+                if (neuralTtsSeq.get() == mySeq) {
+                    runOnUiThread(() -> {
+                        if (webView != null) webView.evaluateJavascript("window.__onNativeNeuralTtsEnd && window.__onNativeNeuralTtsEnd();", null);
+                    });
+                }
+            }, "AegisNeuralTts").start();
+            return true;
         }
 
         @JavascriptInterface

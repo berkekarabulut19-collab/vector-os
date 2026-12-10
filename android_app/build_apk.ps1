@@ -57,6 +57,7 @@ Write-Host "[2/6] aapt2 kaynak derleme & paketleme..." -ForegroundColor Cyan
 Write-Host "[3/6] Java 11 uyumlu derleme (MainActivity + Native UDP WoL)..." -ForegroundColor Cyan
 $javaFiles = @(
     (Join-Path $AndroidRoot "src\com\jarvis\os\MainActivity.java"),
+    (Join-Path $AndroidRoot "src\com\jarvis\os\EdgeNeuralTts.java"),
     (Join-Path $AndroidRoot "src\com\jarvis\os\JarvisAutoSenderService.java"),
     (Join-Path $AndroidRoot "src\com\jarvis\os\JarvisNotificationService.java"),
     (Join-Path $AndroidRoot "src\com\jarvis\os\FloatingOrbService.java"),
