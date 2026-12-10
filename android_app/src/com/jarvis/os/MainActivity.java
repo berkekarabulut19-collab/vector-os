@@ -134,9 +134,10 @@ public class MainActivity extends Activity {
     private int dspDelayIdx = 0;
     private float dspLpState = 0.0f;
 
-    // Always-listening Wake-Word ("Hey Vector" / "Hey Void" / "Hey Nova")
+    // Always-listening Wake-Word ("Hey Vector" / "Hey Void" / "Hey Nova") + High-Accuracy Inline Multi-Language STT
     private volatile boolean wakeWordActive = false;
     private SpeechRecognizer wakeRecognizer;
+    private SpeechRecognizer inlineRecognizer;
     private volatile boolean autoReadNotifications = false;
 
     // V.E.C.T.O.R. AUTO — Live Car Bluetooth + GPS Speedometer + Auto Parking Pin
@@ -1664,17 +1665,125 @@ public class MainActivity extends Activity {
 
         @JavascriptInterface
         public void startNativeVoice() {
+            startNativeVoiceLang("tr-TR", "V.E.C.T.O.R. seni dinliyor...");
+        }
+
+        @JavascriptInterface
+        public void startNativeVoiceLang(String bcp47Lang, String promptText) {
+            final String lang = (bcp47Lang == null || bcp47Lang.trim().isEmpty()) ? "tr-TR" : bcp47Lang.trim();
+            final String prompt = (promptText == null || promptText.trim().isEmpty()) ? "V.E.C.T.O.R. dinliyor..." : promptText.trim();
             runOnUiThread(() -> {
                 try {
                     Intent intent = new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH);
                     intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM);
-                    intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE, "tr-TR");
-                    intent.putExtra(RecognizerIntent.EXTRA_PROMPT, "J.A.R.V.I.S. seni dinliyor...");
+                    intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE, lang);
+                    intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, lang);
+                    intent.putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true);
+                    intent.putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 3);
+                    intent.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 1900L);
+                    intent.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 1500L);
+                    intent.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_MINIMUM_LENGTH_MILLIS, 2200L);
+                    intent.putExtra(RecognizerIntent.EXTRA_PROMPT, prompt);
                     startActivityForResult(intent, REQ_VOICE);
                 } catch (Exception e) {
                     webView.evaluateJavascript("window.__onNativeVoiceResult && window.__onNativeVoiceResult('');", null);
                 }
             });
+        }
+
+        @JavascriptInterface
+        public void startInlineSpeech(String bcp47Lang) {
+            final String lang = (bcp47Lang == null || bcp47Lang.trim().isEmpty()) ? "tr-TR" : bcp47Lang.trim();
+            runOnUiThread(() -> {
+                try {
+                    if (!SpeechRecognizer.isRecognitionAvailable(MainActivity.this)) {
+                        startNativeVoiceLang(lang, "Dinleniyor (" + lang + ")...");
+                        return;
+                    }
+                    if (inlineRecognizer != null) {
+                        try { inlineRecognizer.destroy(); } catch (Exception ignored) {}
+                        inlineRecognizer = null;
+                    }
+                    inlineRecognizer = SpeechRecognizer.createSpeechRecognizer(MainActivity.this);
+                    inlineRecognizer.setRecognitionListener(new RecognitionListener() {
+                        @Override public void onReadyForSpeech(Bundle params) {
+                            if (webView != null) webView.evaluateJavascript("window.__onInlineSpeechState && window.__onInlineSpeechState('listening');", null);
+                        }
+                        @Override public void onBeginningOfSpeech() {}
+                        @Override public void onRmsChanged(float rmsdB) {
+                            float norm = Math.max(0f, Math.min(1f, (rmsdB + 2f) / 12f));
+                            if (webView != null) webView.evaluateJavascript("window.__onInlineSpeechRms && window.__onInlineSpeechRms(" + norm + ");", null);
+                        }
+                        @Override public void onBufferReceived(byte[] buffer) {}
+                        @Override public void onEndOfSpeech() {}
+                        @Override public void onEvent(int eventType, Bundle params) {}
+                        @Override public void onPartialResults(Bundle partialResults) {
+                            ArrayList<String> list = partialResults != null ? partialResults.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION) : null;
+                            if (list != null && !list.isEmpty() && webView != null) {
+                                webView.evaluateJavascript("window.__onInlineSpeechPartial && window.__onInlineSpeechPartial(" + JSONObject.quote(list.get(0)) + ");", null);
+                            }
+                        }
+                        @Override public void onResults(Bundle results) {
+                            ArrayList<String> list = results != null ? results.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION) : null;
+                            String best = (list != null && !list.isEmpty()) ? list.get(0) : "";
+                            if (webView != null) {
+                                webView.evaluateJavascript("window.__onNativeVoiceResult && window.__onNativeVoiceResult(" + JSONObject.quote(best) + ");", null);
+                            }
+                        }
+                        @Override public void onError(int error) {
+                            if (webView != null) {
+                                webView.evaluateJavascript("window.__onNativeVoiceResult && window.__onNativeVoiceResult('');", null);
+                            }
+                        }
+                    });
+                    Intent intent = new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH);
+                    intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM);
+                    intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE, lang);
+                    intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, lang);
+                    intent.putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true);
+                    intent.putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 3);
+                    intent.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 2000L);
+                    intent.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 1500L);
+                    inlineRecognizer.startListening(intent);
+                } catch (Exception e) {
+                    startNativeVoiceLang(lang, "Dinleniyor (" + lang + ")...");
+                }
+            });
+        }
+
+        @JavascriptInterface
+        public void stopInlineSpeech() {
+            runOnUiThread(() -> {
+                try {
+                    if (inlineRecognizer != null) {
+                        inlineRecognizer.stopListening();
+                    }
+                } catch (Exception ignored) {}
+            });
+        }
+
+        @JavascriptInterface
+        public void speakTextInLang(String text, String bcp47Lang) {
+            if (tts == null || text == null || text.trim().isEmpty()) return;
+            try {
+                Locale target = Locale.forLanguageTag(bcp47Lang == null ? "tr-TR" : bcp47Lang);
+                tts.setLanguage(target);
+                tts.setPitch(1.0f);
+                tts.setSpeechRate(0.98f);
+                if (Build.VERSION.SDK_INT >= 21 && tts.getVoices() != null) {
+                    Voice best = null;
+                    int bestScore = -1;
+                    for (Voice v : tts.getVoices()) {
+                        if (v.getLocale() != null && target.getLanguage().equalsIgnoreCase(v.getLocale().getLanguage())) {
+                            int sc = v.getQuality() + (v.isNetworkConnectionRequired() ? 120 : 0);
+                            if (sc > bestScore) { bestScore = sc; best = v; }
+                        }
+                    }
+                    if (best != null) tts.setVoice(best);
+                }
+                tts.speak(text, TextToSpeech.QUEUE_FLUSH, null, "tr_" + System.currentTimeMillis());
+            } catch (Exception ignored) {
+            }
         }
 
         @JavascriptInterface

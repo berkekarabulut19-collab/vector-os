@@ -102,15 +102,24 @@ export function useJarvisVoice({ onCommand, wakeWord = "jarvis", lang = "tr-TR" 
     const hasNative = isNativeAndroid() && typeof window.AndroidJarvis.startNativeVoice === "function";
     if (!hasMedia && !hasSR && !hasNative) setSupported(false);
 
+    window.__onInlineSpeechPartial = (txt) => {
+      if (txt) setInterimText(txt);
+    };
+    window.__onInlineSpeechRms = (lvl) => {
+      setMicLevel(Math.max(0, Math.min(1, Number(lvl) || 0)));
+    };
     window.__onNativeVoiceResult = (spoken) => {
       setListening(false);
       setInterimText("");
+      setMicLevel(0);
       if (spoken && spoken.trim()) {
         onCommandRef.current?.(spoken.trim());
       }
     };
     return () => {
       delete window.__onNativeVoiceResult;
+      delete window.__onInlineSpeechPartial;
+      delete window.__onInlineSpeechRms;
     };
   }, []);
 
@@ -265,7 +274,7 @@ export function useJarvisVoice({ onCommand, wakeWord = "jarvis", lang = "tr-TR" 
           noiseFloor = Math.max(0.008, noiseAcc / noiseSamples);
         }
 
-        const speechThresh = Math.max(0.022, noiseFloor * 2.3);
+        const speechThresh = Math.max(0.015, noiseFloor * 2.0);
         const lvl = Math.min(1, rms * 10);
         setMicLevel(lvl);
 
@@ -275,8 +284,8 @@ export function useJarvisVoice({ onCommand, wakeWord = "jarvis", lang = "tr-TR" 
           setInterimText("Ses algılandı — dinliyorum...");
         }
 
-        // Wait 650ms of clean silence after speech finishes (snappy film response, supports up to 15s commands)
-        if ((spokeOnce && now - lastSpeechAt > 650) || (!spokeOnce && now - startedAt > 6500) || now - startedAt > 15000) {
+        // Wait 950ms of clean silence after speech finishes (never clips natural mid-sentence pauses, supports up to 18s commands)
+        if ((spokeOnce && now - lastSpeechAt > 950) || (!spokeOnce && now - startedAt > 7000) || now - startedAt > 18000) {
           finish(!spokeOnce);
           return;
         }
@@ -293,6 +302,17 @@ export function useJarvisVoice({ onCommand, wakeWord = "jarvis", lang = "tr-TR" 
 
   const startSingleListen = useCallback(() => {
     voicePlayer.stop();
+    if (isNativeAndroid() && typeof window.AndroidJarvis.startInlineSpeech === "function") {
+      if (listening) {
+        window.AndroidJarvis.stopInlineSpeech?.();
+        setListening(false);
+        return;
+      }
+      setListening(true);
+      setInterimText("Dinliyorum efendim...");
+      window.AndroidJarvis.startInlineSpeech(lang || "tr-TR");
+      return;
+    }
     if (isNativeAndroid() && typeof window.AndroidJarvis.startNativeVoice === "function") {
       setListening(true);
       setInterimText("Dinliyorum efendim...");

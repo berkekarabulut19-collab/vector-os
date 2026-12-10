@@ -66,6 +66,7 @@ const OnboardingModal = lazy(() => import("./components/OnboardingModal.jsx"));
 const MatrixRainOverlay = lazy(() => import("./components/MatrixRainOverlay.jsx"));
 const CameraVisorModal = lazy(() => import("./components/CameraVisorModal.jsx"));
 const TitanToolsModal = lazy(() => import("./components/TitanToolsModal.jsx"));
+const LiveInterpreterModal = lazy(() => import("./components/LiveInterpreterModal.jsx"));
 
 function detectInitialMode() {
   const params = new URLSearchParams(window.location.search);
@@ -152,6 +153,7 @@ export default function App() {
   const [matrixShow, setMatrixShow] = useState(false);
   const [cameraVisorOpen, setCameraVisorOpen] = useState(false);
   const [titanTools, setTitanTools] = useState({ open: false, tab: "council" });
+  const [interpreterOpen, setInterpreterOpen] = useState(false);
 
   // Background 0-API-key Price Alert Watcher (pauses when screen is hidden)
   useEffect(() => {
@@ -734,6 +736,10 @@ export default function App() {
             return;
           }
         }
+        if (anyMatch(low, ["çeviri modu", "canlı çeviri", "canlı tercüman", "tercüman aç", "çevirici aç"])) {
+          setInterpreterOpen(true);
+          return;
+        }
         if (anyMatch(low, ["nefes egzersizi", "stres koçu", "nefes aç"])) {
           setTitanTools({ open: true, tab: "health" });
           return;
@@ -1087,6 +1093,7 @@ export default function App() {
           onOpenChipDock={() => { setAutoInsertChip(null); setChipDockOpen(true); }}
           onOpenCameraVisor={() => setCameraVisorOpen(true)}
           onOpenTitanTools={(tabName = "council") => setTitanTools({ open: true, tab: tabName })}
+          onOpenInterpreter={() => setInterpreterOpen(true)}
           onTriggerClash={handleTriggerClash}
           onOpenHoloRoute={(r) => {
             playPanelFocus();
@@ -1278,6 +1285,12 @@ export default function App() {
         chip={visualChip}
         onTriggerClash={handleTriggerClash}
         onClose={() => setCarCockpit((p) => ({ ...p, open: false }))}
+      />
+
+      <LiveInterpreterModal
+        open={interpreterOpen}
+        chip={visualChip}
+        onClose={() => setInterpreterOpen(false)}
       />
 
       <OnboardingModal

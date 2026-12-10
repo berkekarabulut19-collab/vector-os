@@ -64,6 +64,7 @@ export default function MobileCompanion({
   onOpenChipDock,
   onOpenCameraVisor,
   onOpenTitanTools,
+  onOpenInterpreter,
   onTriggerClash,
   onOpenHoloRoute,
   geminiLive,
@@ -275,7 +276,7 @@ export default function MobileCompanion({
               {customChipNames[chip] || (chip === "ultron" ? "V.O.I.D." : chip === "friday" ? "N.O.V.A." : "V.E.C.T.O.R.")}
             </span>
             <span className="hud-badge" style={{ fontSize: 8.5, padding: "2px 6px", flexShrink: 0, borderRadius: 999 }}>
-              {geminiLive?.connected ? "LIVE" : pcOnline ? "PC" : "v30.0"}
+              {geminiLive?.connected ? "LIVE" : pcOnline ? "PC" : "v31.0"}
             </span>
             {battery && (
               <span className="mono" style={{ fontSize: 9.5, color: "#94a3b8", flexShrink: 0 }}>
@@ -341,14 +342,24 @@ export default function MobileCompanion({
               >
                 {clockText} · {localAi.ready ? "QWEN" : geminiLive?.connected ? "LIVE" : "0-KEY CLOUD"}
               </span>
-              <button
-                type="button"
-                className="hud-btn active"
-                style={{ padding: "4px 12px", fontSize: 10.5, borderRadius: 999 }}
-                onClick={() => { buzz(); onOpenTitanTools?.("mega40"); }}
-              >
-                🌟 50+ Süper Araç
-              </button>
+              <div style={{ display: "flex", gap: 6 }}>
+                <button
+                  type="button"
+                  className="hud-btn emerald"
+                  style={{ padding: "4px 10px", fontSize: 10.5, borderRadius: 999 }}
+                  onClick={() => { buzz(); onOpenInterpreter?.(); }}
+                >
+                  🌐 Çeviri
+                </button>
+                <button
+                  type="button"
+                  className="hud-btn active"
+                  style={{ padding: "4px 11px", fontSize: 10.5, borderRadius: 999 }}
+                  onClick={() => { buzz(); onOpenTitanTools?.("mega40"); }}
+                >
+                  🌟 50+ Araç
+                </button>
+              </div>
             </div>
 
             <div style={{ flex: 1, minHeight: 0, display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: 12, position: "relative", width: "100%" }}>
@@ -529,7 +540,7 @@ export default function MobileCompanion({
                 >
                   <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
                     <span className="mono" style={{ fontSize: 11, fontWeight: 800, color: "var(--cyan)", letterSpacing: "0.16em" }}>
-                      KONTROL MERKEZİ · v30.0
+                      KONTROL MERKEZİ · v31.0
                     </span>
                     <button className="hud-btn" style={{ padding: "5px 8px", borderRadius: 999 }} onClick={() => setDrawerOpen(false)}>
                       <X size={13} />
@@ -537,6 +548,14 @@ export default function MobileCompanion({
                   </div>
 
                   <div style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: 9 }}>
+                    <button
+                      type="button"
+                      className="hud-btn emerald"
+                      style={{ padding: "11px 6px", fontSize: 10.5, flexDirection: "column", gap: 4 }}
+                      onClick={() => { buzz(); setDrawerOpen(false); onOpenInterpreter?.(); }}
+                    >
+                      <span>🌐</span><span>Canlı Çeviri</span>
+                    </button>
                     <button
                       type="button"
                       className="hud-btn active"
