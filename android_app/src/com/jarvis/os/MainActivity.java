@@ -664,9 +664,41 @@ public class MainActivity extends Activity {
         File out = new File(new File(getFilesDir(), "ota_www"), relPath);
         File parent = out.getParentFile();
         if (parent != null && !parent.exists()) parent.mkdirs();
-        try (FileOutputStream fos = new FileOutputStream(out)) {
+        // Atomic staging write: write to .tmp then rename so power-loss/network-drop NEVER corrupts ota_www!
+        File tmp = new File(parent, out.getName() + ".tmp");
+        try (FileOutputStream fos = new FileOutputStream(tmp)) {
             fos.write(data);
+            fos.flush();
         }
+        if (out.exists()) out.delete();
+        if (!tmp.renameTo(out)) {
+            try (FileOutputStream fos = new FileOutputStream(out)) {
+                fos.write(data);
+            }
+            tmp.delete();
+        }
+    }
+
+    private void emitOtaStatus(final String msg) {
+        runOnUiThread(() -> {
+            if (webView != null) {
+                webView.evaluateJavascript("window.__onOtaStatus && window.__onOtaStatus(" + JSONObject.quote(msg) + ");", null);
+            }
+        });
+    }
+
+    private void pruneOldOtaAssets(String keepJsName, String keepCssName) {
+        try {
+            File assetsDir = new File(new File(getFilesDir(), "ota_www"), "assets");
+            File[] files = assetsDir.listFiles();
+            if (files == null) return;
+            for (File f : files) {
+                String n = f.getName();
+                if (n.endsWith(".tmp")) { f.delete(); continue; }
+                if (n.startsWith("index-") && n.endsWith(".js") && !n.equals(keepJsName)) f.delete();
+                if (n.startsWith("index-") && n.endsWith(".css") && !n.equals(keepCssName)) f.delete();
+            }
+        } catch (Exception ignored) {}
     }
 
     private byte[] readOtaFile(String relPath) {
@@ -683,9 +715,13 @@ public class MainActivity extends Activity {
         }
     }
 
+    private volatile boolean otaSyncInFlight = false;
+
     private boolean syncWebBundleFromGitHub(final boolean reloadIfUpdated) {
+        if (otaSyncInFlight) return false;
+        otaSyncInFlight = true;
         try {
-            // 1. Resolve latest commit SHA from GitHub API (bypasses CDN 5-min stale cache!)
+            // 1. Resolve latest commit SHA (bypasses CDN stale cache; gracefully falls back on carrier 403 rate limit!)
             String ref = "main";
             byte[] commitBytes = httpGetBytes("https://api.github.com/repos/berkekarabulut19-collab/vector-os/commits/main");
             if (commitBytes != null && commitBytes.length > 20) {
@@ -693,33 +729,64 @@ public class MainActivity extends Activity {
                     JSONObject cObj = new JSONObject(new String(commitBytes, StandardCharsets.UTF_8));
                     String sha = cObj.optString("sha", "");
                     if (sha.length() >= 12) ref = sha;
-                } catch (Exception ignored) {
+                } catch (Exception ignored) {}
+            }
+            long bust = System.currentTimeMillis();
+            String[] bases = new String[]{
+                    "https://raw.githubusercontent.com/berkekarabulut19-collab/vector-os/" + ref + "/frontend/dist/",
+                    "https://cdn.jsdelivr.net/gh/berkekarabulut19-collab/vector-os@" + ref + "/frontend/dist/"
+            };
+
+            byte[] htmlBytes = null;
+            String activeBase = bases[0];
+            for (String b : bases) {
+                byte[] cand = httpGetBytes(b + "index.html?t=" + bust);
+                if (cand != null && cand.length >= 120) {
+                    String s = new String(cand, StandardCharsets.UTF_8);
+                    if (s.contains("assets/index-")) {
+                        htmlBytes = cand;
+                        activeBase = b;
+                        break;
+                    }
                 }
             }
-            String base = "https://raw.githubusercontent.com/berkekarabulut19-collab/vector-os/" + ref + "/frontend/dist/";
-            byte[] htmlBytes = httpGetBytes(base + "index.html");
-            if (htmlBytes == null || htmlBytes.length < 120) return false;
+            if (htmlBytes == null) return false;
+
             String html = new String(htmlBytes, StandardCharsets.UTF_8);
             Matcher mJs = Pattern.compile("assets/(index-[^\"']+\\.js)").matcher(html);
             Matcher mCss = Pattern.compile("assets/(index-[^\"']+\\.css)").matcher(html);
             if (!mJs.find()) return false;
-            String jsRel = "assets/" + mJs.group(1);
-            String cssRel = mCss.find() ? ("assets/" + mCss.group(1)) : "";
+            String jsName = mJs.group(1);
+            String jsRel = "assets/" + jsName;
+            String cssName = mCss.find() ? mCss.group(1) : "";
+            String cssRel = cssName.isEmpty() ? "" : ("assets/" + cssName);
 
             String prevJs = prefs.getString("ota_js_rel", "");
             if (jsRel.equals(prevJs) && readOtaFile(jsRel) != null) return false;
 
-            byte[] jsBytes = httpGetBytes(base + jsRel);
-            if (jsBytes == null || jsBytes.length < 10000) return false;
+            emitOtaStatus("⚡ Yeni OTA paketi indiriliyor...");
+            byte[] jsBytes = httpGetBytes(activeBase + jsRel);
+            if (jsBytes == null || jsBytes.length < 80000) {
+                // Retry on mirror if primary failed or returned truncated file
+                String altBase = activeBase.equals(bases[0]) ? bases[1] : bases[0];
+                jsBytes = httpGetBytes(altBase + jsRel);
+            }
+            if (jsBytes == null || jsBytes.length < 80000) return false;
+            // Integrity check: verify payload is real JS, NEVER an HTML error page!
+            String head = new String(jsBytes, 0, Math.min(64, jsBytes.length), StandardCharsets.UTF_8).trim().toLowerCase(Locale.US);
+            if (head.startsWith("<!doctype") || head.startsWith("<html") || head.startsWith("404:")) return false;
+
             writeOtaFile(jsRel, jsBytes);
             if (!cssRel.isEmpty()) {
-                byte[] cssBytes = httpGetBytes(base + cssRel);
+                byte[] cssBytes = httpGetBytes(activeBase + cssRel);
                 if (cssBytes != null && cssBytes.length > 200) writeOtaFile(cssRel, cssBytes);
             }
             writeOtaFile("index.html", htmlBytes);
-            prefs.edit().putString("ota_js_rel", jsRel).putString("ota_ref", ref).apply();
+            pruneOldOtaAssets(jsName, cssName);
+            prefs.edit().putString("ota_js_rel", jsRel).putString("ota_ref", ref).putLong("ota_ts", System.currentTimeMillis()).apply();
 
             if (reloadIfUpdated) {
+                emitOtaStatus("✅ Güncelleme tamamlandı, yenileniyor...");
                 runOnUiThread(() -> {
                     if (webView != null) {
                         webView.clearCache(true);
@@ -730,6 +797,8 @@ public class MainActivity extends Activity {
             return true;
         } catch (Exception ignored) {
             return false;
+        } finally {
+            otaSyncInFlight = false;
         }
     }
 
