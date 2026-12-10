@@ -1644,8 +1644,28 @@ public class MainActivity extends Activity {
         @JavascriptInterface
         public boolean openPhoneApp(final String appName) {
             if (appName == null) return false;
-            final String q = appName.replace("İ", "i").replace("I", "ı").toLowerCase(new Locale("tr", "TR")).trim();
-            final String pkg = APP_PACKAGES.get(q);
+            final String q = foldTurkish(appName);
+            if (q.isEmpty()) return false;
+            String foundPkg = APP_PACKAGES.get(q);
+            if (foundPkg == null) {
+                try {
+                    PackageManager pm = getPackageManager();
+                    Intent mainIntent = new Intent(Intent.ACTION_MAIN, null);
+                    mainIntent.addCategory(Intent.CATEGORY_LAUNCHER);
+                    java.util.List<android.content.pm.ResolveInfo> apps = pm.queryIntentActivities(mainIntent, 0);
+                    for (android.content.pm.ResolveInfo ri : apps) {
+                        CharSequence lbl = ri.loadLabel(pm);
+                        if (lbl == null) continue;
+                        String fLbl = foldTurkish(lbl.toString());
+                        if (fLbl.equals(q) || fLbl.contains(q) || q.contains(fLbl)) {
+                            foundPkg = ri.activityInfo.packageName;
+                            break;
+                        }
+                    }
+                } catch (Exception ignored) {
+                }
+            }
+            final String pkg = foundPkg;
             runOnUiThread(() -> {
                 try {
                     if (pkg != null) {
@@ -1664,7 +1684,68 @@ public class MainActivity extends Activity {
                 } catch (Exception ignored) {
                 }
             });
-            return pkg != null || q.contains("kamera");
+            return pkg != null || q.contains("kamera") || q.contains("camera");
+        }
+
+        @JavascriptInterface
+        public boolean openSystemSettings(final String panel) {
+            final String p = panel == null ? "main" : panel.toLowerCase(Locale.US).trim();
+            runOnUiThread(() -> {
+                try {
+                    String action = Settings.ACTION_SETTINGS;
+                    if (p.contains("wifi") || p.contains("internet")) action = Settings.ACTION_WIFI_SETTINGS;
+                    else if (p.contains("bluetooth") || p.contains("bt")) action = Settings.ACTION_BLUETOOTH_SETTINGS;
+                    else if (p.contains("display") || p.contains("ekran") || p.contains("parlak")) action = Settings.ACTION_DISPLAY_SETTINGS;
+                    else if (p.contains("sound") || p.contains("ses")) action = Settings.ACTION_SOUND_SETTINGS;
+                    else if (p.contains("battery") || p.contains("pil")) action = Settings.ACTION_BATTERY_SAVER_SETTINGS;
+                    else if (p.contains("location") || p.contains("konum") || p.contains("gps")) action = Settings.ACTION_LOCATION_SOURCE_SETTINGS;
+                    else if (p.contains("app") || p.contains("uygulama")) action = Settings.ACTION_APPLICATION_SETTINGS;
+                    else if (p.contains("notif") || p.contains("bildirim")) action = Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS;
+                    Intent i = new Intent(action);
+                    i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                    startActivity(i);
+                } catch (Exception ignored) {
+                }
+            });
+            return true;
+        }
+
+        @JavascriptInterface
+        public boolean setScreenBrightness(final int percent) {
+            final int pct = Math.max(5, Math.min(100, percent));
+            runOnUiThread(() -> {
+                try {
+                    WindowManager.LayoutParams lp = getWindow().getAttributes();
+                    lp.screenBrightness = pct / 100.0f;
+                    getWindow().setAttributes(lp);
+                    if (Build.VERSION.SDK_INT < 23 || Settings.System.canWrite(MainActivity.this)) {
+                        Settings.System.putInt(getContentResolver(), Settings.System.SCREEN_BRIGHTNESS_MODE, Settings.System.SCREEN_BRIGHTNESS_MODE_MANUAL);
+                        Settings.System.putInt(getContentResolver(), Settings.System.SCREEN_BRIGHTNESS, Math.round(pct * 2.55f));
+                    }
+                } catch (Exception ignored) {
+                }
+            });
+            return true;
+        }
+
+        @JavascriptInterface
+        public boolean mediaKeyControl(final String cmd) {
+            final String c = cmd == null ? "play_pause" : cmd.toLowerCase(Locale.US).trim();
+            try {
+                AudioManager am = (AudioManager) getSystemService(Context.AUDIO_SERVICE);
+                if (am == null) return false;
+                int key = KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE;
+                if (c.contains("next") || c.contains("sonraki")) key = KeyEvent.KEYCODE_MEDIA_NEXT;
+                else if (c.contains("prev") || c.contains("önceki")) key = KeyEvent.KEYCODE_MEDIA_PREVIOUS;
+                else if (c.contains("stop") || c.contains("dur")) key = KeyEvent.KEYCODE_MEDIA_PAUSE;
+                else if (c.contains("play") || c.contains("devam")) key = KeyEvent.KEYCODE_MEDIA_PLAY;
+                long now = SystemClock.uptimeMillis();
+                am.dispatchMediaKeyEvent(new KeyEvent(now, now, KeyEvent.ACTION_DOWN, key, 0));
+                am.dispatchMediaKeyEvent(new KeyEvent(now, now, KeyEvent.ACTION_UP, key, 0));
+                return true;
+            } catch (Exception e) {
+                return false;
+            }
         }
 
         @JavascriptInterface

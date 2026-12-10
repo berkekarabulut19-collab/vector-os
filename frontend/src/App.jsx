@@ -155,6 +155,24 @@ export default function App() {
   const [titanTools, setTitanTools] = useState({ open: false, tab: "council" });
   const [interpreterOpen, setInterpreterOpen] = useState(false);
 
+  // Global Autonomous OS Agent Bridge -> lets AI [[ACTION:...]] tags directly open modals or switch chips!
+  useEffect(() => {
+    window.__onVectorAgentEvent = (ev) => {
+      if (!ev || !ev.type) return;
+      if (ev.type === "open_modal") {
+        const m = String(ev.modal || "").toLowerCase();
+        if (m === "interpreter" || m === "translate") setInterpreterOpen(true);
+        else if (m === "camera") setCameraVisorOpen(true);
+        else if (m === "car") window.__onCarBluetoothEvent?.({ connected: true, device: "V.E.C.T.O.R. AUTO v3" });
+        else if (m === "tools") setTitanTools({ open: true, tab: "mega40" });
+      } else if (ev.type === "switch_chip" && ev.chip) {
+        const c = String(ev.chip).toLowerCase();
+        if (["jarvis", "friday", "ultron"].includes(c)) setChip(c);
+      }
+    };
+    return () => { delete window.__onVectorAgentEvent; };
+  }, []);
+
   // Background 0-API-key Price Alert Watcher (pauses when screen is hidden)
   useEffect(() => {
     const t = setInterval(() => {
