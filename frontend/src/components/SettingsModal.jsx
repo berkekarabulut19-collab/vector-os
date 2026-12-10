@@ -288,7 +288,7 @@ export default function SettingsModal({ open, onClose, tunnelInfo, onTunnelRefre
         >
           <div className="hud-title" style={{ justifyContent: "space-between", flexWrap: "wrap", gap: 6 }}>
             <span style={{ display: "flex", alignItems: "center", gap: 6 }}>
-              <Waves size={13} /> GEMİNİ LIVE 300ms GERÇEK SES & EKRAN GÖRÜŞÜ
+              <Waves size={13} /> V.E.C.T.O.R. CANLI SES (300ms) &amp; EKRAN GÖRÜŞÜ
             </span>
             {cfg.gemini_api_key || cfg.gemini_api_key_masked ? (
               <span className="hud-badge ok">AKTİF • {cfg.gemini_live_voice || "Charon"} BAĞLI</span>
@@ -302,7 +302,7 @@ export default function SettingsModal({ open, onClose, tunnelInfo, onTunnelRefre
             <input
               type="password"
               className="hud-input mono"
-              placeholder="Gemini API Key (AIza...) — Girince üstten LIVE 300ms açılır"
+              placeholder="Nöral Çekirdek Anahtarı (Opsiyonel — 300ms Canlı Ses)"
               value={cfg.gemini_api_key || ""}
               onChange={(e) => updateField("gemini_api_key", e.target.value)}
             />

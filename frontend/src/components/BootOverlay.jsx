@@ -112,7 +112,7 @@ export default function BootOverlay({ chip = "jarvis", customName = "", onDone }
             opacity: 0.88,
           }}
         >
-          NÖRAL ÇEKİRDEK SENKRONİZE · GEMİNİ 3.8 LIVE PORTAUDIO
+          NÖRAL ÇEKİRDEK SENKRONİZE · V.E.C.T.O.R. NEURAL ENGINE
         </div>
       </div>
     </div>

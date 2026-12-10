@@ -145,7 +145,7 @@ export default function OnboardingModal({ open, onComplete }) {
         >
           <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 6 }}>
             <span className="mono" style={{ fontSize: 10, color: "var(--cyan)", fontWeight: 700 }}>
-              <KeyRound size={11} /> ÜCRETSİZ GEMİNİ KEY (30 SN)
+              <KeyRound size={11} /> NÖRAL ÇEKİRDEK ANAHTARI (OPSİYONEL)
             </span>
             <button
               type="button"

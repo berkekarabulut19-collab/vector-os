@@ -114,7 +114,7 @@ export default function MobileSuperHub({ onNotify, onOpenHoloRoute }) {
     const file = e.target.files?.[0];
     if (!file) return;
     const key = getGemKey();
-    if (!key) return onNotify?.("Gemini API anahtarı gerekli");
+    if (!key) return onNotify?.("Nöral Çekirdek anahtarı gerekli");
     setVisionBusy(true);
     setVisionResult("Fotoğraf analiz ediliyor...");
     try {
@@ -168,7 +168,7 @@ export default function MobileSuperHub({ onNotify, onOpenHoloRoute }) {
     e.preventDefault();
     if (!trInput.trim()) return;
     const key = getGemKey();
-    if (!key) return onNotify?.("Gemini anahtarı yok");
+    if (!key) return onNotify?.("Nöral Çekirdek anahtarı yok");
     setTrOut("Çevriliyor...");
     const prompt = `Aşağıdaki metin Türkçeyse doğal İngilizceye, başka dildeyse doğal Türkçeye çevir. Sadece çeviriyi ver:\n${trInput.trim()}`;
     for (const m of ["gemini-3.1-flash-lite", "gemini-3-flash-preview", "gemini-flash-latest"]) {

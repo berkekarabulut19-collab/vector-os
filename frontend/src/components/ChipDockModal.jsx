@@ -21,7 +21,7 @@ const CHIP_CARDS = [
   {
     id: "jarvis",
     defaultName: "VECTOR",
-    voiceLabel: "Orus · Gemini 3.8 Live",
+    voiceLabel: "Orus · V.E.C.T.O.R. Nöral Ses",
     accent: "#00d8ff",
     glow: "rgba(0, 216, 255, 0.36)",
     glassBg: "linear-gradient(155deg, rgba(16, 84, 114, 0.85), rgba(4, 24, 38, 0.96))",
@@ -30,7 +30,7 @@ const CHIP_CARDS = [
   {
     id: "friday",
     defaultName: "NOVA",
-    voiceLabel: "Aoede · Gemini 3.8 Live",
+    voiceLabel: "Aoede · V.E.C.T.O.R. Nöral Ses",
     accent: "#ff9b1a",
     glow: "rgba(255, 155, 26, 0.36)",
     glassBg: "linear-gradient(155deg, rgba(132, 74, 10, 0.85), rgba(38, 18, 2, 0.96))",

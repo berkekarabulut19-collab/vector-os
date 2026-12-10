@@ -1749,6 +1749,115 @@ public class MainActivity extends Activity {
         }
 
         @JavascriptInterface
+        public boolean sendEmail(final String to, final String subject, final String body) {
+            runOnUiThread(() -> {
+                try {
+                    Intent i = new Intent(Intent.ACTION_SENDTO);
+                    i.setData(Uri.parse("mailto:" + (to == null ? "" : to.trim())));
+                    if (subject != null) i.putExtra(Intent.EXTRA_SUBJECT, subject);
+                    if (body != null) i.putExtra(Intent.EXTRA_TEXT, body);
+                    i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                    startActivity(i);
+                } catch (Exception ignored) {}
+            });
+            return true;
+        }
+
+        @JavascriptInterface
+        public boolean shareText(final String text) {
+            if (text == null || text.trim().isEmpty()) return false;
+            runOnUiThread(() -> {
+                try {
+                    Intent i = new Intent(Intent.ACTION_SEND);
+                    i.setType("text/plain");
+                    i.putExtra(Intent.EXTRA_TEXT, text);
+                    Intent chooser = Intent.createChooser(i, "Paylaş");
+                    chooser.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                    startActivity(chooser);
+                } catch (Exception ignored) {}
+            });
+            return true;
+        }
+
+        @JavascriptInterface
+        public boolean addCalendarEvent(final String title, final long startMs, final String desc) {
+            runOnUiThread(() -> {
+                try {
+                    Intent i = new Intent(Intent.ACTION_INSERT);
+                    i.setData(android.provider.CalendarContract.Events.CONTENT_URI);
+                    i.putExtra(android.provider.CalendarContract.Events.TITLE, title == null ? "V.E.C.T.O.R. Etkinlik" : title);
+                    if (desc != null && !desc.isEmpty()) i.putExtra(android.provider.CalendarContract.Events.DESCRIPTION, desc);
+                    long t = startMs > 0 ? startMs : (System.currentTimeMillis() + 3600_000L);
+                    i.putExtra(android.provider.CalendarContract.EXTRA_EVENT_BEGIN_TIME, t);
+                    i.putExtra(android.provider.CalendarContract.EXTRA_EVENT_END_TIME, t + 3600_000L);
+                    i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                    startActivity(i);
+                } catch (Exception ignored) {}
+            });
+            return true;
+        }
+
+        @JavascriptInterface
+        public boolean searchWebOrYoutube(final String query, final String engine) {
+            if (query == null || query.trim().isEmpty()) return false;
+            final String eng = engine == null ? "google" : engine.toLowerCase(Locale.US);
+            final String q = Uri.encode(query.trim());
+            runOnUiThread(() -> {
+                try {
+                    String url = "https://www.google.com/search?q=" + q;
+                    if (eng.contains("youtube") || eng.contains("yt")) url = "https://www.youtube.com/results?search_query=" + q;
+                    else if (eng.contains("map")) url = "geo:0,0?q=" + q;
+                    else if (eng.contains("play") || eng.contains("store")) url = "market://search?q=" + q;
+                    Intent i = new Intent(Intent.ACTION_VIEW, Uri.parse(url));
+                    i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                    startActivity(i);
+                } catch (Exception ignored) {}
+            });
+            return true;
+        }
+
+        @JavascriptInterface
+        public boolean vibratePattern(final String mode) {
+            try {
+                Vibrator v = (Vibrator) getSystemService(Context.VIBRATOR_SERVICE);
+                if (v == null) return false;
+                long[] pat = "sos".equalsIgnoreCase(mode)
+                        ? new long[]{0, 120, 80, 120, 80, 120, 200, 300, 80, 300, 80, 300}
+                        : "alert".equalsIgnoreCase(mode)
+                        ? new long[]{0, 180, 100, 180, 100, 250}
+                        : new long[]{0, 80};
+                if (Build.VERSION.SDK_INT >= 26) {
+                    v.vibrate(VibrationEffect.createWaveform(pat, -1));
+                } else {
+                    v.vibrate(pat, -1);
+                }
+                return true;
+            } catch (Exception e) {
+                return false;
+            }
+        }
+
+        @JavascriptInterface
+        public String getDeviceSpecsJson() {
+            try {
+                android.app.ActivityManager am = (android.app.ActivityManager) getSystemService(Context.ACTIVITY_SERVICE);
+                android.app.ActivityManager.MemoryInfo mi = new android.app.ActivityManager.MemoryInfo();
+                if (am != null) am.getMemoryInfo(mi);
+                JSONObject o = new JSONObject();
+                o.put("brand", Build.MANUFACTURER);
+                o.put("model", Build.MODEL);
+                o.put("android", Build.VERSION.RELEASE);
+                o.put("sdk", Build.VERSION.SDK_INT);
+                o.put("cores", Runtime.getRuntime().availableProcessors());
+                o.put("total_ram_mb", mi.totalMem / (1024 * 1024));
+                o.put("avail_ram_mb", mi.availMem / (1024 * 1024));
+                return o.toString();
+            } catch (Exception e) {
+                return "{}";
+            }
+        }
+
+        @JavascriptInterface
         public void startNativeVoice() {
             startNativeVoiceLang("tr-TR", "V.E.C.T.O.R. seni dinliyor...");
         }

@@ -701,7 +701,7 @@ export function useGeminiLive({
     activeRef.current = true;
     voicePlayer.stop();
     setConnecting(true);
-    setLiveStatus(isDirectGoogle ? "Direct Gemini 3.8 Live bağlanıyor..." : "Gemini Live (300ms) bağlanıyor...");
+    setLiveStatus("V.E.C.T.O.R. Canlı Ses bağlanıyor...");
 
     // Detect Android APK v4.0 Native AudioRecord/AudioTrack Bridge (works on plain HTTP LAN without WebView getUserMedia restriction!)
     const canUseNativeAndroidLive =
@@ -1147,7 +1147,7 @@ export function useGeminiLive({
             cbRef.current.onError?.(msg.message);
           } else if (msg.type === "error") {
             playErrorFx();
-            cbRef.current.onError?.(msg.message || "Gemini Live hatası.");
+            cbRef.current.onError?.(msg.message || "V.E.C.T.O.R. Canlı Ses hatası.");
             stopLive();
           }
         } catch {}
@@ -1155,7 +1155,7 @@ export function useGeminiLive({
 
       ws.onerror = () => {
         if (activeRef.current) {
-          cbRef.current.onError?.("Gemini Live bağlantısı kesildi — API Key veya interneti kontrol et kral.");
+          cbRef.current.onError?.("V.E.C.T.O.R. Canlı Ses bağlantısı kesildi — internet veya anahtarını kontrol et kral.");
           stopLive();
         }
       };
@@ -1163,7 +1163,7 @@ export function useGeminiLive({
         if (wsRef.current === ws && activeRef.current) {
           if (isDirectGoogle && !directReady) {
             const reason = ev?.reason ? ` (${ev.reason})` : "";
-            cbRef.current.onError?.(`Direct Gemini 3.8 Live kapandı [${ev?.code || 0}]${reason} — API Key'ini kontrol et kral.`);
+            cbRef.current.onError?.(`V.E.C.T.O.R. Canlı Ses kapandı [${ev?.code || 0}]${reason} — anahtarını veya bağlantını kontrol et kral.`);
           }
           stopLive();
         }
