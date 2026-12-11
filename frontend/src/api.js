@@ -1764,6 +1764,16 @@ export async function sendStandaloneMobileAI(userText, history = [], chipMode = 
     });
   }
   const sharpTemp = activeChip === "ultron" ? 0.78 : activeChip === "friday" ? 0.7 : 0.6;
+  // Priority 0 (ZERO API KEY FOR USERS!): Custom A.E.G.I.S. 70B+ Cloudflare Super-Brain Proxy (Groq 70B + Cerebras 70B + Dolphin 24B)
+  const superBrainUrl = (w.aegis_super_brain_url || localStorage.getItem("aegis_super_brain_url") || "").trim();
+  if (superBrainUrl && superBrainUrl.startsWith("https://")) {
+    endpoints.unshift({
+      url: superBrainUrl.replace(/\/+$/, "") + "/v1/chat/completions",
+      headers: { "Content-Type": "application/json", "X-Aegis-Chip": activeChip },
+      body: { model: "aegis-70b", chip: activeChip, messages, temperature: sharpTemp },
+      mode: `aegis-superbrain-${activeChip}`,
+    });
+  }
   // Verified live 0-API-Key chain (removed dead 404/402 endpoints; added multi-provider + retry on transient 503!)
   endpoints.push(
     {
@@ -2044,7 +2054,7 @@ export async function fetchStandaloneHoloRoute(destination, origin = "", profile
   }
 }
 
-export const APP_CLIENT_VERSION = "42.0.0";
+export const APP_CLIENT_VERSION = "43.0.0";
 export const GITHUB_REPO = "berkekarabulut19-collab/vector-os";
 
 export async function checkGitHubUpdate() {
