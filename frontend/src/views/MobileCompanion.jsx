@@ -291,7 +291,7 @@ export default function MobileCompanion({
               {customChipNames[chip] || (chip === "ultron" ? "V.O.I.D." : chip === "friday" ? "N.O.V.A." : "V.E.C.T.O.R.")}
             </span>
             <span className="hud-badge" style={{ fontSize: 8.5, padding: "2px 6px", flexShrink: 0, borderRadius: 999 }}>
-              {geminiLive?.connected ? "LIVE" : pcOnline ? "PC" : "v44.0"}
+              {geminiLive?.connected ? "LIVE" : pcOnline ? "PC" : "v45.0"}
             </span>
             {battery && (
               <span className="mono" style={{ fontSize: 9.5, color: "#94a3b8", flexShrink: 0 }}>
@@ -300,31 +300,47 @@ export default function MobileCompanion({
             )}
           </div>
 
-          <div style={{ display: "flex", alignItems: "center", gap: 6, flexShrink: 0 }}>
+          <div style={{ display: "flex", alignItems: "center", gap: 5, flexShrink: 0 }}>
             <button
               className="hud-btn"
-              style={{ padding: "6px 8px", borderRadius: 999 }}
+              style={{ padding: "6px 7px", borderRadius: 999 }}
               onClick={() => {
                 buzz();
                 onOpenCameraVisor?.();
               }}
               title="Canlı Kamera AI Vizörü"
             >
-              <Camera size={13.5} />
+              <Camera size={13} />
             </button>
             <button
               className={`hud-btn ${chip === "ultron" ? "ultron" : chip === "friday" ? "friday" : ""}`}
-              style={{ padding: "6px 8px", borderRadius: 999 }}
+              style={{ padding: "6px 7px", borderRadius: 999 }}
               onClick={() => {
                 buzz();
                 onOpenChipDock?.();
               }}
               title="Çip Yuvası"
             >
-              <Cpu size={13.5} />
+              <Cpu size={13} />
             </button>
-            <button className="hud-btn" style={{ padding: "6px 8px", borderRadius: 999 }} onClick={pcOnline ? onOpenSettings : onCheckOnline}>
-              <Settings size={13.5} />
+            <button
+              className="hud-btn emerald"
+              style={{ padding: "6px 7px", borderRadius: 999 }}
+              onClick={() => {
+                buzz();
+                if (window.AndroidJarvis?.forceOtaSync) {
+                  notify("OTA güncellemesi kontrol ediliyor...");
+                  window.AndroidJarvis.forceOtaSync();
+                } else {
+                  window.location.reload();
+                }
+              }}
+              title="OTA Güncelle / Yenile"
+            >
+              <RotateCcw size={13} />
+            </button>
+            <button className="hud-btn" style={{ padding: "6px 7px", borderRadius: 999 }} onClick={pcOnline ? onOpenSettings : onCheckOnline}>
+              <Settings size={13} />
             </button>
           </div>
         </div>
@@ -554,321 +570,277 @@ export default function MobileCompanion({
                   }}
                 >
                   <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
-                    <span className="mono" style={{ fontSize: 11, fontWeight: 800, color: "var(--cyan)", letterSpacing: "0.16em" }}>
-                      {customChipNames[chip] || (chip === "ultron" ? "V.O.I.D." : chip === "friday" ? "N.O.V.A." : "V.E.C.T.O.R.")} · v44.0
+                    <span className="mono" style={{ fontSize: 11.5, fontWeight: 800, color: "var(--cyan)", letterSpacing: "0.16em" }}>
+                      {customChipNames[chip] || (chip === "ultron" ? "V.O.I.D." : chip === "friday" ? "N.O.V.A." : "V.E.C.T.O.R.")} · v45.0
                     </span>
                     <button className="hud-btn" style={{ padding: "5px 8px", borderRadius: 999 }} onClick={() => setDrawerOpen(false)}>
                       <X size={13} />
                     </button>
                   </div>
 
-                  <div style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: 9 }}>
-                    <button
-                      type="button"
-                      className="hud-btn emerald"
-                      style={{ padding: "11px 6px", fontSize: 10.5, flexDirection: "column", gap: 4 }}
-                      onClick={() => { buzz(); setDrawerOpen(false); onOpenInterpreter?.(); }}
-                    >
-                      <span>🌐</span><span>Canlı Çeviri</span>
-                    </button>
-                    <button
-                      type="button"
-                      className="hud-btn active"
-                      style={{ padding: "11px 6px", fontSize: 10.5, flexDirection: "column", gap: 4 }}
-                      onClick={() => { buzz(); setDrawerOpen(false); onOpenDocReader?.(); }}
-                    >
-                      <span>📄</span><span>Belge / PDF</span>
-                    </button>
-                    <button
-                      type="button"
-                      className={`hud-btn ${orbOn ? "emerald" : ""}`}
-                      style={{ padding: "11px 6px", fontSize: 10.5, flexDirection: "column", gap: 4 }}
-                      onClick={() => {
-                        buzz();
-                        const next = !orbOn;
-                        setOrbOn(next);
-                        if (window.AndroidJarvis?.toggleFloatingOrb) {
-                          window.AndroidJarvis.toggleFloatingOrb(next);
-                          notify(next ? "🛸 Yüzen Küre aktif! Diğer uygulamaların üstünde çıkar." : "Yüzen Küre kapatıldı.");
-                        } else {
-                          notify("Yüzen Küre sadece Android APK'da çalışır.");
-                        }
-                      }}
-                    >
-                      <span>🛸</span><span>{orbOn ? "Küre AÇIK" : "Yüzen Küre"}</span>
-                    </button>
-                    <button
-                      type="button"
-                      className={`hud-btn ${wakeOn ? "emerald" : ""}`}
-                      style={{ padding: "11px 6px", fontSize: 10.5, flexDirection: "column", gap: 4 }}
-                      onClick={() => {
-                        buzz();
-                        const next = !wakeOn;
-                        setWakeOn(next);
-                        if (window.AndroidJarvis?.setWakeWordEnabled) {
-                          window.AndroidJarvis.setWakeWordEnabled(next);
-                          notify(next ? "👂 'Hey Aegis / Hey Void' sesli uyandırma AÇIK!" : "Sesli uyandırma kapatıldı.");
-                        } else {
-                          notify("Arka plan uyandırma sadece Android APK'da çalışır.");
-                        }
-                      }}
-                    >
-                      <span>👂</span><span>{wakeOn ? "Hey Aegis ON" : "Hey Aegis"}</span>
-                    </button>
-                    <button
-                      type="button"
-                      className="hud-btn active"
-                      style={{ padding: "11px 6px", fontSize: 10.5, flexDirection: "column", gap: 4 }}
-                      onClick={() => { buzz(); setDrawerOpen(false); onOpenTitanTools?.("mega40"); }}
-                    >
-                      <span>⚡</span><span>Araçlar</span>
-                    </button>
-                    <button
-                      type="button"
-                      className="hud-btn"
-                      style={{ padding: "11px 6px", fontSize: 10.5, flexDirection: "column", gap: 4 }}
-                      onClick={() => {
-                        buzz();
-                        const online = navigator.onLine !== false ? "Ağ OK" : "Offline";
-                        const bridge = window.AndroidJarvis ? "Android OS OK" : "Web";
-                        const qwen = localAi.ready ? "Qwen OK" : "0-Key Cloud";
-                        const voiceSt = localVoice.ready ? "Nöral Ses OK" : "Native TTS";
-                        notify(`🩺 ${online} · ${bridge} · ${qwen} · ${voiceSt}`);
-                      }}
-                    >
-                      <span>🩺</span><span>Sistem Testi</span>
-                    </button>
-                    <button
-                      type="button"
-                      className="hud-btn"
-                      style={{ padding: "11px 6px", fontSize: 10.5, flexDirection: "column", gap: 4 }}
-                      onClick={() => {
-                        buzz();
-                        setDrawerOpen(false);
-                        if (window.AndroidJarvis?.forceOtaSync) {
-                          notify("GitHub OTA kontrol ediliyor...");
-                          window.AndroidJarvis.forceOtaSync();
-                        } else {
-                          window.location.reload();
-                        }
-                      }}
-                    >
-                      <span>🔄</span><span>OTA Yenile</span>
-                    </button>
-                    <button
-                      type="button"
-                      className={`hud-btn ${localAi.ready ? "emerald" : localAi.loading ? "active" : ""}`}
-                      style={{ padding: "9px 6px", fontSize: 10, flexDirection: "column", gap: 3 }}
-                      disabled={localAi.loading}
-                      onClick={async () => {
-                        buzz();
-                        if (localAi.ready) {
-                          const nextPref = !preferLocal;
-                          setPreferLocal(nextPref);
-                          setPreferLocalEnabled(nextPref);
-                          notify(nextPref ? "Heretic 4B Yerel Öncelik AÇIK (Online'da bile sansürsüz yerel!)" : "Hibrit Mod: Online'da bulut, offline'da Heretic 4B!");
-                          return;
-                        }
-                        const prof = detectOptimalHereticProfile();
-                        notify(`Heretic ${prof.label} indiriliyor (RAM: ${prof.ram.toFixed(1)} GB)...`);
-                        const ok = await initLocalQwenEngine(true);
-                        if (ok) {
-                          setPreferLocal(true);
-                          setPreferLocalEnabled(true);
-                          notify("Heretic 4B Sansürsüz Yerel Çekirdek HAZIR!");
-                        } else if (getLocalAiStatus().error) {
-                          notify(getLocalAiStatus().error);
-                        }
-                      }}
-                    >
-                      <span>🔥</span>
-                      <span>{localAi.ready ? (preferLocal ? "Heretic AKTİF" : "Heretic Hazır") : localAi.loading ? `%${localAi.progress}` : "Heretic 4B"}</span>
-                    </button>
-                    <button
-                      type="button"
-                      className={`hud-btn ${localVoice.ready ? "emerald" : localVoice.loading ? "active" : ""}`}
-                      style={{ padding: "9px 6px", fontSize: 10, flexDirection: "column", gap: 3 }}
-                      disabled={localVoice.loading}
-                      onClick={async () => {
-                        buzz();
-                        if (localVoice.ready) { notify("Offline Nöral Türkçe Ses (Fahrettin + DSP) aktif!"); return; }
-                        notify("Offline Nöral Türkçe Ses (~60 MB) indiriliyor...");
-                        const ok = await downloadLocalNeuralVoice();
-                        if (ok) notify("Offline Nöral Ses hazır! Uçak modunda bile gerçek insan sesi!");
-                        else if (getLocalVoiceStatus().error) notify(getLocalVoiceStatus().error);
-                      }}
-                    >
-                      <span>🗣️</span>
-                      <span>{localVoice.ready ? "Nöral Ses" : localVoice.loading ? `%${localVoice.progress}` : "Offline Ses"}</span>
-                    </button>
-                    <button
-                      type="button"
-                      className="hud-btn active"
-                      style={{ padding: "9px 6px", fontSize: 10, flexDirection: "column", gap: 3 }}
-                      onClick={() => {
-                        buzz();
-                        setDrawerOpen(false);
-                        window.__onCarBluetoothEvent?.({ connected: true, device: "V.E.C.T.O.R. AUTO v3" });
-                      }}
-                    >
-                      <span>🚗</span><span>Araç Modu</span>
-                    </button>
-                    <button
-                      type="button"
-                      className="hud-btn ultron"
-                      style={{ padding: "9px 6px", fontSize: 10, flexDirection: "column", gap: 3 }}
-                      onClick={() => {
-                        buzz();
-                        setDrawerOpen(false);
-                        onTriggerClash?.();
-                      }}
-                    >
-                      <span>⚔️</span><span>Kapışma</span>
-                    </button>
-                    <button
-                      type="button"
-                      className={`hud-btn ${torchOn ? "active" : ""}`}
-                      style={{ padding: "9px 6px", fontSize: 10, flexDirection: "column", gap: 3 }}
-                      onClick={() => {
-                        buzz();
-                        const next = !torchOn;
-                        setTorchOn(next);
-                        window.AndroidJarvis?.setFlashlight?.(next);
-                      }}
-                    >
-                      <span>🔦</span><span>{torchOn ? "Fener Açık" : "Fener"}</span>
-                    </button>
-                    <button
-                      type="button"
-                      className="hud-btn"
-                      style={{ padding: "9px 6px", fontSize: 10, flexDirection: "column", gap: 3 }}
-                      onClick={() => {
-                        buzz();
-                        const modes = ["normal", "vibrate", "silent"];
-                        const nextIdx = (ringerIdx + 1) % 3;
-                        setRingerIdx(nextIdx);
-                        window.AndroidJarvis?.setRingerMode?.(modes[nextIdx]);
-                      }}
-                    >
-                      <span>🔊</span><span>{["Sesli", "Titreşim", "Sessiz"][ringerIdx]}</span>
-                    </button>
-                    {!pcOnline ? (
+                  {/* SECTION 1: HIZLI DONANIM DOCK (4'lü ferah satır) */}
+                  <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+                    <span className="mono" style={{ fontSize: 9.5, color: "#64748b", letterSpacing: "0.14em" }}>HIZLI KONTROL</span>
+                    <div style={{ display: "grid", gridTemplateColumns: "repeat(4, 1fr)", gap: 7 }}>
+                      <button
+                        type="button"
+                        className={`hud-btn ${torchOn ? "active" : ""}`}
+                        style={{ padding: "10px 4px", fontSize: 10, flexDirection: "column", gap: 4, borderRadius: 14 }}
+                        onClick={() => {
+                          buzz();
+                          const next = !torchOn;
+                          setTorchOn(next);
+                          window.AndroidJarvis?.setFlashlight?.(next);
+                        }}
+                      >
+                        <span style={{ fontSize: 16 }}>🔦</span><span>{torchOn ? "Açık" : "Fener"}</span>
+                      </button>
+                      <button
+                        type="button"
+                        className="hud-btn"
+                        style={{ padding: "10px 4px", fontSize: 10, flexDirection: "column", gap: 4, borderRadius: 14 }}
+                        onClick={() => {
+                          buzz();
+                          const modes = ["normal", "vibrate", "silent"];
+                          const nextIdx = (ringerIdx + 1) % 3;
+                          setRingerIdx(nextIdx);
+                          window.AndroidJarvis?.setRingerMode?.(modes[nextIdx]);
+                        }}
+                      >
+                        <span style={{ fontSize: 16 }}>🔊</span><span>{["Sesli", "Titreş", "Sessiz"][ringerIdx]}</span>
+                      </button>
+                      <button
+                        type="button"
+                        className={`hud-btn ${orbOn ? "emerald" : ""}`}
+                        style={{ padding: "10px 4px", fontSize: 10, flexDirection: "column", gap: 4, borderRadius: 14 }}
+                        onClick={() => {
+                          buzz();
+                          const next = !orbOn;
+                          setOrbOn(next);
+                          if (window.AndroidJarvis?.toggleFloatingOrb) {
+                            window.AndroidJarvis.toggleFloatingOrb(next);
+                            notify(next ? "🛸 Yüzen Küre aktif!" : "Yüzen Küre kapatıldı.");
+                          } else notify("Sadece Android APK'da çalışır.");
+                        }}
+                      >
+                        <span style={{ fontSize: 16 }}>🛸</span><span>{orbOn ? "Küre ON" : "Küre"}</span>
+                      </button>
+                      <button
+                        type="button"
+                        className={`hud-btn ${wakeOn ? "emerald" : ""}`}
+                        style={{ padding: "10px 4px", fontSize: 10, flexDirection: "column", gap: 4, borderRadius: 14 }}
+                        onClick={() => {
+                          buzz();
+                          const next = !wakeOn;
+                          setWakeOn(next);
+                          if (window.AndroidJarvis?.setWakeWordEnabled) {
+                            window.AndroidJarvis.setWakeWordEnabled(next);
+                            notify(next ? "👂 'Hey Aegis' uyandırma AÇIK!" : "Uyandırma kapatıldı.");
+                          } else notify("Sadece Android APK'da çalışır.");
+                        }}
+                      >
+                        <span style={{ fontSize: 16 }}>👂</span><span>{wakeOn ? "Dinliyor" : "Hey Aegis"}</span>
+                      </button>
+                    </div>
+                  </div>
+
+                  {/* SECTION 2: SÜPER MODÜLLER (2'li büyük ferah kartlar) */}
+                  <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+                    <span className="mono" style={{ fontSize: 9.5, color: "#64748b", letterSpacing: "0.14em" }}>MODÜLLER</span>
+                    <div style={{ display: "grid", gridTemplateColumns: "repeat(2, 1fr)", gap: 8 }}>
                       <button
                         type="button"
                         className="hud-btn emerald"
-                        style={{ padding: "9px 6px", fontSize: 10, flexDirection: "column", gap: 3 }}
-                        onClick={() => { setDrawerOpen(false); triggerWake(); }}
+                        style={{ padding: "11px 12px", borderRadius: 14, justifyContent: "flex-start", gap: 9, textAlign: "left" }}
+                        onClick={() => { buzz(); setDrawerOpen(false); onOpenInterpreter?.(); }}
                       >
-                        <span>⚡</span><span>PC Aç</span>
+                        <span style={{ fontSize: 18 }}>🌐</span>
+                        <div style={{ display: "flex", flexDirection: "column" }}>
+                          <span style={{ fontSize: 11.5, fontWeight: 700 }}>Canlı Çeviri</span>
+                          <span style={{ fontSize: 9.5, opacity: 0.72 }}>32 dil sesli tercüman</span>
+                        </div>
                       </button>
-                    ) : (
+                      <button
+                        type="button"
+                        className="hud-btn active"
+                        style={{ padding: "11px 12px", borderRadius: 14, justifyContent: "flex-start", gap: 9, textAlign: "left" }}
+                        onClick={() => { buzz(); setDrawerOpen(false); onOpenDocReader?.(); }}
+                      >
+                        <span style={{ fontSize: 18 }}>📄</span>
+                        <div style={{ display: "flex", flexDirection: "column" }}>
+                          <span style={{ fontSize: 11.5, fontWeight: 700 }}>Belge &amp; PDF</span>
+                          <span style={{ fontSize: 9.5, opacity: 0.72 }}>Özet &amp; sınav sorusu</span>
+                        </div>
+                      </button>
                       <button
                         type="button"
                         className="hud-btn"
-                        style={{ padding: "9px 6px", fontSize: 10, flexDirection: "column", gap: 3 }}
-                        onClick={() => {
-                          setDrawerOpen(false);
-                          if (geminiLive?.connected) geminiLive.toggleLiveScreenVision();
-                          else onSendCommand("Ekranıma bak, ekranda ne var?", "mobile");
+                        style={{ padding: "11px 12px", borderRadius: 14, justifyContent: "flex-start", gap: 9, textAlign: "left" }}
+                        onClick={() => { buzz(); setDrawerOpen(false); onOpenTitanTools?.("mega40"); }}
+                      >
+                        <span style={{ fontSize: 18 }}>⚡</span>
+                        <div style={{ display: "flex", flexDirection: "column" }}>
+                          <span style={{ fontSize: 11.5, fontWeight: 700 }}>Araç Merkezi</span>
+                          <span style={{ fontSize: 9.5, opacity: 0.72 }}>Makro, Görev, Hesap, QR</span>
+                        </div>
+                      </button>
+                      <button
+                        type="button"
+                        className="hud-btn ultron"
+                        style={{ padding: "11px 12px", borderRadius: 14, justifyContent: "flex-start", gap: 9, textAlign: "left" }}
+                        onClick={() => { buzz(); setDrawerOpen(false); onTriggerClash?.(); }}
+                      >
+                        <span style={{ fontSize: 18 }}>⚔️</span>
+                        <div style={{ display: "flex", flexDirection: "column" }}>
+                          <span style={{ fontSize: 11.5, fontWeight: 700 }}>Çip Kapışması</span>
+                          <span style={{ fontSize: 9.5, opacity: 0.72 }}>V.E.C.T.O.R. vs V.O.I.D.</span>
+                        </div>
+                      </button>
+                    </div>
+                  </div>
+
+                  {/* SECTION 3: ÇEKİRDEK & SİSTEM (3'lü temiz satır) */}
+                  <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+                    <span className="mono" style={{ fontSize: 9.5, color: "#64748b", letterSpacing: "0.14em" }}>ÇEKİRDEK &amp; SİSTEM</span>
+                    <div style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: 7 }}>
+                      <button
+                        type="button"
+                        className={`hud-btn ${localAi.ready ? "emerald" : localAi.loading ? "active" : ""}`}
+                        style={{ padding: "10px 6px", fontSize: 10, flexDirection: "column", gap: 4, borderRadius: 14 }}
+                        disabled={localAi.loading}
+                        onClick={async () => {
+                          buzz();
+                          if (localAi.ready) {
+                            const nextPref = !preferLocal;
+                            setPreferLocal(nextPref);
+                            setPreferLocalEnabled(nextPref);
+                            notify(nextPref ? "Heretic 4B Yerel Öncelik AÇIK!" : "Hibrit Mod: Online bulut, offline Heretic 4B.");
+                            return;
+                          }
+                          const prof = detectOptimalHereticProfile();
+                          notify(`Heretic ${prof.label} indiriliyor (RAM: ${prof.ram.toFixed(1)} GB)...`);
+                          const ok = await initLocalQwenEngine(true);
+                          if (ok) {
+                            setPreferLocal(true);
+                            setPreferLocalEnabled(true);
+                            notify("Heretic 4B Sansürsüz Yerel Çekirdek HAZIR!");
+                          } else if (getLocalAiStatus().error) notify(getLocalAiStatus().error);
                         }}
                       >
-                        <span>👁️</span><span>PC Ekran</span>
+                        <span>🔥</span>
+                        <span>{localAi.ready ? (preferLocal ? "Heretic ON" : "Heretic OK") : localAi.loading ? `%${localAi.progress}` : "Heretic 4B"}</span>
                       </button>
-                    )}
-                    {[
-                      { ico: "🌅", lbl: "Günaydın", cmd: "Günaydın" },
-                      { ico: "🏠", lbl: "Eve Dönüş", cmd: "Eve gidiyorum" },
-                      { ico: "💵", lbl: "Dolar/Altın", cmd: "Dolar, euro, gram altın ve bitcoin kaç oldu?" },
-                      { ico: "🗺️", lbl: "3D Harita", cmd: "Kadıköy yol tarifi" },
-                      { ico: "🌤️", lbl: "Hava", cmd: "İstanbul hava durumu nasıl?" },
-                      { ico: "🌋", lbl: "Deprem", cmd: "Son depremler neler?" },
-                    ].map((it) => (
                       <button
-                        key={it.lbl}
                         type="button"
-                        className="hud-btn"
-                        style={{ padding: "9px 6px", fontSize: 10, flexDirection: "column", gap: 3 }}
+                        className={`hud-btn ${localVoice.ready ? "emerald" : localVoice.loading ? "active" : ""}`}
+                        style={{ padding: "10px 6px", fontSize: 10, flexDirection: "column", gap: 4, borderRadius: 14 }}
+                        disabled={localVoice.loading}
+                        onClick={async () => {
+                          buzz();
+                          if (localVoice.ready) { notify("Offline Nöral Türkçe Ses aktif!"); return; }
+                          notify("Offline Nöral Türkçe Ses (~60 MB) indiriliyor...");
+                          const ok = await downloadLocalNeuralVoice();
+                          if (ok) notify("Offline Nöral Ses hazır!");
+                          else if (getLocalVoiceStatus().error) notify(getLocalVoiceStatus().error);
+                        }}
+                      >
+                        <span>🗣️</span>
+                        <span>{localVoice.ready ? "Nöral Ses" : localVoice.loading ? `%${localVoice.progress}` : "Offline Ses"}</span>
+                      </button>
+                      <button
+                        type="button"
+                        className="hud-btn active"
+                        style={{ padding: "10px 6px", fontSize: 10, flexDirection: "column", gap: 4, borderRadius: 14 }}
                         onClick={() => {
                           buzz();
                           setDrawerOpen(false);
-                          onSendCommand(it.cmd, "mobile");
+                          if (window.AndroidJarvis?.forceOtaSync) {
+                            notify("OTA güncellemesi kontrol ediliyor...");
+                            window.AndroidJarvis.forceOtaSync();
+                          } else window.location.reload();
                         }}
                       >
-                        <span>{it.ico}</span><span>{it.lbl}</span>
+                        <span>🔄</span><span>OTA Yenile</span>
                       </button>
-                    ))}
-                    <button
-                      type="button"
-                      className="hud-btn active"
-                      style={{ padding: "9px 6px", fontSize: 10, flexDirection: "column", gap: 3 }}
-                      onClick={() => { buzz(); setDrawerOpen(false); onOpenTitanTools?.("macros"); }}
-                    >
-                      <span>🚀</span><span>Makrolar</span>
-                    </button>
-                    <button
-                      type="button"
-                      className="hud-btn"
-                      style={{ padding: "9px 6px", fontSize: 10, flexDirection: "column", gap: 3 }}
-                      onClick={() => { buzz(); setDrawerOpen(false); onOpenTitanTools?.("tasks"); }}
-                    >
-                      <span>🎯</span><span>Görev/Karar</span>
-                    </button>
-                    <button
-                      type="button"
-                      className="hud-btn"
-                      style={{ padding: "9px 6px", fontSize: 10, flexDirection: "column", gap: 3 }}
-                      onClick={() => { buzz(); setDrawerOpen(false); onOpenTitanTools?.("health"); }}
-                    >
-                      <span>💧</span><span>Su &amp; Nefes</span>
-                    </button>
-                    <button
-                      type="button"
-                      className="hud-btn"
-                      style={{ padding: "9px 6px", fontSize: 10, flexDirection: "column", gap: 3 }}
-                      onClick={() => { buzz(); setDrawerOpen(false); onOpenTitanTools?.("utils"); }}
-                    >
-                      <span>🧮</span><span>Hesap/QR</span>
-                    </button>
-                    <button
-                      type="button"
-                      className="hud-btn"
-                      style={{ padding: "9px 6px", fontSize: 10, flexDirection: "column", gap: 3 }}
-                      onClick={() => { buzz(); setDrawerOpen(false); onOpenTitanTools?.("vocab"); }}
-                    >
-                      <span>📚</span><span>Dil &amp; Kasa</span>
-                    </button>
-                    <button
-                      type="button"
-                      className="hud-btn"
-                      style={{ padding: "9px 6px", fontSize: 10, flexDirection: "column", gap: 3 }}
-                      onClick={() => { buzz(); setDrawerOpen(false); onOpenTitanTools?.("memos"); }}
-                    >
-                      <span>🎙️</span><span>Ses Notu</span>
-                    </button>
-                    <button
-                      type="button"
-                      className="hud-btn active"
-                      style={{ padding: "9px 6px", fontSize: 10, flexDirection: "column", gap: 3 }}
-                      onClick={() => { buzz(); setDrawerOpen(false); onOpenTitanTools?.("council"); }}
-                    >
-                      <span>⚡</span><span>Konsey</span>
-                    </button>
-                    <button
-                      type="button"
-                      className="hud-btn"
-                      style={{ padding: "9px 6px", fontSize: 10, flexDirection: "column", gap: 3 }}
-                      onClick={() => { buzz(); setDrawerOpen(false); onOpenTitanTools?.("translate"); }}
-                    >
-                      <span>🎧</span><span>Tercüman</span>
-                    </button>
-                    <button
-                      type="button"
-                      className="hud-btn emerald"
-                      style={{ padding: "9px 6px", fontSize: 10, flexDirection: "column", gap: 3 }}
-                      onClick={() => { buzz(); setDrawerOpen(false); onOpenTitanTools?.("security"); }}
-                    >
-                      <span>🛡️</span><span>0-Key Hub</span>
-                    </button>
+                      <button
+                        type="button"
+                        className="hud-btn"
+                        style={{ padding: "10px 6px", fontSize: 10, flexDirection: "column", gap: 4, borderRadius: 14 }}
+                        onClick={() => {
+                          buzz();
+                          setDrawerOpen(false);
+                          window.__onCarBluetoothEvent?.({ connected: true, device: "A.E.G.I.S. AUTO" });
+                        }}
+                      >
+                        <span>🚗</span><span>Araç Modu</span>
+                      </button>
+                      <button
+                        type="button"
+                        className="hud-btn"
+                        style={{ padding: "10px 6px", fontSize: 10, flexDirection: "column", gap: 4, borderRadius: 14 }}
+                        onClick={() => {
+                          buzz();
+                          const online = navigator.onLine !== false ? "Ağ OK" : "Offline";
+                          const bridge = window.AndroidJarvis ? "Android OK" : "Web";
+                          const ai = localAi.ready ? "Heretic OK" : "Bulut OK";
+                          notify(`🩺 ${online} · ${bridge} · ${ai} · Stüdyo Ses`);
+                        }}
+                      >
+                        <span>🩺</span><span>Sistem Testi</span>
+                      </button>
+                      {!pcOnline ? (
+                        <button
+                          type="button"
+                          className="hud-btn emerald"
+                          style={{ padding: "10px 6px", fontSize: 10, flexDirection: "column", gap: 4, borderRadius: 14 }}
+                          onClick={() => { setDrawerOpen(false); triggerWake(); }}
+                        >
+                          <span>⚡</span><span>PC Aç</span>
+                        </button>
+                      ) : (
+                        <button
+                          type="button"
+                          className="hud-btn"
+                          style={{ padding: "10px 6px", fontSize: 10, flexDirection: "column", gap: 4, borderRadius: 14 }}
+                          onClick={() => {
+                            setDrawerOpen(false);
+                            if (geminiLive?.connected) geminiLive.toggleLiveScreenVision();
+                            else onSendCommand("Ekranıma bak, ekranda ne var?", "mobile");
+                          }}
+                        >
+                          <span>👁️</span><span>PC Ekran</span>
+                        </button>
+                      )}
+                    </div>
+                  </div>
+
+                  {/* SECTION 4: TEK DOKUNUŞ KOMUTLAR (Temiz yatay kaydırmalı şerit) */}
+                  <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+                    <span className="mono" style={{ fontSize: 9.5, color: "#64748b", letterSpacing: "0.14em" }}>HIZLI KOMUTLAR</span>
+                    <div style={{ display: "flex", gap: 7, overflowX: "auto", paddingBottom: 2 }}>
+                      {[
+                        { ico: "🌅", lbl: "Günaydın", cmd: "Günaydın" },
+                        { ico: "🏠", lbl: "Eve Dönüş", cmd: "Eve gidiyorum" },
+                        { ico: "💵", lbl: "Dolar/Altın", cmd: "Dolar, euro, gram altın ve bitcoin kaç oldu?" },
+                        { ico: "🗺️", lbl: "3D Harita", cmd: "Kadıköy yol tarifi" },
+                        { ico: "🌤️", lbl: "Hava", cmd: "İstanbul hava durumu nasıl?" },
+                        { ico: "🌋", lbl: "Deprem", cmd: "Son depremler neler?" },
+                      ].map((it) => (
+                        <button
+                          key={it.lbl}
+                          type="button"
+                          className="hud-btn"
+                          style={{ padding: "7px 11px", fontSize: 10.5, borderRadius: 999, whiteSpace: "nowrap", flexShrink: 0 }}
+                          onClick={() => {
+                            buzz();
+                            setDrawerOpen(false);
+                            onSendCommand(it.cmd, "mobile");
+                          }}
+                        >
+                          {it.ico} {it.lbl}
+                        </button>
+                      ))}
+                    </div>
                   </div>
 
                   {/* Memory Center & Home Address Profile */}
