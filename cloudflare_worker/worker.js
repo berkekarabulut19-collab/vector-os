@@ -22,9 +22,9 @@ function isRefusalOrGarbage(txt) {
   return false;
 }
 
-async function callOpenAiCompatible(url, apiKey, model, messages, temperature = 0.7, maxTokens = 4096) {
+async function callOpenAiCompatible(url, apiKey, model, messages, temperature = 0.7, maxTokens = 8192) {
   const ctrl = new AbortController();
-  const tid = setTimeout(() => ctrl.abort(), 14000);
+  const tid = setTimeout(() => ctrl.abort(), 16000);
   try {
     const r = await fetch(url, {
       method: "POST",
@@ -51,7 +51,7 @@ async function callOpenAiCompatible(url, apiKey, model, messages, temperature = 
 
 async function callGeminiDirect(apiKey, messages, temperature = 0.72) {
   const ctrl = new AbortController();
-  const tid = setTimeout(() => ctrl.abort(), 14000);
+  const tid = setTimeout(() => ctrl.abort(), 15000);
   try {
     const sys = messages.find((m) => m.role === "system")?.content || "";
     const contents = messages
@@ -60,9 +60,17 @@ async function callGeminiDirect(apiKey, messages, temperature = 0.72) {
         role: m.role === "user" ? "user" : "model",
         parts: [{ text: String(m.content || "") }],
       }));
-    const r = await fetch(
-      `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(apiKey)}`,
-      {
+    const isVertexExpress = String(apiKey || "").startsWith("AQ.");
+    const urls = isVertexExpress
+      ? [
+          `https://aiplatform.googleapis.com/v1/publishers/google/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(apiKey)}`,
+          `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(apiKey)}`,
+        ]
+      : [
+          `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(apiKey)}`,
+        ];
+    for (const u of urls) {
+      const r = await fetch(u, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         signal: ctrl.signal,
@@ -77,12 +85,13 @@ async function callGeminiDirect(apiKey, messages, temperature = 0.72) {
           contents,
           generationConfig: { temperature, maxOutputTokens: 8192 },
         }),
-      }
-    );
-    if (!r.ok) return null;
-    const d = await r.json();
-    const txt = d?.candidates?.[0]?.content?.parts?.map((p) => p.text || "").join("").trim();
-    return txt && !isRefusalOrGarbage(txt) ? txt : null;
+      });
+      if (!r.ok) continue;
+      const d = await r.json();
+      const txt = d?.candidates?.[0]?.content?.parts?.map((p) => p.text || "").join("").trim();
+      if (txt && !isRefusalOrGarbage(txt)) return txt;
+    }
+    return null;
   } catch {
     return null;
   } finally {
@@ -100,7 +109,7 @@ export default {
       return new Response(
         JSON.stringify({
           ok: true,
-          service: "A.E.G.I.S. Super-Brain Proxy",
+          service: "A.E.G.I.S. Super-Brain Proxy v2 (70B + Vertex/Gemini)",
           providers: {
             groq: Boolean(env.GROQ_API_KEY),
             cerebras: Boolean(env.CEREBRAS_API_KEY),
@@ -119,24 +128,30 @@ export default {
         const temp = Number(body?.temperature ?? 0.7);
         const chip = String(body?.chip || request.headers.get("X-Aegis-Chip") || "jarvis").toLowerCase();
 
-        // Uncensored-first routing for V.O.I.D., Flagship 70B-first for V.E.C.T.O.R. & N.O.V.A.
+        // Multi-Engine 120B Flagship Cascade:
+        // - V.O.I.D. prioritizes Qwen 3.8 27B (sharp unfiltered Turkish) -> GPT-OSS 120B -> GPT-OSS 20B
+        // - V.E.C.T.O.R. & N.O.V.A. prioritize GPT-OSS 120B (flagship reasoning & coding) -> Qwen 3.8 27B -> GPT-OSS 20B
         const chain = [];
-        if (chip === "ultron" && env.OPENROUTER_API_KEY) {
+        if (chip === "ultron" && env.GROQ_API_KEY) {
           chain.push({
-            name: "aegis-void-24b",
-            run: () => callOpenAiCompatible("https://openrouter.ai/api/v1/chat/completions", env.OPENROUTER_API_KEY, "cognitivecomputations/dolphin-mistral-24b-venice-edition:free", messages, Math.max(0.75, temp)),
+            name: "aegis-qwen38-27b",
+            run: () => callOpenAiCompatible("https://api.groq.com/openai/v1/chat/completions", env.GROQ_API_KEY, "qwen/qwen3.8-27b", messages, Math.max(0.75, temp), 8192),
           });
         }
         if (env.GROQ_API_KEY) {
           chain.push({
-            name: "aegis-70b-turbo",
-            run: () => callOpenAiCompatible("https://api.groq.com/openai/v1/chat/completions", env.GROQ_API_KEY, "llama-3.3-70b-versatile", messages, temp),
+            name: "aegis-120b-flagship",
+            run: () => callOpenAiCompatible("https://api.groq.com/openai/v1/chat/completions", env.GROQ_API_KEY, "openai/gpt-oss-120b", messages, temp, 8192),
           });
-        }
-        if (env.CEREBRAS_API_KEY) {
+          if (chip !== "ultron") {
+            chain.push({
+              name: "aegis-qwen38-27b",
+              run: () => callOpenAiCompatible("https://api.groq.com/openai/v1/chat/completions", env.GROQ_API_KEY, "qwen/qwen3.8-27b", messages, temp, 8192),
+            });
+          }
           chain.push({
-            name: "aegis-70b-hyper",
-            run: () => callOpenAiCompatible("https://api.cerebras.ai/v1/chat/completions", env.CEREBRAS_API_KEY, "llama-3.3-70b", messages, temp),
+            name: "aegis-20b-turbo",
+            run: () => callOpenAiCompatible("https://api.groq.com/openai/v1/chat/completions", env.GROQ_API_KEY, "openai/gpt-oss-20b", messages, temp, 8192),
           });
         }
         if (env.GEMINI_API_KEY) {
@@ -145,10 +160,16 @@ export default {
             run: () => callGeminiDirect(env.GEMINI_API_KEY, messages, temp),
           });
         }
+        if (env.CEREBRAS_API_KEY) {
+          chain.push({
+            name: "aegis-70b-hyper",
+            run: () => callOpenAiCompatible("https://api.cerebras.ai/v1/chat/completions", env.CEREBRAS_API_KEY, "llama-3.3-70b", messages, temp, 8192),
+          });
+        }
         if (env.OPENROUTER_API_KEY) {
           chain.push({
             name: "aegis-dolphin-24b",
-            run: () => callOpenAiCompatible("https://openrouter.ai/api/v1/chat/completions", env.OPENROUTER_API_KEY, "cognitivecomputations/dolphin-mistral-24b-venice-edition:free", messages, temp),
+            run: () => callOpenAiCompatible("https://openrouter.ai/api/v1/chat/completions", env.OPENROUTER_API_KEY, "cognitivecomputations/dolphin-mistral-24b-venice-edition:free", messages, temp, 8192),
           });
         }
 
