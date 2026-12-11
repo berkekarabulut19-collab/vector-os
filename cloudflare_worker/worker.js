@@ -22,7 +22,15 @@ function isRefusalOrGarbage(txt) {
   return false;
 }
 
+function cleanModelOutput(raw) {
+  return String(raw || "")
+    .replace(/<think>[\s\S]*?<\/think>/gi, "")
+    .trim();
+}
+
 async function callOpenAiCompatible(url, apiKey, model, messages, temperature = 0.7, maxTokens = 8192) {
+  const key = String(apiKey || "").trim();
+  if (!key) return null;
   const ctrl = new AbortController();
   const tid = setTimeout(() => ctrl.abort(), 16000);
   try {
@@ -30,7 +38,8 @@ async function callOpenAiCompatible(url, apiKey, model, messages, temperature = 
       method: "POST",
       headers: {
         "Content-Type": "application/json",
-        Authorization: `Bearer ${apiKey}`,
+        Authorization: `Bearer ${key}`,
+        "User-Agent": "Mozilla/5.0 (compatible; AEGIS-OS/49)",
         "HTTP-Referer": "https://aegis-os.app",
         "X-Title": "A.E.G.I.S. OS",
       },
@@ -39,7 +48,7 @@ async function callOpenAiCompatible(url, apiKey, model, messages, temperature = 
     });
     if (!r.ok) return null;
     const d = await r.json();
-    const txt = d?.choices?.[0]?.message?.content?.trim();
+    const txt = cleanModelOutput(d?.choices?.[0]?.message?.content);
     if (!txt || isRefusalOrGarbage(txt)) return null;
     return txt;
   } catch {
@@ -50,6 +59,8 @@ async function callOpenAiCompatible(url, apiKey, model, messages, temperature = 
 }
 
 async function callGeminiDirect(apiKey, messages, temperature = 0.72) {
+  const key = String(apiKey || "").trim();
+  if (!key) return null;
   const ctrl = new AbortController();
   const tid = setTimeout(() => ctrl.abort(), 15000);
   try {
@@ -60,14 +71,14 @@ async function callGeminiDirect(apiKey, messages, temperature = 0.72) {
         role: m.role === "user" ? "user" : "model",
         parts: [{ text: String(m.content || "") }],
       }));
-    const isVertexExpress = String(apiKey || "").startsWith("AQ.");
+    const isVertexExpress = key.startsWith("AQ.");
     const urls = isVertexExpress
       ? [
-          `https://aiplatform.googleapis.com/v1/publishers/google/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(apiKey)}`,
-          `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(apiKey)}`,
+          `https://aiplatform.googleapis.com/v1/publishers/google/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(key)}`,
+          `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(key)}`,
         ]
       : [
-          `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(apiKey)}`,
+          `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(key)}`,
         ];
     for (const u of urls) {
       const r = await fetch(u, {

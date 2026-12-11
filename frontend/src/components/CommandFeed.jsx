@@ -1,6 +1,20 @@
 // language: JavaScript, file: frontend/src/components/CommandFeed.jsx, target: React 18
 import React, { useEffect, useRef, useState } from "react";
-import { Bot, User, Wrench, CheckCircle2, AlertTriangle, Copy, Check } from "lucide-react";
+import { Bot, User, Wrench, CheckCircle2, AlertTriangle, Copy, Check, Download } from "lucide-react";
+
+function downloadCodeSnippet(lang, code) {
+  const extMap = { python: "py", py: "py", javascript: "js", js: "js", jsx: "jsx", ts: "ts", html: "html", css: "css", cpp: "cpp", c: "c", java: "java", json: "json", lua: "lua", luau: "luau", sql: "sql", bash: "sh", sh: "sh" };
+  const ext = extMap[String(lang || "").toLowerCase()] || "txt";
+  const blob = new Blob([code], { type: "text/plain;charset=utf-8" });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = `aegis_code_${Date.now()}.${ext}`;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1200);
+}
 
 function MessageBody({ text }) {
   const [copiedIdx, setCopiedIdx] = useState(-1);
@@ -36,27 +50,46 @@ function MessageBody({ text }) {
                 }}
               >
                 <span className="mono">{lang || "code"}</span>
-                <button
-                  type="button"
-                  onClick={() => {
-                    navigator.clipboard?.writeText(code);
-                    setCopiedIdx(i);
-                    setTimeout(() => setCopiedIdx(-1), 1600);
-                  }}
-                  style={{
-                    background: "transparent",
-                    border: "none",
-                    color: "#00e5ff",
-                    cursor: "pointer",
-                    display: "flex",
-                    alignItems: "center",
-                    gap: 4,
-                    fontSize: 10,
-                  }}
-                >
-                  {copiedIdx === i ? <Check size={11} /> : <Copy size={11} />}
-                  {copiedIdx === i ? "Kopyalandı" : "Kopyala"}
-                </button>
+                <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+                  <button
+                    type="button"
+                    onClick={() => downloadCodeSnippet(lang, code)}
+                    style={{
+                      background: "transparent",
+                      border: "none",
+                      color: "#38bdf8",
+                      cursor: "pointer",
+                      display: "flex",
+                      alignItems: "center",
+                      gap: 3,
+                      fontSize: 10,
+                    }}
+                  >
+                    <Download size={11} />
+                    İndir
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      navigator.clipboard?.writeText(code);
+                      setCopiedIdx(i);
+                      setTimeout(() => setCopiedIdx(-1), 1600);
+                    }}
+                    style={{
+                      background: "transparent",
+                      border: "none",
+                      color: "#00e5ff",
+                      cursor: "pointer",
+                      display: "flex",
+                      alignItems: "center",
+                      gap: 4,
+                      fontSize: 10,
+                    }}
+                  >
+                    {copiedIdx === i ? <Check size={11} /> : <Copy size={11} />}
+                    {copiedIdx === i ? "Kopyalandı" : "Kopyala"}
+                  </button>
+                </div>
               </div>
               <pre
                 className="mono scroll-thin"

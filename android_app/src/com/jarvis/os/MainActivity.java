@@ -2870,6 +2870,197 @@ public class MainActivity extends Activity {
         }
 
         @JavascriptInterface
+        public String readRecentSmsJson(int limit) {
+            int max = Math.max(1, Math.min(10, limit));
+            if (Build.VERSION.SDK_INT >= 23 && checkSelfPermission(Manifest.permission.READ_SMS) != PackageManager.PERMISSION_GRANTED) {
+                runOnUiThread(() -> {
+                    try { requestPermissions(new String[]{Manifest.permission.READ_SMS}, REQ_PERMS); } catch (Exception ignored) {}
+                });
+                return "{\"ok\":false,\"error\":\"READ_SMS izni gerekli\"}";
+            }
+            try {
+                org.json.JSONArray arr = new org.json.JSONArray();
+                try (Cursor c = getContentResolver().query(Uri.parse("content://sms/inbox"),
+                        new String[]{"address", "body", "date"}, null, null, "date DESC")) {
+                    int cnt = 0;
+                    while (c != null && c.moveToNext() && cnt < max) {
+                        JSONObject o = new JSONObject();
+                        o.put("sender", c.getString(0));
+                        o.put("body", c.getString(1));
+                        o.put("date", c.getLong(2));
+                        arr.put(o);
+                        cnt++;
+                    }
+                }
+                JSONObject res = new JSONObject();
+                res.put("ok", true);
+                res.put("messages", arr);
+                return res.toString();
+            } catch (Exception e) {
+                return "{\"ok\":false,\"error\":\"" + e.getMessage() + "\"}";
+            }
+        }
+
+        @JavascriptInterface
+        public String getStorageJson() {
+            try {
+                android.os.StatFs stat = new android.os.StatFs(android.os.Environment.getDataDirectory().getPath());
+                long availBytes = stat.getAvailableBytes();
+                long totalBytes = stat.getTotalBytes();
+                JSONObject o = new JSONObject();
+                o.put("ok", true);
+                o.put("avail_gb", Math.round((availBytes / (1024.0 * 1024.0 * 1024.0)) * 10.0) / 10.0);
+                o.put("total_gb", Math.round((totalBytes / (1024.0 * 1024.0 * 1024.0)) * 10.0) / 10.0);
+                o.put("used_pct", totalBytes > 0 ? Math.round(((totalBytes - availBytes) * 100.0) / totalBytes) : 0);
+                return o.toString();
+            } catch (Exception e) {
+                return "{\"ok\":false}";
+            }
+        }
+
+        @JavascriptInterface
+        public String getNetworkStatusJson() {
+            try {
+                android.net.ConnectivityManager cm = (android.net.ConnectivityManager) getSystemService(Context.CONNECTIVITY_SERVICE);
+                android.net.NetworkInfo ni = cm != null ? cm.getActiveNetworkInfo() : null;
+                boolean connected = ni != null && ni.isConnected();
+                String type = !connected ? "OFFLINE" : (ni.getType() == android.net.ConnectivityManager.TYPE_WIFI ? "Wi-Fi" : "Mobil Veri");
+                boolean airplane = Settings.Global.getInt(getContentResolver(), Settings.Global.AIRPLANE_MODE_ON, 0) != 0;
+                JSONObject o = new JSONObject();
+                o.put("ok", true);
+                o.put("connected", connected);
+                o.put("type", type);
+                o.put("airplane", airplane);
+                return o.toString();
+            } catch (Exception e) {
+                return "{\"ok\":false}";
+            }
+        }
+
+        @JavascriptInterface
+        public boolean createContact(final String name, final String phone, final String email) {
+            runOnUiThread(() -> {
+                try {
+                    Intent i = new Intent(ContactsContract.Intents.Insert.ACTION);
+                    i.setType(ContactsContract.RawContacts.CONTENT_TYPE);
+                    if (name != null && !name.trim().isEmpty()) i.putExtra(ContactsContract.Intents.Insert.NAME, name.trim());
+                    if (phone != null && !phone.trim().isEmpty()) i.putExtra(ContactsContract.Intents.Insert.PHONE, phone.trim());
+                    if (email != null && !email.trim().isEmpty()) i.putExtra(ContactsContract.Intents.Insert.EMAIL, email.trim());
+                    i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                    startActivity(i);
+                } catch (Exception ignored) {}
+            });
+            return true;
+        }
+
+        @JavascriptInterface
+        public boolean openCameraMode(final String mode) {
+            final String m = mode == null ? "photo" : mode.toLowerCase(Locale.US);
+            runOnUiThread(() -> {
+                try {
+                    Intent i;
+                    if (m.contains("video")) {
+                        i = new Intent(android.provider.MediaStore.INTENT_ACTION_VIDEO_CAMERA);
+                    } else if (m.contains("galeri") || m.contains("gallery")) {
+                        i = new Intent(Intent.ACTION_VIEW, android.provider.MediaStore.Images.Media.EXTERNAL_CONTENT_URI);
+                    } else {
+                        i = new Intent(android.provider.MediaStore.INTENT_ACTION_STILL_IMAGE_CAMERA);
+                    }
+                    i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                    startActivity(i);
+                } catch (Exception ignored) {}
+            });
+            return true;
+        }
+
+        @JavascriptInterface
+        public boolean deepAppSearch(final String platform, final String query) {
+            if (query == null || query.trim().isEmpty()) return false;
+            final String p = platform == null ? "google" : platform.toLowerCase(Locale.US).trim();
+            final String q = Uri.encode(query.trim());
+            runOnUiThread(() -> {
+                try {
+                    String url = "https://www.google.com/search?q=" + q;
+                    if (p.contains("youtube") || p.contains("yt")) url = "https://www.youtube.com/results?search_query=" + q;
+                    else if (p.contains("spotify")) url = "https://open.spotify.com/search/" + q;
+                    else if (p.contains("instagram") || p.contains("insta")) url = "https://www.instagram.com/explore/tags/" + q + "/";
+                    else if (p.contains("tiktok")) url = "https://www.tiktok.com/search?q=" + q;
+                    else if (p.contains("twitter") || p.equals("x")) url = "https://x.com/search?q=" + q;
+                    else if (p.contains("trendyol")) url = "https://www.trendyol.com/sr?q=" + q;
+                    else if (p.contains("amazon")) url = "https://www.amazon.com.tr/s?k=" + q;
+                    else if (p.contains("github")) url = "https://github.com/search?q=" + q;
+                    else if (p.contains("wiki")) url = "https://tr.wikipedia.org/wiki/Special:Search?search=" + q;
+                    else if (p.contains("map") || p.contains("harita")) url = "geo:0,0?q=" + q;
+                    else if (p.contains("play") || p.contains("store")) url = "market://search?q=" + q;
+                    Intent i = new Intent(Intent.ACTION_VIEW, Uri.parse(url));
+                    i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                    startActivity(i);
+                } catch (Exception ignored) {}
+            });
+            return true;
+        }
+
+        @JavascriptInterface
+        public boolean scheduleLocalReminder(final int seconds, final String title, final String body) {
+            final int delayMs = Math.max(2000, Math.min(86400 * 1000, seconds * 1000));
+            final String t = (title == null || title.trim().isEmpty()) ? "A.E.G.I.S. Hatırlatıcı" : title.trim();
+            final String b = (body == null || body.trim().isEmpty()) ? t : body.trim();
+            new android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(() -> {
+                try {
+                    android.app.NotificationManager nm = (android.app.NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
+                    if (nm == null) return;
+                    String chId = "aegis_reminders";
+                    if (Build.VERSION.SDK_INT >= 26) {
+                        android.app.NotificationChannel ch = new android.app.NotificationChannel(
+                                chId, "A.E.G.I.S. Hatırlatıcılar", android.app.NotificationManager.IMPORTANCE_HIGH);
+                        nm.createNotificationChannel(ch);
+                    }
+                    android.app.Notification.Builder nb = Build.VERSION.SDK_INT >= 26
+                            ? new android.app.Notification.Builder(MainActivity.this, chId)
+                            : new android.app.Notification.Builder(MainActivity.this);
+                    nb.setSmallIcon(android.R.drawable.ic_dialog_info)
+                            .setContentTitle(t)
+                            .setContentText(b)
+                            .setAutoCancel(true);
+                    nm.notify((int) (System.currentTimeMillis() & 0x7fffffff), nb.build());
+                    vibrate(250);
+                } catch (Exception ignored) {}
+            }, delayMs);
+            return true;
+        }
+
+        @JavascriptInterface
+        public boolean openDownloadsOrFiles() {
+            runOnUiThread(() -> {
+                try {
+                    Intent i = new Intent(android.app.DownloadManager.ACTION_VIEW_DOWNLOADS);
+                    i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                    startActivity(i);
+                } catch (Exception ignored) {}
+            });
+            return true;
+        }
+
+        @JavascriptInterface
+        public boolean setStreamVolume(final String stream, final int percent) {
+            try {
+                AudioManager am = (AudioManager) getSystemService(Context.AUDIO_SERVICE);
+                if (am == null) return false;
+                String s = stream == null ? "media" : stream.toLowerCase(Locale.US);
+                int st = AudioManager.STREAM_MUSIC;
+                if (s.contains("ring") || s.contains("zil")) st = AudioManager.STREAM_RING;
+                else if (s.contains("alarm")) st = AudioManager.STREAM_ALARM;
+                else if (s.contains("call") || s.contains("arama")) st = AudioManager.STREAM_VOICE_CALL;
+                int max = am.getStreamMaxVolume(st);
+                int target = Math.max(0, Math.min(max, Math.round((Math.max(0, Math.min(100, percent)) / 100.0f) * max)));
+                am.setStreamVolume(st, target, AudioManager.FLAG_SHOW_UI);
+                return true;
+            } catch (Exception e) {
+                return false;
+            }
+        }
+
+        @JavascriptInterface
         public void vibrate(int ms) {
             try {
                 Vibrator v = (Vibrator) getSystemService(VIBRATOR_SERVICE);
