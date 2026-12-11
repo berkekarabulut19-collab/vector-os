@@ -38,6 +38,7 @@ import InAppBrowser from "../components/InAppBrowser.jsx";
 import PcControlCenter from "../components/PcControlCenter.jsx";
 import MobileSuperHub from "../components/MobileSuperHub.jsx";
 import {
+  APP_CLIENT_VERSION,
   addMobileMemory,
   apiFetch,
   executeDirectTool,
@@ -79,6 +80,8 @@ export default function MobileCompanion({
   telemetry,
   messages,
   voice,
+  handsFree = false,
+  setHandsFree,
   onSendCommand,
   onWakePc,
   onCheckOnline,
@@ -190,8 +193,22 @@ export default function MobileCompanion({
       geminiLive.startLive({ directKey, chip });
       return;
     }
+    // 0-API-Key Hands-Free Continuous Live Duplex Loop (with instant barge-in!)
+    if (handsFree) {
+      if (aiState === "speaking") {
+        voicePlayer.stop();
+        voice.startSingleListen();
+        return;
+      }
+      playMicDisengage();
+      setHandsFree?.(false);
+      voicePlayer.stop();
+      voice.stopAll();
+      return;
+    }
+    setHandsFree?.(true);
     voicePlayer.stop();
-    voice.listening ? voice.stopAll() : voice.startSingleListen();
+    voice.startSingleListen();
   };
 
   const triggerWake = async () => {
@@ -211,9 +228,10 @@ export default function MobileCompanion({
     notify(`Komut gönderildi: ${label}`);
   };
 
-  const isListeningNow = Boolean(geminiLive?.connected || voice.listening);
+  const isZeroKeyLive = Boolean(handsFree && !geminiLive?.connected);
+  const isListeningNow = Boolean(geminiLive?.connected || isZeroKeyLive || voice.listening);
   const effectiveState =
-    geminiLive?.connected
+    geminiLive?.connected || isZeroKeyLive
       ? aiState === "idle"
         ? "listening"
         : aiState
@@ -227,9 +245,13 @@ export default function MobileCompanion({
       ? geminiLive.liveStatus
       : voice.interimText
       ? `"${voice.interimText}"`
+      : isZeroKeyLive && aiState === "speaking"
+      ? "Konuşuyor · Sözünü kesmek için Çekirdeğe dokun"
+      : isZeroKeyLive && voice.listening
+      ? "Canlı Sohbet aktif — seni dinliyorum..."
       : lastMsg?.text && !String(lastMsg.text).includes("```")
       ? String(lastMsg.text).slice(0, 140)
-      : "Konuşmak için Çekirdeğe dokun (V.E.C.T.O.R. Canlı Ses)";
+      : "Canlı Sohbet için Çekirdeğe dokun (0-API)";
 
   return (
     <div
@@ -274,8 +296,8 @@ export default function MobileCompanion({
               className="pulse-dot"
               style={{
                 flexShrink: 0,
-                background: geminiLive?.connected ? "#00ff88" : pcOnline ? "var(--cyan)" : "#ff9900",
-                boxShadow: `0 0 8px ${geminiLive?.connected ? "#00ff88" : "var(--cyan)"}`,
+                background: geminiLive?.connected || isZeroKeyLive ? "#00ff88" : pcOnline ? "var(--cyan)" : "#ff9900",
+                boxShadow: `0 0 8px ${geminiLive?.connected || isZeroKeyLive ? "#00ff88" : "var(--cyan)"}`,
               }}
             />
             <span
@@ -291,7 +313,7 @@ export default function MobileCompanion({
               {customChipNames[chip] || (chip === "ultron" ? "V.O.I.D." : chip === "friday" ? "N.O.V.A." : "V.E.C.T.O.R.")}
             </span>
             <span className="hud-badge" style={{ fontSize: 8.5, padding: "2px 6px", flexShrink: 0, borderRadius: 999 }}>
-              {geminiLive?.connected ? "LIVE" : pcOnline ? "PC" : "v45.0"}
+              {geminiLive?.connected ? "LIVE" : isZeroKeyLive ? "CANLI" : pcOnline ? "PC" : `v${APP_CLIENT_VERSION.split(".").slice(0, 2).join(".")}`}
             </span>
             {battery && (
               <span className="mono" style={{ fontSize: 9.5, color: "#94a3b8", flexShrink: 0 }}>

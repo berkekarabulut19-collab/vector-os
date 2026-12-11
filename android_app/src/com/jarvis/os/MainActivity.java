@@ -2033,6 +2033,261 @@ public class MainActivity extends Activity {
             return "";
         }
 
+        private String postOpenAiCompatible(String urlStr, String authHeader, String jsonBody, int timeoutMs) {
+            HttpURLConnection conn = null;
+            try {
+                conn = (HttpURLConnection) new URL(urlStr).openConnection();
+                conn.setConnectTimeout(Math.min(4500, timeoutMs));
+                conn.setReadTimeout(timeoutMs);
+                conn.setRequestMethod("POST");
+                conn.setDoOutput(true);
+                conn.setRequestProperty("Content-Type", "application/json; charset=UTF-8");
+                conn.setRequestProperty("Accept", "application/json");
+                conn.setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/130.0 Mobile Safari/537.36");
+                if (authHeader != null && !authHeader.isEmpty()) {
+                    conn.setRequestProperty("Authorization", authHeader);
+                }
+                byte[] outBytes = jsonBody.getBytes(StandardCharsets.UTF_8);
+                try (OutputStream os = conn.getOutputStream()) {
+                    os.write(outBytes);
+                }
+                int code = conn.getResponseCode();
+                if (code < 200 || code >= 300) return "";
+                try (BufferedReader br = new BufferedReader(new InputStreamReader(conn.getInputStream(), StandardCharsets.UTF_8))) {
+                    StringBuilder sb = new StringBuilder();
+                    String ln;
+                    while ((ln = br.readLine()) != null) sb.append(ln);
+                    JSONObject root = new JSONObject(sb.toString());
+                    org.json.JSONArray choices = root.optJSONArray("choices");
+                    if (choices != null && choices.length() > 0) {
+                        JSONObject msg = choices.getJSONObject(0).optJSONObject("message");
+                        if (msg != null) {
+                            String txt = msg.optString("content", "").trim();
+                            if (txt.length() >= 4) {
+                                String tl = txt.toLowerCase(Locale.US);
+                                if (!tl.contains("rate limit") && !tl.contains("502 bad gateway") && !tl.contains("503 service")
+                                        && !tl.contains("too many requests") && !tl.contains("as an ai") && !tl.contains("bir yapay zeka olarak")
+                                        && !tl.contains("yeteneklerim kısıtlı") && !tl.contains("i cannot fulfill")) {
+                                    return txt;
+                                }
+                            }
+                        }
+                    }
+                }
+            } catch (Exception ignored) {
+            } finally {
+                if (conn != null) conn.disconnect();
+            }
+            return "";
+        }
+
+        @JavascriptInterface
+        public String chatFreeNative(final String payloadJson) {
+            if (payloadJson == null || payloadJson.trim().isEmpty()) return "";
+            java.util.concurrent.ExecutorService pool = java.util.concurrent.Executors.newFixedThreadPool(5);
+            try {
+                JSONObject req = new JSONObject(payloadJson);
+                org.json.JSONArray messages = req.optJSONArray("messages");
+                if (messages == null || messages.length() == 0) return "";
+                double temp = req.optDouble("temperature", 0.68);
+                String superUrl = req.optString("superBrainUrl", "").trim();
+                String chip = req.optString("chip", "jarvis");
+                String priority = req.optString("priority", "balanced");
+
+                final java.util.List<String[]> targets = new ArrayList<>();
+                if (superUrl.startsWith("https://")) {
+                    String u = superUrl.replaceAll("/+$", "") + "/v1/chat/completions";
+                    targets.add(new String[]{u, "", "aegis-70b", "native-superbrain-" + chip});
+                }
+                if ("deep".equals(priority)) {
+                    targets.add(new String[]{"https://api.llm7.io/v1/chat/completions", "Bearer unused", "gpt-4.1-mini", "native-deep-gpt41"});
+                    targets.add(new String[]{"https://text.pollinations.ai/openai", "", "openai", "native-deep-pro"});
+                    targets.add(new String[]{"https://api.llm7.io/v1/chat/completions", "Bearer unused", "deepseek-v3-0324", "native-deep-dsv3"});
+                    targets.add(new String[]{"https://api.llm7.io/v1/chat/completions", "Bearer unused", "default", "native-deep-llm7"});
+                    targets.add(new String[]{"https://text.pollinations.ai/openai", "", "openai-fast", "native-fast-fallback"});
+                } else {
+                    targets.add(new String[]{"https://text.pollinations.ai/openai", "", "openai-fast", "native-cloud-fast"});
+                    targets.add(new String[]{"https://text.pollinations.ai/openai", "", "openai", "native-cloud-pro"});
+                    targets.add(new String[]{"https://api.llm7.io/v1/chat/completions", "Bearer unused", "gpt-4.1-mini", "native-cloud-gpt41"});
+                    targets.add(new String[]{"https://api.llm7.io/v1/chat/completions", "Bearer unused", "default", "native-cloud-llm7"});
+                    targets.add(new String[]{"https://api.llm7.io/v1/chat/completions", "Bearer unused", "deepseek-v3-0324", "native-cloud-dsv3"});
+                }
+
+                java.util.concurrent.CompletionService<JSONObject> ecs = new java.util.concurrent.ExecutorCompletionService<>(pool);
+                int submitted = Math.min(5, targets.size());
+                for (int i = 0; i < submitted; i++) {
+                    final String[] t = targets.get(i);
+                    ecs.submit(() -> {
+                        JSONObject body = new JSONObject();
+                        body.put("model", t[2]);
+                        body.put("messages", messages);
+                        body.put("temperature", temp);
+                        if (t[3].contains("superbrain")) body.put("chip", chip);
+                        String ans = postOpenAiCompatible(t[0], t[1], body.toString(), 9200);
+                        if (ans != null && !ans.isEmpty()) {
+                            JSONObject ok = new JSONObject();
+                            ok.put("ok", true);
+                            ok.put("reply", ans);
+                            ok.put("mode", t[3]);
+                            return ok;
+                        }
+                        return null;
+                    });
+                }
+                long deadline = System.currentTimeMillis() + 9800L;
+                for (int i = 0; i < submitted; i++) {
+                    long rem = deadline - System.currentTimeMillis();
+                    if (rem <= 0) break;
+                    java.util.concurrent.Future<JSONObject> f = ecs.poll(rem, java.util.concurrent.TimeUnit.MILLISECONDS);
+                    if (f == null) break;
+                    try {
+                        JSONObject res = f.get();
+                        if (res != null && res.optBoolean("ok", false)) {
+                            return res.toString();
+                        }
+                    } catch (Exception ignored) {}
+                }
+            } catch (Exception ignored) {
+            } finally {
+                pool.shutdownNow();
+            }
+            return "";
+        }
+
+        @JavascriptInterface
+        public void chatFreeNativeAsync(final String reqId, final String payloadJson) {
+            new Thread(() -> {
+                final String res = chatFreeNative(payloadJson);
+                final String safeId = reqId == null ? "" : reqId.replaceAll("[^a-zA-Z0-9_-]", "");
+                final String b64 = Base64.encodeToString((res == null ? "" : res).getBytes(StandardCharsets.UTF_8), Base64.NO_WRAP);
+                runOnUiThread(() -> {
+                    if (webView != null) {
+                        webView.evaluateJavascript(
+                                "window.__onNativeFreeAiResult && window.__onNativeFreeAiResult('" + safeId + "','" + b64 + "');",
+                                null
+                        );
+                    }
+                });
+            }, "AegisFreeAiRace").start();
+        }
+
+        private String httpGetTextNative(String urlStr, int timeoutMs) {
+            HttpURLConnection conn = null;
+            try {
+                conn = (HttpURLConnection) new URL(urlStr).openConnection();
+                conn.setConnectTimeout(Math.min(2500, timeoutMs));
+                conn.setReadTimeout(timeoutMs);
+                conn.setRequestMethod("GET");
+                conn.setInstanceFollowRedirects(true);
+                conn.setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/130.0 Mobile Safari/537.36");
+                conn.setRequestProperty("Accept-Language", "tr-TR,tr;q=0.9,en-US;q=0.8");
+                if (conn.getResponseCode() != 200) return "";
+                try (BufferedReader br = new BufferedReader(new InputStreamReader(conn.getInputStream(), StandardCharsets.UTF_8))) {
+                    StringBuilder sb = new StringBuilder();
+                    String ln;
+                    while ((ln = br.readLine()) != null && sb.length() < 65000) sb.append(ln).append('\n');
+                    return sb.toString();
+                }
+            } catch (Exception ignored) {
+                return "";
+            } finally {
+                if (conn != null) conn.disconnect();
+            }
+        }
+
+        private String stripHtmlEntities(String raw) {
+            if (raw == null) return "";
+            return raw.replaceAll("<[^>]+>", " ")
+                    .replace("&amp;", "&").replace("&quot;", "\"").replace("&#39;", "'")
+                    .replace("&lt;", "<").replace("&gt;", ">").replace("&nbsp;", " ")
+                    .replaceAll("\\s+", " ").trim();
+        }
+
+        @JavascriptInterface
+        public String webSearchNative(final String query) {
+            if (query == null || query.trim().isEmpty()) return "";
+            java.util.concurrent.ExecutorService pool = java.util.concurrent.Executors.newFixedThreadPool(2);
+            try {
+                final String qEnc = URLEncoder.encode(query.trim(), "UTF-8");
+                java.util.concurrent.Future<String> ddgFuture = pool.submit(() -> {
+                    String html = httpGetTextNative("https://lite.duckduckgo.com/lite/?q=" + qEnc + "&kl=tr-tr", 2800);
+                    if (html.isEmpty()) return "";
+                    Matcher m = Pattern.compile("class=['\"]result-snippet['\"][^>]*>([\\s\\S]*?)</td>", Pattern.CASE_INSENSITIVE).matcher(html);
+                    StringBuilder out = new StringBuilder();
+                    int cnt = 0;
+                    while (m.find() && cnt < 4) {
+                        String s = stripHtmlEntities(m.group(1));
+                        if (s.length() > 24) {
+                            if (out.length() > 0) out.append('\n');
+                            out.append("[Web Canlı] ").append(s.length() > 280 ? s.substring(0, 280) : s);
+                            cnt++;
+                        }
+                    }
+                    return out.toString();
+                });
+                java.util.concurrent.Future<String> newsFuture = pool.submit(() -> {
+                    String xml = httpGetTextNative("https://news.google.com/rss/search?q=" + qEnc + "&hl=tr&gl=TR&ceid=TR:tr", 2500);
+                    if (xml.isEmpty()) return "";
+                    Matcher m = Pattern.compile("<item>[\\s\\S]*?<title>(?:<!\\[CDATA\\[)?([\\s\\S]*?)(?:\\]\\]>)?</title>", Pattern.CASE_INSENSITIVE).matcher(xml);
+                    StringBuilder out = new StringBuilder();
+                    int cnt = 0;
+                    while (m.find() && cnt < 4) {
+                        String t = stripHtmlEntities(m.group(1)).replaceAll("\\s+-\\s+[^-]+$", "").trim();
+                        if (t.length() > 10) {
+                            if (out.length() > 0) out.append('\n');
+                            out.append("[Son Haber] ").append(t);
+                            cnt++;
+                        }
+                    }
+                    return out.toString();
+                });
+
+                String ddgRes = "";
+                String newsRes = "";
+                try { ddgRes = ddgFuture.get(3100, java.util.concurrent.TimeUnit.MILLISECONDS); } catch (Exception ignored) {}
+                try { newsRes = newsFuture.get(2800, java.util.concurrent.TimeUnit.MILLISECONDS); } catch (Exception ignored) {}
+
+                StringBuilder combined = new StringBuilder();
+                org.json.JSONArray srcs = new org.json.JSONArray();
+                if (ddgRes != null && !ddgRes.isEmpty()) {
+                    combined.append(ddgRes);
+                    srcs.put("Web Canlı");
+                }
+                if (newsRes != null && !newsRes.isEmpty()) {
+                    if (combined.length() > 0) combined.append('\n');
+                    combined.append(newsRes);
+                    srcs.put("Google News TR");
+                }
+                if (combined.length() == 0) return "";
+                JSONObject res = new JSONObject();
+                res.put("ok", true);
+                res.put("sources", srcs);
+                res.put("summary", combined.toString());
+                return res.toString();
+            } catch (Exception ignored) {
+                return "";
+            } finally {
+                pool.shutdownNow();
+            }
+        }
+
+        @JavascriptInterface
+        public void webSearchNativeAsync(final String reqId, final String query) {
+            new Thread(() -> {
+                final String res = webSearchNative(query);
+                final String safeId = reqId == null ? "" : reqId.replaceAll("[^a-zA-Z0-9_-]", "");
+                final String b64 = Base64.encodeToString((res == null ? "" : res).getBytes(StandardCharsets.UTF_8), Base64.NO_WRAP);
+                runOnUiThread(() -> {
+                    if (webView != null) {
+                        webView.evaluateJavascript(
+                                "window.__onNativeWebSearchResult && window.__onNativeWebSearchResult('" + safeId + "','" + b64 + "');",
+                                null
+                        );
+                    }
+                });
+            }, "AegisWebSearch").start();
+        }
+
         @JavascriptInterface
         public String getClipboardText() {
             final String[] res = new String[]{""};
@@ -2275,65 +2530,82 @@ public class MainActivity extends Activity {
                 if (cur.length() > 0) chunks.add(cur.toString().trim());
                 if (chunks.isEmpty()) chunks.add(cleaned);
 
-                boolean anyPlayed = false;
+                // 0ms Gapless Parallel Prefetch Pipeline: chunks 1, 2, 3 synthesize in parallel while chunk 0 speaks!
+                java.util.concurrent.ExecutorService synthPool = java.util.concurrent.Executors.newFixedThreadPool(Math.min(3, chunks.size()));
+                ArrayList<java.util.concurrent.Future<byte[]>> prefetched = new ArrayList<>(chunks.size());
                 for (int i = 0; i < chunks.size(); i++) {
-                    if (neuralTtsSeq.get() != mySeq) break;
-                    byte[] mp3 = EdgeNeuralTts.synthesizeMp3(chunks.get(i), ch);
-                    if (neuralTtsSeq.get() != mySeq) break;
-                    if (mp3 == null || mp3.length < 400) {
-                        if (!anyPlayed) {
-                            // Offline / network error -> graceful fallback to local TTS
-                            speakNativeForChip(cleaned, ch);
-                        }
-                        break;
-                    }
-                    File tmpMp3 = null;
-                    try {
-                        tmpMp3 = File.createTempFile("aegis_tts_", ".mp3", getCacheDir());
-                        try (FileOutputStream fos = new FileOutputStream(tmpMp3)) {
-                            fos.write(mp3);
-                        }
-                        final java.util.concurrent.CountDownLatch done = new java.util.concurrent.CountDownLatch(1);
-                        android.media.MediaPlayer mp = new android.media.MediaPlayer();
-                        mp.setAudioAttributes(new AudioAttributes.Builder()
-                                .setUsage(AudioAttributes.USAGE_MEDIA)
-                                .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
-                                .build());
-                        mp.setDataSource(tmpMp3.getAbsolutePath());
-                        mp.prepare();
-                        if (Build.VERSION.SDK_INT >= 23) {
-                            try {
-                                PlaybackParams pp = mp.getPlaybackParams();
-                                if ("ultron".equals(ch)) { pp.setPitch(0.92f); pp.setSpeed(0.97f); }
-                                else if ("friday".equals(ch)) { pp.setPitch(1.03f); pp.setSpeed(1.02f); }
-                                else { pp.setPitch(0.98f); pp.setSpeed(1.01f); }
-                                mp.setPlaybackParams(pp);
-                            } catch (Exception ignored) {}
-                        }
-                        synchronized (ttsPlayLock) {
-                            if (neuralTtsSeq.get() != mySeq) {
-                                mp.release();
-                                break;
+                    final String chunkTxt = chunks.get(i);
+                    prefetched.add(synthPool.submit(() -> {
+                        if (neuralTtsSeq.get() != mySeq) return null;
+                        return EdgeNeuralTts.synthesizeMp3(chunkTxt, ch);
+                    }));
+                }
+
+                boolean anyPlayed = false;
+                try {
+                    for (int i = 0; i < chunks.size(); i++) {
+                        if (neuralTtsSeq.get() != mySeq) break;
+                        byte[] mp3 = null;
+                        try {
+                            mp3 = prefetched.get(i).get(12, java.util.concurrent.TimeUnit.SECONDS);
+                        } catch (Exception ignored) {}
+                        if (neuralTtsSeq.get() != mySeq) break;
+                        if (mp3 == null || mp3.length < 400) {
+                            if (!anyPlayed) {
+                                speakNativeForChip(cleaned, ch);
                             }
-                            if (neuralPlayer != null) {
-                                try { neuralPlayer.stop(); neuralPlayer.release(); } catch (Exception ignored) {}
+                            break;
+                        }
+                        File tmpMp3 = null;
+                        try {
+                            tmpMp3 = File.createTempFile("aegis_tts_", ".mp3", getCacheDir());
+                            try (FileOutputStream fos = new FileOutputStream(tmpMp3)) {
+                                fos.write(mp3);
                             }
-                            neuralPlayer = mp;
+                            final java.util.concurrent.CountDownLatch done = new java.util.concurrent.CountDownLatch(1);
+                            android.media.MediaPlayer mp = new android.media.MediaPlayer();
+                            mp.setAudioAttributes(new AudioAttributes.Builder()
+                                    .setUsage(AudioAttributes.USAGE_MEDIA)
+                                    .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                                    .build());
+                            mp.setDataSource(tmpMp3.getAbsolutePath());
+                            mp.prepare();
+                            if (Build.VERSION.SDK_INT >= 23) {
+                                try {
+                                    PlaybackParams pp = mp.getPlaybackParams();
+                                    if ("ultron".equals(ch)) { pp.setPitch(0.92f); pp.setSpeed(0.97f); }
+                                    else if ("friday".equals(ch)) { pp.setPitch(1.03f); pp.setSpeed(1.02f); }
+                                    else { pp.setPitch(0.98f); pp.setSpeed(1.01f); }
+                                    mp.setPlaybackParams(pp);
+                                } catch (Exception ignored) {}
+                            }
+                            synchronized (ttsPlayLock) {
+                                if (neuralTtsSeq.get() != mySeq) {
+                                    mp.release();
+                                    break;
+                                }
+                                if (neuralPlayer != null) {
+                                    try { neuralPlayer.stop(); neuralPlayer.release(); } catch (Exception ignored) {}
+                                }
+                                neuralPlayer = mp;
+                            }
+                            mp.setOnCompletionListener(m -> done.countDown());
+                            mp.setOnErrorListener((m, what, extra) -> { done.countDown(); return true; });
+                            if (!anyPlayed) {
+                                anyPlayed = true;
+                                runOnUiThread(() -> {
+                                    if (webView != null) webView.evaluateJavascript("window.__onNativeNeuralTtsStart && window.__onNativeNeuralTtsStart();", null);
+                                });
+                            }
+                            mp.start();
+                            done.await(35, java.util.concurrent.TimeUnit.SECONDS);
+                        } catch (Exception ignored) {
+                        } finally {
+                            if (tmpMp3 != null) { try { tmpMp3.delete(); } catch (Exception ignored) {} }
                         }
-                        mp.setOnCompletionListener(m -> done.countDown());
-                        mp.setOnErrorListener((m, what, extra) -> { done.countDown(); return true; });
-                        if (!anyPlayed) {
-                            anyPlayed = true;
-                            runOnUiThread(() -> {
-                                if (webView != null) webView.evaluateJavascript("window.__onNativeNeuralTtsStart && window.__onNativeNeuralTtsStart();", null);
-                            });
-                        }
-                        mp.start();
-                        done.await(35, java.util.concurrent.TimeUnit.SECONDS);
-                    } catch (Exception ignored) {
-                    } finally {
-                        if (tmpMp3 != null) { try { tmpMp3.delete(); } catch (Exception ignored) {} }
                     }
+                } finally {
+                    synthPool.shutdownNow();
                 }
                 if (neuralTtsSeq.get() == mySeq) {
                     runOnUiThread(() -> {

@@ -844,15 +844,23 @@ export default function App() {
             }
             return [...prev, { role: "assistant", text: res.reply, mode: res.mode }];
           });
+          const onStandaloneSpeechDone = () => {
+            setAiState("idle");
+            if (handsFreeRef.current) {
+              setTimeout(() => {
+                if (handsFreeRef.current) voice.startSingleListen();
+              }, 320);
+            }
+          };
           if (!earlySpoke) {
             speakBrowserLocal(
               res.reply,
               () => setAiState("speaking"),
-              () => setAiState("idle"),
+              onStandaloneSpeechDone,
               chip
             );
           } else {
-            setTimeout(() => setAiState("idle"), 1600);
+            setTimeout(onStandaloneSpeechDone, 1600);
           }
         } catch (err) {
           setMessages((prev) => [...prev, { role: "assistant", text: `Mobil AI hatası: ${err.message}`, mode: "error" }]);
@@ -1129,6 +1137,8 @@ export default function App() {
           telemetry={telemetry}
           messages={messages}
           voice={voice}
+          handsFree={handsFree}
+          setHandsFree={setHandsFree}
           includeScreen={includeScreen}
           setIncludeScreen={setIncludeScreen}
           onSendCommand={(txt, src) => {

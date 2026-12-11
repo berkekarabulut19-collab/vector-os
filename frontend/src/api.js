@@ -1366,14 +1366,104 @@ export async function fetchStandaloneWeather(city = "Istanbul") {
   }
 }
 
+function decodeUtf8Base64(b64) {
+  try {
+    if (!b64) return "";
+    const bin = atob(b64);
+    const bytes = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+    return new TextDecoder("utf-8").decode(bytes);
+  } catch {
+    return "";
+  }
+}
+
+const nativeAiWaiters = new Map();
+const nativeSearchWaiters = new Map();
+
+function callNativeFreeAiAsync(payload, timeoutMs = 9800) {
+  if (!isNativeAndroid() || typeof window.AndroidJarvis?.chatFreeNativeAsync !== "function") {
+    return Promise.resolve(null);
+  }
+  return new Promise((resolve) => {
+    const reqId = `ai_${Date.now()}_${Math.floor(Math.random() * 99999)}`;
+    let settled = false;
+    const finish = (val) => {
+      if (settled) return;
+      settled = true;
+      nativeAiWaiters.delete(reqId);
+      resolve(val);
+    };
+    const tid = setTimeout(() => finish(null), timeoutMs);
+    nativeAiWaiters.set(reqId, (b64) => {
+      clearTimeout(tid);
+      try {
+        const raw = decodeUtf8Base64(b64);
+        const parsed = raw ? JSON.parse(raw) : null;
+        finish(parsed?.ok && parsed?.reply ? parsed : null);
+      } catch {
+        finish(null);
+      }
+    });
+    window.__onNativeFreeAiResult = (id, b64) => {
+      const cb = nativeAiWaiters.get(id);
+      if (cb) cb(b64);
+    };
+    try {
+      window.AndroidJarvis.chatFreeNativeAsync(reqId, JSON.stringify(payload));
+    } catch {
+      clearTimeout(tid);
+      finish(null);
+    }
+  });
+}
+
+function callNativeWebSearchAsync(query, timeoutMs = 3400) {
+  if (!isNativeAndroid() || typeof window.AndroidJarvis?.webSearchNativeAsync !== "function") {
+    return Promise.resolve(null);
+  }
+  return new Promise((resolve) => {
+    const reqId = `ws_${Date.now()}_${Math.floor(Math.random() * 99999)}`;
+    let settled = false;
+    const finish = (val) => {
+      if (settled) return;
+      settled = true;
+      nativeSearchWaiters.delete(reqId);
+      resolve(val);
+    };
+    const tid = setTimeout(() => finish(null), timeoutMs);
+    nativeSearchWaiters.set(reqId, (b64) => {
+      clearTimeout(tid);
+      try {
+        const raw = decodeUtf8Base64(b64);
+        const parsed = raw ? JSON.parse(raw) : null;
+        finish(parsed?.ok && parsed?.summary ? parsed : null);
+      } catch {
+        finish(null);
+      }
+    });
+    window.__onNativeWebSearchResult = (id, b64) => {
+      const cb = nativeSearchWaiters.get(id);
+      if (cb) cb(b64);
+    };
+    try {
+      window.AndroidJarvis.webSearchNativeAsync(reqId, String(query || ""));
+    } catch {
+      clearTimeout(tid);
+      finish(null);
+    }
+  });
+}
+
 export async function fetchStandaloneWebSearch(query) {
   const q = String(query || "").trim();
   if (!q) return { ok: false, summary: "Arama sorgusu boş.", sources: [] };
   const snippets = [];
   const sources = [];
 
-  // Hard 2.2s timeout per source — NEVER hangs mobile chat!
-  const [trWiki, enWiki, newsRes, ddgRes] = await Promise.all([
+  // Hard 2.2s-3.4s timeout per source — includes Zero-CORS Native Android DuckDuckGo Live + Google News TR!
+  const [nativeWeb, trWiki, enWiki, newsRes, ddgRes] = await Promise.all([
+    callNativeWebSearchAsync(q, 3200),
     (async () => {
       const sr = await fetchJsonTimeout(
         `https://tr.wikipedia.org/w/api.php?action=query&list=search&srsearch=${encodeURIComponent(q)}&srlimit=2&format=json&origin=*`,
@@ -1424,19 +1514,23 @@ export async function fetchStandaloneWebSearch(query) {
     })(),
   ]);
 
+  if (nativeWeb?.summary) {
+    snippets.push(nativeWeb.summary);
+    if (Array.isArray(nativeWeb.sources)) sources.push(...nativeWeb.sources);
+  }
   for (const grp of [trWiki, newsRes, ddgRes, enWiki]) {
     for (const s of grp) {
       if (s) snippets.push(s);
     }
   }
   if (trWiki.length) sources.push("Wiki TR");
-  if (newsRes.length) sources.push("Google News");
+  if (newsRes.length && !sources.includes("Google News TR")) sources.push("Google News");
   if (ddgRes.length) sources.push("DuckDuckGo");
   if (enWiki.length) sources.push("Wiki EN");
 
   return {
     ok: snippets.length > 0,
-    sources,
+    sources: [...new Set(sources)],
     summary: snippets.join("\n") || `"${q}" hakkında canlı web verisi bulunamadı.`,
   };
 }
@@ -1598,6 +1692,10 @@ export async function sendStandaloneMobileAI(userText, history = [], chipMode = 
   if (mAutoName) addMobileMemory(`Operatörün adı ${mAutoName[1]}`);
   const mAutoCity = low.match(/([a-zçğıöşü]{3,20})(?:'?[dt][ae]|[dt][ae])\s+(?:yaşıyorum|oturuyorum)/);
   if (mAutoCity) addMobileMemory(`Operatör ${mAutoCity[1]} şehrinde yaşıyor`);
+  const mAutoTeam = low.match(/(galatasaray|fenerbahçe|beşiktaş|trabzonspor)\s*(?:lıyım|liyim|taraftarıyım|tutuyorum)/);
+  if (mAutoTeam) addMobileMemory(`Operatör ${mAutoTeam[1]} taraftarı`);
+  const mAutoJob = low.match(/(?:mesleğim|iş olarak)\s+([a-zçğıöşü\s]{3,28})/);
+  if (mAutoJob) addMobileMemory(`Operatörün mesleği: ${mAutoJob[1].trim()}`);
 
   const gemKey =
     w.gemini_api_key ||
@@ -1615,7 +1713,7 @@ export async function sendStandaloneMobileAI(userText, history = [], chipMode = 
     low.split(/\s+/).length >= 3 &&
     typeof navigator !== "undefined" &&
     navigator.onLine !== false &&
-    /(nedir|kimdir|ne zaman|fiyatı|maç|skor|lig|2025|2026|güncel|nerede|kaç yılında)/.test(low);
+    /(nedir|kimdir|ne zaman|fiyatı|kaç tl|maç|skor|puan|lig|kim kazandı|2025|2026|güncel|son durum|ne oldu|nerede|kaç yılında)/.test(low);
   if (explicitResearch || zeroKeyFactual) {
     const cleanQ = userText
       .replace(/(?:internette|internetten|derinlemesine|detaylı|bana|lütfen|araştır|ara|bul|analiz et|söyle|anlat)/gi, " ")
@@ -1774,25 +1872,29 @@ export async function sendStandaloneMobileAI(userText, history = [], chipMode = 
       mode: `aegis-superbrain-${activeChip}`,
     });
   }
-  // Verified live 0-API-Key chain (removed dead 404/402 endpoints; added multi-provider + retry on transient 503!)
+  // Verified live 0-API-Key chain (Smart Auto-Router: deep reasoning vs ultra-fast conversation!)
+  const isDeepQuery =
+    Boolean(deepWebContext) ||
+    userText.length > 85 ||
+    /(kod yaz|python|javascript|c\+\+|analiz|karşılaştır|planla|strateji|neden|nasıl çalışır|detaylı|açıkla|hesapla|matematik|algoritma)/.test(low);
   endpoints.push(
     {
-      url: "https://text.pollinations.ai/openai",
-      headers: { "Content-Type": "application/json" },
-      body: { model: "openai", messages, temperature: sharpTemp },
-      mode: "mobile-cloud-pro",
+      url: "https://api.llm7.io/v1/chat/completions",
+      headers: { "Content-Type": "application/json", Authorization: "Bearer unused" },
+      body: { model: isDeepQuery ? "gpt-4.1-mini" : "default", messages, temperature: sharpTemp },
+      mode: isDeepQuery ? "mobile-deep-gpt41" : "mobile-cloud-llm7",
     },
     {
       url: "https://text.pollinations.ai/openai",
       headers: { "Content-Type": "application/json" },
-      body: { model: "openai-fast", messages, temperature: sharpTemp },
-      mode: "mobile-cloud-fast",
+      body: { model: isDeepQuery ? "openai" : "openai-fast", messages, temperature: sharpTemp },
+      mode: isDeepQuery ? "mobile-deep-pro" : "mobile-cloud-fast",
     },
     {
       url: "https://api.llm7.io/v1/chat/completions",
       headers: { "Content-Type": "application/json", Authorization: "Bearer unused" },
-      body: { model: "default", messages, temperature: sharpTemp },
-      mode: "mobile-cloud-llm7",
+      body: { model: "deepseek-v3-0324", messages, temperature: sharpTemp },
+      mode: "mobile-deep-dsv3",
     },
     {
       url: "https://text.pollinations.ai/openai",
@@ -1838,6 +1940,20 @@ export async function sendStandaloneMobileAI(userText, history = [], chipMode = 
       clearTimeout(tid);
     }
   };
+
+  // Priority -1 (ANDROID APK ZERO-CORS 5-ENGINE SMART PARALLEL RACE): Races 5 live cloud engines natively in Java with ZERO WebView CORS overhead!
+  if (!w.openrouter_api_key && !w.groq_api_key && isNativeAndroid() && typeof window.AndroidJarvis?.chatFreeNativeAsync === "function") {
+    const natRes = await callNativeFreeAiAsync({
+      messages,
+      temperature: sharpTemp,
+      chip: activeChip,
+      priority: isDeepQuery ? "deep" : "fast",
+      superBrainUrl,
+    });
+    if (natRes?.reply && !isWeakOrRefusal(natRes.reply)) {
+      return { reply: extractAndRunInlineActions(natRes.reply), mode: natRes.mode || "native-cloud-race" };
+    }
+  }
 
   // ULTRA-FAST PARALLEL RACE: Race top 2 fast engines simultaneously -> 2x-3x faster mobile response!
   if (endpoints.length >= 2) {
@@ -2054,7 +2170,7 @@ export async function fetchStandaloneHoloRoute(destination, origin = "", profile
   }
 }
 
-export const APP_CLIENT_VERSION = "45.0.0";
+export const APP_CLIENT_VERSION = "47.0.0";
 export const GITHUB_REPO = "berkekarabulut19-collab/vector-os";
 
 export async function checkGitHubUpdate() {
