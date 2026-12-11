@@ -72,6 +72,7 @@ export default function MobileCompanion({
   onOpenCameraVisor,
   onOpenTitanTools,
   onOpenInterpreter,
+  onOpenDocReader,
   onTriggerClash,
   onOpenHoloRoute,
   geminiLive,
@@ -91,6 +92,8 @@ export default function MobileCompanion({
   const [installedApps, setInstalledApps] = useState([]);
   const [appSearch, setAppSearch] = useState("");
   const [torchOn, setTorchOn] = useState(false);
+  const [orbOn, setOrbOn] = useState(false);
+  const [wakeOn, setWakeOn] = useState(false);
   const [ringerIdx, setRingerIdx] = useState(0); // 0=normal, 1=vibrate, 2=silent
   const [battery, setBattery] = useState(null);
   const [localAi, setLocalAi] = useState(() => getLocalAiStatus());
@@ -288,7 +291,7 @@ export default function MobileCompanion({
               {customChipNames[chip] || (chip === "ultron" ? "V.O.I.D." : chip === "friday" ? "N.O.V.A." : "V.E.C.T.O.R.")}
             </span>
             <span className="hud-badge" style={{ fontSize: 8.5, padding: "2px 6px", flexShrink: 0, borderRadius: 999 }}>
-              {geminiLive?.connected ? "LIVE" : pcOnline ? "PC" : "v43.0"}
+              {geminiLive?.connected ? "LIVE" : pcOnline ? "PC" : "v44.0"}
             </span>
             {battery && (
               <span className="mono" style={{ fontSize: 9.5, color: "#94a3b8", flexShrink: 0 }}>
@@ -552,7 +555,7 @@ export default function MobileCompanion({
                 >
                   <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
                     <span className="mono" style={{ fontSize: 11, fontWeight: 800, color: "var(--cyan)", letterSpacing: "0.16em" }}>
-                      {customChipNames[chip] || (chip === "ultron" ? "V.O.I.D." : chip === "friday" ? "N.O.V.A." : "V.E.C.T.O.R.")} · v43.0
+                      {customChipNames[chip] || (chip === "ultron" ? "V.O.I.D." : chip === "friday" ? "N.O.V.A." : "V.E.C.T.O.R.")} · v44.0
                     </span>
                     <button className="hud-btn" style={{ padding: "5px 8px", borderRadius: 999 }} onClick={() => setDrawerOpen(false)}>
                       <X size={13} />
@@ -567,6 +570,50 @@ export default function MobileCompanion({
                       onClick={() => { buzz(); setDrawerOpen(false); onOpenInterpreter?.(); }}
                     >
                       <span>🌐</span><span>Canlı Çeviri</span>
+                    </button>
+                    <button
+                      type="button"
+                      className="hud-btn active"
+                      style={{ padding: "11px 6px", fontSize: 10.5, flexDirection: "column", gap: 4 }}
+                      onClick={() => { buzz(); setDrawerOpen(false); onOpenDocReader?.(); }}
+                    >
+                      <span>📄</span><span>Belge / PDF</span>
+                    </button>
+                    <button
+                      type="button"
+                      className={`hud-btn ${orbOn ? "emerald" : ""}`}
+                      style={{ padding: "11px 6px", fontSize: 10.5, flexDirection: "column", gap: 4 }}
+                      onClick={() => {
+                        buzz();
+                        const next = !orbOn;
+                        setOrbOn(next);
+                        if (window.AndroidJarvis?.toggleFloatingOrb) {
+                          window.AndroidJarvis.toggleFloatingOrb(next);
+                          notify(next ? "🛸 Yüzen Küre aktif! Diğer uygulamaların üstünde çıkar." : "Yüzen Küre kapatıldı.");
+                        } else {
+                          notify("Yüzen Küre sadece Android APK'da çalışır.");
+                        }
+                      }}
+                    >
+                      <span>🛸</span><span>{orbOn ? "Küre AÇIK" : "Yüzen Küre"}</span>
+                    </button>
+                    <button
+                      type="button"
+                      className={`hud-btn ${wakeOn ? "emerald" : ""}`}
+                      style={{ padding: "11px 6px", fontSize: 10.5, flexDirection: "column", gap: 4 }}
+                      onClick={() => {
+                        buzz();
+                        const next = !wakeOn;
+                        setWakeOn(next);
+                        if (window.AndroidJarvis?.setWakeWordEnabled) {
+                          window.AndroidJarvis.setWakeWordEnabled(next);
+                          notify(next ? "👂 'Hey Aegis / Hey Void' sesli uyandırma AÇIK!" : "Sesli uyandırma kapatıldı.");
+                        } else {
+                          notify("Arka plan uyandırma sadece Android APK'da çalışır.");
+                        }
+                      }}
+                    >
+                      <span>👂</span><span>{wakeOn ? "Hey Aegis ON" : "Hey Aegis"}</span>
                     </button>
                     <button
                       type="button"

@@ -67,6 +67,7 @@ const MatrixRainOverlay = lazy(() => import("./components/MatrixRainOverlay.jsx"
 const CameraVisorModal = lazy(() => import("./components/CameraVisorModal.jsx"));
 const TitanToolsModal = lazy(() => import("./components/TitanToolsModal.jsx"));
 const LiveInterpreterModal = lazy(() => import("./components/LiveInterpreterModal.jsx"));
+const DocReaderModal = lazy(() => import("./components/DocReaderModal.jsx"));
 
 function detectInitialMode() {
   const params = new URLSearchParams(window.location.search);
@@ -154,6 +155,7 @@ export default function App() {
   const [cameraVisorOpen, setCameraVisorOpen] = useState(false);
   const [titanTools, setTitanTools] = useState({ open: false, tab: "council" });
   const [interpreterOpen, setInterpreterOpen] = useState(false);
+  const [docReaderOpen, setDocReaderOpen] = useState(false);
 
   // Global Autonomous OS Agent Bridge -> lets AI [[ACTION:...]] tags directly open modals or switch chips!
   useEffect(() => {
@@ -162,6 +164,7 @@ export default function App() {
       if (ev.type === "open_modal") {
         const m = String(ev.modal || "").toLowerCase();
         if (m === "interpreter" || m === "translate") setInterpreterOpen(true);
+        else if (m === "doc" || m === "pdf") setDocReaderOpen(true);
         else if (m === "camera") setCameraVisorOpen(true);
         else if (m === "car") window.__onCarBluetoothEvent?.({ connected: true, device: "V.E.C.T.O.R. AUTO v3" });
         else if (m === "tools") setTitanTools({ open: true, tab: "mega40" });
@@ -758,6 +761,10 @@ export default function App() {
           setInterpreterOpen(true);
           return;
         }
+        if (anyMatch(low, ["belge aç", "pdf oku", "pdf aç", "dosya özetle", "belge okuyucu"])) {
+          setDocReaderOpen(true);
+          return;
+        }
         if (anyMatch(low, ["nefes egzersizi", "stres koçu", "nefes aç"])) {
           setTitanTools({ open: true, tab: "health" });
           return;
@@ -1112,6 +1119,7 @@ export default function App() {
           onOpenCameraVisor={() => setCameraVisorOpen(true)}
           onOpenTitanTools={(tabName = "council") => setTitanTools({ open: true, tab: tabName })}
           onOpenInterpreter={() => setInterpreterOpen(true)}
+          onOpenDocReader={() => setDocReaderOpen(true)}
           onTriggerClash={handleTriggerClash}
           onOpenHoloRoute={(r) => {
             playPanelFocus();
@@ -1309,6 +1317,12 @@ export default function App() {
         open={interpreterOpen}
         chip={visualChip}
         onClose={() => setInterpreterOpen(false)}
+      />
+
+      <DocReaderModal
+        open={docReaderOpen}
+        chip={visualChip}
+        onClose={() => setDocReaderOpen(false)}
       />
 
       <OnboardingModal

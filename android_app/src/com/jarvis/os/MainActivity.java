@@ -254,8 +254,9 @@ public class MainActivity extends Activity {
                 try {
                     Intent pick = new Intent(Intent.ACTION_GET_CONTENT);
                     pick.addCategory(Intent.CATEGORY_OPENABLE);
-                    pick.setType("image/*");
-                    Intent chooser = Intent.createChooser(pick, "Fotoğraf Seç / Kamera");
+                    pick.setType("*/*");
+                    pick.putExtra(Intent.EXTRA_MIME_TYPES, new String[]{"image/*", "application/pdf", "text/plain", "text/*"});
+                    Intent chooser = Intent.createChooser(pick, "Belge veya Fotoğraf Seç");
                     startActivityForResult(chooser, REQ_FILE_CHOOSER);
                     return true;
                 } catch (Exception e) {
@@ -421,9 +422,10 @@ public class MainActivity extends Activity {
                     if (list != null && !list.isEmpty()) {
                         String spoken = list.get(0);
                         String low = spoken.toLowerCase(new Locale("tr", "TR"));
-                        if (low.contains("vector") || low.contains("vektör") || low.contains("void")
+                        if (low.contains("aegis") || low.contains("egis") || low.contains("eycis")
+                                || low.contains("vector") || low.contains("vektör") || low.contains("void")
                                 || low.contains("nova") || low.contains("jarvis") || low.contains("ultron")) {
-                            String cleaned = spoken.replaceAll("(?i)\\b(hey|ey|alo)?\\s*(vector|vektör|void|nova|jarvis|ultron)\\b[,:\\s]*", "").trim();
+                            String cleaned = spoken.replaceAll("(?i)\\b(hey|ey|alo)?\\s*(aegis|egis|eycis|vector|vektör|void|nova|jarvis|ultron)\\b[,:\\s]*", "").trim();
                             if (webView != null) {
                                 String payload = JSONObject.quote(cleaned.isEmpty() ? spoken : cleaned);
                                 webView.evaluateJavascript("window.__onWakeWordCommand && window.__onWakeWordCommand(" + payload + ");", null);
