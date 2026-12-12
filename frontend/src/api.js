@@ -1237,6 +1237,26 @@ export async function analyzeCameraFrameWithGemini(base64Jpeg, prompt = "Bu gör
     }
   }
 
+  // Tier 1.5: 0-API-Key NVIDIA 120B Multimodal Vision via Encrypted Cloudflare Worker (/v1/vision)!
+  if (isOnline) {
+    try {
+      const sbUrl = (w.aegis_super_brain_url || localStorage.getItem("aegis_super_brain_url") || DEFAULT_SUPER_BRAIN_URL).replace(/\/+$/, "");
+      const ctrl = new AbortController();
+      const tid = setTimeout(() => ctrl.abort(), 16000);
+      const r = await fetch(`${sbUrl}/v1/vision`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        signal: ctrl.signal,
+        body: JSON.stringify({ image_url: dataUrl, prompt, system: sys }),
+      });
+      clearTimeout(tid);
+      if (r.ok) {
+        const d = await r.json();
+        if (d?.ok && d?.reply) return { ok: true, reply: d.reply };
+      }
+    } catch {}
+  }
+
   // Tier 2: 0-API-Key Free Cloud Multimodal Vision (Pollinations OpenAI Vision!)
   if (isOnline) {
     try {
@@ -1534,6 +1554,27 @@ export async function fetchStandaloneWebSearch(query) {
   const snippets = [];
   const sources = [];
 
+  // Priority 0: Perplexity-Grade Tavily AI Live Search via Encrypted Cloudflare Worker (/v1/search)
+  try {
+    const w = getWakeConfig();
+    const sbUrl = (w.aegis_super_brain_url || localStorage.getItem("aegis_super_brain_url") || DEFAULT_SUPER_BRAIN_URL).replace(/\/+$/, "");
+    const ctrl = new AbortController();
+    const tid = setTimeout(() => ctrl.abort(), 3200);
+    const rt = await fetch(`${sbUrl}/v1/search`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      signal: ctrl.signal,
+      body: JSON.stringify({ query: q }),
+    });
+    clearTimeout(tid);
+    if (rt.ok) {
+      const td = await rt.json();
+      if (td?.ok && td?.summary) {
+        return { ok: true, sources: td.sources || ["Tavily AI Live"], summary: td.summary };
+      }
+    }
+  } catch {}
+
   // Hard 2.2s-3.4s timeout per source — includes Zero-CORS Native Android DuckDuckGo Live + Google News TR!
   const [nativeWeb, trWiki, enWiki, newsRes, ddgRes] = await Promise.all([
     callNativeWebSearchAsync(q, 3200),
@@ -1639,6 +1680,29 @@ export async function sendStandaloneMobileAI(userText, history = [], chipMode = 
         ? `Şu an A.E.G.I.S. OS v${APP_CLIENT_VERSION} (N.O.V.A.) sürümündeyiz kral! Tüm sistemler son güç aktif.`
         : `Aktif sistem sürümümüz A.E.G.I.S. OS v${APP_CLIENT_VERSION} (V.E.C.T.O.R.) efendim.`;
     return { reply: vMsg, mode: `mobile-version-${activeChip}` };
+  }
+
+  // 0.03 3-Agent Specialist Support Squad ("ekip / konsey / 3 ajanla çöz: ...") -> Architect 550B + Codestral/Qwen27B Auditor!
+  const mSquad = low.match(/^(?:ekip(?:le)?|destek ekibi|konsey(?:le)?|3 ajan(?:la)?)\s*(?:çöz|yap|incele|hazırla|yaz)?[:\s]+(.+)$/);
+  if (mSquad) {
+    const squadTask = userText.slice(userText.length - mSquad[1].length).trim();
+    try {
+      const sbUrl = (w.aegis_super_brain_url || localStorage.getItem("aegis_super_brain_url") || DEFAULT_SUPER_BRAIN_URL).replace(/\/+$/, "");
+      const rs = await fetch(`${sbUrl}/v1/squad`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ task: squadTask }),
+      });
+      if (rs.ok) {
+        const sd = await rs.json();
+        if (sd?.ok && sd?.reply) {
+          return {
+            reply: `🛡️ [A.E.G.I.S. 3-AJAN DESTEK EKİBİ — 550B Mimar + Codestral Denetçi]\n\n${extractAndRunInlineActions(sd.reply)}`,
+            mode: `aegis-squad-${activeChip}`,
+          };
+        }
+      }
+    } catch {}
   }
 
   // 0.04 Autonomous PC & Phone Game Lag Doctor (real temperature/RAM/CPU/ping scan + instant auto-boost!)
@@ -2384,7 +2448,7 @@ export async function fetchStandaloneHoloRoute(destination, origin = "", profile
 }
 
 export const DEFAULT_SUPER_BRAIN_URL = "https://aegis-super-brain.aegis-os-riot.workers.dev";
-export const APP_CLIENT_VERSION = "51.0.0";
+export const APP_CLIENT_VERSION = "52.0.0";
 export const GITHUB_REPO = "berkekarabulut19-collab/vector-os";
 
 export async function checkGitHubUpdate() {
