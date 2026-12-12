@@ -44,10 +44,14 @@ function classifyAgentRole(messages, chip) {
 function buildAgentRoster(role, env) {
   const nv = String(env.NVIDIA_API_KEY || "").trim();
   const gq = String(env.GROQ_API_KEY || "").trim();
+  const zai = String(env.ZAI_API_KEY || "").trim();
+  const sf = String(env.SILICONFLOW_API_KEY || "").trim();
   const or = String(env.OPENROUTER_API_KEY || "").trim();
 
   const NV_URL = "https://integrate.api.nvidia.com/v1/chat/completions";
   const GQ_URL = "https://api.groq.com/openai/v1/chat/completions";
+  const ZAI_URL = "https://api.z.ai/api/paas/v4/chat/completions";
+  const SF_URL = "https://api.siliconflow.com/v1/chat/completions";
   const OR_URL = "https://openrouter.ai/api/v1/chat/completions";
 
   const roster = [];
@@ -109,7 +113,13 @@ function buildAgentRoster(role, env) {
     }
   }
 
-  // Universal overflow shield (only used if all primary specialists fail)
+  // Universal overflow shield (only verified 0-TL live free models — ZERO 402s!)
+  if (zai) {
+    roster.push({ name: "zai-glm-4.7-flash", url: ZAI_URL, key: zai, model: "glm-4.7-flash", timeoutMs: 9000 });
+  }
+  if (sf) {
+    roster.push({ name: "sf-qwen25-7b", url: SF_URL, key: sf, model: "Qwen/Qwen2.5-7B-Instruct", timeoutMs: 9000 });
+  }
   if (or) {
     roster.push(
       { name: "or-muse-1m", url: OR_URL, key: or, model: "meta/muse-ember-1.1:free", timeoutMs: 9000 },
@@ -172,6 +182,8 @@ export default {
           providers: {
             nvidia_nim: Boolean(env.NVIDIA_API_KEY),
             groq: Boolean(env.GROQ_API_KEY),
+            zai_glm: Boolean(env.ZAI_API_KEY),
+            siliconflow: Boolean(env.SILICONFLOW_API_KEY),
             tavily_search: Boolean(env.TAVILY_API_KEY),
             openrouter: Boolean(env.OPENROUTER_API_KEY),
           },
