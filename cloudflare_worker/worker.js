@@ -161,14 +161,23 @@ export default {
         const wantStream = Boolean(body?.stream);
         const groqKey = String(env.GROQ_API_KEY || "").trim();
 
-        // Real-Time SSE Streaming Mode (0.35s first token -> instant sentence-1 TTS!)
+        // Detect deep coding/architecture prompts so Kimi K3.1 Pro fires with a strict 4.5s fast-fail (zero hang!)
+        const lastUserMsg = String(messages[messages.length - 1]?.content || "").toLowerCase();
+        const isDeepCode = /(kod yaz|python|javascript|c\+\+|react|html|algoritma|mimari|bug|hata ayıkla|script|bot yaz|oyun yaz|derin analiz)/.test(lastUserMsg);
+
+        // Real-Time SSE Streaming Mode (0.35s-0.7s first token -> instant sentence-1 TTS!)
         const nvKey = String(env.NVIDIA_API_KEY || "").trim();
         const orKey = String(env.OPENROUTER_API_KEY || "").trim();
         if (wantStream && (nvKey || orKey || groqKey)) {
           const streamCandidates = [];
+          if (nvKey && isDeepCode) {
+            streamCandidates.push(
+              { url: "https://integrate.api.nvidia.com/v1/chat/completions", key: nvKey, model: "moonshotai/kimi-k3.1-pro", timeoutMs: 4500 }
+            );
+          }
           if (nvKey && chip !== "ultron") {
             streamCandidates.push(
-              { url: "https://integrate.api.nvidia.com/v1/chat/completions", key: nvKey, model: "nvidia/nemotron-3-ultra-550b-a55b" }
+              { url: "https://integrate.api.nvidia.com/v1/chat/completions", key: nvKey, model: "nvidia/nemotron-3-ultra-550b-a55b", timeoutMs: 9000 }
             );
           }
           if (groqKey) {
@@ -176,21 +185,23 @@ export default {
               ? ["qwen/qwen3.8-27b", "openai/gpt-oss-120b", "openai/gpt-oss-20b"]
               : ["openai/gpt-oss-120b", "qwen/qwen3.8-27b", "openai/gpt-oss-20b"];
             for (const m of gModels) {
-              streamCandidates.push({ url: "https://api.groq.com/openai/v1/chat/completions", key: groqKey, model: m });
+              streamCandidates.push({ url: "https://api.groq.com/openai/v1/chat/completions", key: groqKey, model: m, timeoutMs: 9000 });
             }
           }
           if (nvKey && chip === "ultron") {
             streamCandidates.push(
-              { url: "https://integrate.api.nvidia.com/v1/chat/completions", key: nvKey, model: "nvidia/nemotron-3-ultra-550b-a55b" }
+              { url: "https://integrate.api.nvidia.com/v1/chat/completions", key: nvKey, model: "nvidia/nemotron-3-ultra-550b-a55b", timeoutMs: 9000 }
             );
           }
           if (orKey) {
             streamCandidates.push(
-              { url: "https://openrouter.ai/api/v1/chat/completions", key: orKey, model: "google/gemma-4-31b-it:free" },
-              { url: "https://openrouter.ai/api/v1/chat/completions", key: orKey, model: "meta/muse-ember-1.1:free" }
+              { url: "https://openrouter.ai/api/v1/chat/completions", key: orKey, model: "google/gemma-4-31b-it:free", timeoutMs: 9000 },
+              { url: "https://openrouter.ai/api/v1/chat/completions", key: orKey, model: "meta/muse-ember-1.1:free", timeoutMs: 9000 }
             );
           }
           for (const c of streamCandidates) {
+            const ctrl = new AbortController();
+            const tid = setTimeout(() => ctrl.abort(), c.timeoutMs || 9000);
             try {
               const r = await fetch(c.url, {
                 method: "POST",
@@ -202,7 +213,9 @@ export default {
                   "X-Title": "A.E.G.I.S. OS",
                 },
                 body: JSON.stringify({ model: c.model, messages, temperature: temp, max_tokens: 8192, stream: true }),
+                signal: ctrl.signal,
               });
+              clearTimeout(tid);
               if (r.ok && r.body) {
                 return new Response(r.body, {
                   status: 200,
@@ -214,7 +227,9 @@ export default {
                   },
                 });
               }
-            } catch {}
+            } catch {
+              clearTimeout(tid);
+            }
           }
         }
 
