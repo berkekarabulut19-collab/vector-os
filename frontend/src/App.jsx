@@ -12,6 +12,7 @@ import {
   getStoredToken,
   getWakeConfig,
   getWsBase,
+  handleVipSlashCommand,
   isEmbeddedLocalOrigin,
   isNativeAndroid,
   loginWithPin,
@@ -585,6 +586,13 @@ export default function App() {
       voicePlayer.stop(); // Instant Barge-In: interrupt ongoing speech cleanly!
       const low = text.toLowerCase();
       setMessages((prev) => [...prev, { role: "user", text }]);
+
+      // Universal VIP Device Lock Command (/vip <kod>, /vip-off, /vip-durum) works both PC-online & offline
+      const vipRes = await handleVipSlashCommand(text);
+      if (vipRes?.handled) {
+        setMessages((prev) => [...prev, { role: "assistant", text: vipRes.reply, mode: vipRes.mode }]);
+        return;
+      }
 
       // Voice command to wake PC when PC is OFF!
       if (!pcOnline && anyMatch(low, ["pc aç", "pc'yi aç", "pc yi aç", "bilgisayarı aç", "bilgisayarı uyandır", "wake pc"])) {

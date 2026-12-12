@@ -25,6 +25,68 @@ export function isVipActive() {
   return Boolean(getVipKey());
 }
 
+function getSuperBrainBaseUrl() {
+  try {
+    const w = getWakeConfig();
+    return (w.aegis_super_brain_url || localStorage.getItem("aegis_super_brain_url") || DEFAULT_SUPER_BRAIN_URL).replace(/\/+$/, "");
+  } catch {
+    return DEFAULT_SUPER_BRAIN_URL;
+  }
+}
+
+export async function verifyAndActivateVip(code) {
+  const cleanCode = String(code || "").trim();
+  if (!cleanCode) {
+    return { ok: false, tier: "guest", message: "❌ VIP şifresi boş olamaz." };
+  }
+  try {
+    const vr = await fetch(`${getSuperBrainBaseUrl()}/v1/vip/verify`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "X-Aegis-Vip-Key": cleanCode },
+      body: "{}",
+    });
+    const vd = await vr.json().catch(() => ({}));
+    if (vr.ok && vd?.vip === true) {
+      setVipKey(cleanCode);
+      return {
+        ok: true,
+        tier: "vip",
+        message: "👑 VIP Cihaz Kilidi açıldı! Opus 5.5, Sonnet 5.5, GPT-6.1, Grok 4.7, 1T Mistral, 550B Nemotron, 120B Vision, Tavily ve Squad artık bu cihazda sınırsız aktif.",
+      };
+    }
+    return { ok: false, tier: "guest", message: "❌ Geçersiz VIP şifresi. Cihaz Misafir (ücretsiz) modda kaldı." };
+  } catch {
+    return { ok: false, tier: isVipActive() ? "vip" : "guest", message: "⚠️ Sunucuya ulaşılamadı, VIP doğrulaması yapılamadı." };
+  }
+}
+
+export async function handleVipSlashCommand(userText) {
+  const trimmedCmd = String(userText || "").trim();
+  const mVipUnlock = trimmedCmd.match(/^\/vip\s+(\S+)$/i);
+  if (mVipUnlock) {
+    const res = await verifyAndActivateVip(mVipUnlock[1]);
+    return { handled: true, reply: res.message, mode: res.ok ? "vip-unlock" : "vip-denied" };
+  }
+  if (/^\/vip-off$/i.test(trimmedCmd)) {
+    setVipKey("");
+    return {
+      handled: true,
+      reply: "🔒 VIP kilidi kapatıldı. Cihaz şu an Misafir (0 maliyetli ücretsiz kasa + 5 istek/dk koruma) modunda.",
+      mode: "vip-off",
+    };
+  }
+  if (/^\/vip-durum$/i.test(trimmedCmd)) {
+    return {
+      handled: true,
+      reply: isVipActive()
+        ? "👑 Aktif Mod: VIP (Sınırsız — Opus 5.5 / Sonnet 5.5 / GPT-6.1 / Grok 4.7 / 1T / 550B / Tavily / Squad açık)."
+        : "🔒 Aktif Mod: Misafir (Yalnızca 0 maliyetli ücretsiz modeller · dakikada 5 istek limiti).",
+      mode: "vip-status",
+    };
+  }
+  return null;
+}
+
 function getSuperBrainHeaders(extra = {}) {
   const vk = getVipKey();
   return {
@@ -1698,49 +1760,11 @@ export async function sendStandaloneMobileAI(userText, history = [], chipMode = 
   const low = userText.replace(/İ/g, "i").replace(/I/g, "ı").toLowerCase().trim();
   const w = getWakeConfig();
   const activeChip = String(chipMode || w.chip_mode || "jarvis").toLowerCase();
-  const sbBase = (w.aegis_super_brain_url || localStorage.getItem("aegis_super_brain_url") || DEFAULT_SUPER_BRAIN_URL).replace(/\/+$/, "");
 
   // -1. VIP Device Lock Commands (/vip <kod>, /vip-off, /vip-durum)
-  const trimmedCmd = userText.trim();
-  const mVipUnlock = trimmedCmd.match(/^\/vip\s+(\S+)$/i);
-  if (mVipUnlock) {
-    const code = mVipUnlock[1].trim();
-    try {
-      const vr = await fetch(`${sbBase}/v1/vip/verify`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json", "X-Aegis-Vip-Key": code },
-        body: "{}",
-      });
-      const vd = await vr.json().catch(() => ({}));
-      if (vr.ok && vd?.vip === true) {
-        setVipKey(code);
-        return {
-          reply: "👑 VIP Cihaz Kilidi açıldı. Claude Opus 5.5, Sonnet 5.5, GPT-6.1, Grok 4.7, 1T Mistral, 550B Nemotron, 120B Vision, Tavily ve Squad artık bu cihazda sınırsız aktif.",
-          mode: `vip-unlock-${activeChip}`,
-        };
-      }
-      return {
-        reply: "❌ Geçersiz VIP kodu. Bu cihaz standart Misafir (ücretsiz kasa) modunda kaldı.",
-        mode: `vip-denied-${activeChip}`,
-      };
-    } catch {
-      return { reply: "⚠️ Sunucuya ulaşılamadı, VIP doğrulaması yapılamadı.", mode: `vip-error-${activeChip}` };
-    }
-  }
-  if (/^\/vip-off$/i.test(trimmedCmd)) {
-    setVipKey("");
-    return {
-      reply: "🔒 VIP kilidi kapatıldı. Cihaz şu an Misafir (0 maliyetli ücretsiz kasa + 5 istek/dk koruma) modunda.",
-      mode: `vip-off-${activeChip}`,
-    };
-  }
-  if (/^\/vip-durum$/i.test(trimmedCmd)) {
-    return {
-      reply: isVipActive()
-        ? "👑 Aktif Mod: VIP (Sınırsız — Opus 5.5 / Sonnet 5.5 / GPT-6.1 / Grok 4.7 / 1T / 550B / Tavily / Squad açık)."
-        : "🔒 Aktif Mod: Misafir (Yalnızca 0 maliyetli ücretsiz modeller · dakikada 5 istek limiti).",
-      mode: `vip-status-${activeChip}`,
-    };
+  const vipRes = await handleVipSlashCommand(userText);
+  if (vipRes?.handled) {
+    return { reply: vipRes.reply, mode: `${vipRes.mode}-${activeChip}` };
   }
 
   // 0.0 Instant Live Version Awareness (0ms offline & online!)
@@ -2524,7 +2548,7 @@ export async function fetchStandaloneHoloRoute(destination, origin = "", profile
 }
 
 export const DEFAULT_SUPER_BRAIN_URL = "https://aegis-super-brain.aegis-os-riot.workers.dev";
-export const APP_CLIENT_VERSION = "55.0.0";
+export const APP_CLIENT_VERSION = "56.0.0";
 export const GITHUB_REPO = "berkekarabulut19-collab/vector-os";
 
 export async function checkGitHubUpdate() {

@@ -1,7 +1,7 @@
 // language: JavaScript, file: frontend/src/components/SettingsModal.jsx, target: React 18
 import React, { useEffect, useRef, useState } from "react";
 import { X, Save, Globe, Key, Volume2, Power, Copy, Check, Smartphone, Play, Shield, Mic, Waves, MapPin } from "lucide-react";
-import { apiFetch, getStoredToken, saveWakeConfig } from "../api.js";
+import { apiFetch, getStoredToken, isVipActive, saveWakeConfig, setVipKey, verifyAndActivateVip } from "../api.js";
 
 export default function SettingsModal({ open, onClose, tunnelInfo, onTunnelRefresh }) {
   const [cfg, setCfg] = useState(null);
@@ -17,6 +17,10 @@ export default function SettingsModal({ open, onClose, tunnelInfo, onTunnelRefre
   const [savedMsg, setSavedMsg] = useState("");
   const [copied, setCopied] = useState(false);
   const [tab, setTab] = useState("genel"); // genel | ses | klon | telefon | guc
+  const [vipOn, setVipOn] = useState(() => isVipActive());
+  const [vipInput, setVipInput] = useState("");
+  const [vipBusy, setVipBusy] = useState(false);
+  const [vipMsg, setVipMsg] = useState("");
 
   const stopMicTest = () => {
     if (micTestRef.current.raf) cancelAnimationFrame(micTestRef.current.raf);
@@ -270,6 +274,78 @@ export default function SettingsModal({ open, onClose, tunnelInfo, onTunnelRefre
                 </button>
               </div>
             </div>
+          </div>
+        )}
+
+        {/* 👑 VIP Cihaz Kilidi (GENEL & AI En Üst) */}
+        {tab === "genel" && (
+          <div
+            style={{
+              padding: 11,
+              borderRadius: 6,
+              background: vipOn ? "rgba(255,209,102,0.09)" : "rgba(15,23,42,0.55)",
+              border: `1px solid ${vipOn ? "rgba(255,209,102,0.5)" : "rgba(255,209,102,0.22)"}`,
+              display: "flex",
+              flexDirection: "column",
+              gap: 8,
+            }}
+          >
+            <div className="hud-title" style={{ justifyContent: "space-between", alignItems: "center" }}>
+              <span style={{ color: "#ffd166" }}>👑 VIP CİHAZ KİLİDİ</span>
+              <span className="mono" style={{ fontSize: 10, color: vipOn ? "#ffd166" : "var(--text-dim)", fontWeight: 700 }}>
+                {vipOn ? "VIP AKTİF (Sınırsız)" : "MİSAFİR (Ücretsiz)"}
+              </span>
+            </div>
+            {!vipOn ? (
+              <div style={{ display: "flex", gap: 8 }}>
+                <input
+                  type="password"
+                  className="hud-input mono"
+                  placeholder="VIP Şifresini Gir"
+                  value={vipInput}
+                  onChange={(e) => setVipInput(e.target.value)}
+                  style={{ flex: 1, minWidth: 0 }}
+                />
+                <button
+                  type="button"
+                  className="hud-btn active"
+                  style={{ color: "#ffd166", borderColor: "rgba(255,209,102,0.5)", padding: "6px 14px" }}
+                  disabled={vipBusy}
+                  onClick={async () => {
+                    if (!vipInput.trim() || vipBusy) return;
+                    setVipBusy(true);
+                    const res = await verifyAndActivateVip(vipInput);
+                    setVipBusy(false);
+                    setVipMsg(res.message);
+                    if (res.ok) {
+                      setVipOn(true);
+                      setVipInput("");
+                    }
+                  }}
+                >
+                  {vipBusy ? "..." : "Aktif Et"}
+                </button>
+              </div>
+            ) : (
+              <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10 }}>
+                <span className="mono" style={{ fontSize: 11, color: "var(--text-main)" }}>
+                  Opus 5.5 · Sonnet 5.5 · GPT-6.1 · Grok 4.7 · 1T · 550B · Tavily · Squad açık
+                </span>
+                <button
+                  type="button"
+                  className="hud-btn danger"
+                  style={{ padding: "5px 10px", fontSize: 11, flexShrink: 0 }}
+                  onClick={() => {
+                    setVipKey("");
+                    setVipOn(false);
+                    setVipMsg("VIP kilidi kapatıldı.");
+                  }}
+                >
+                  VIP Kapat
+                </button>
+              </div>
+            )}
+            {vipMsg && <div className="mono" style={{ fontSize: 10.5, color: vipOn ? "#ffd166" : "#fda4af" }}>{vipMsg}</div>}
           </div>
         )}
 

@@ -26,7 +26,10 @@ import {
   fetchStandaloneHoloRoute,
   getWakeConfig,
   isNativeAndroid,
+  isVipActive,
+  setVipKey,
   speakBrowserLocal,
+  verifyAndActivateVip,
 } from "../api.js";
 
 const NOTES_KEY = "vector_mobile_notes_v1";
@@ -66,6 +69,9 @@ export default function MobileSuperHub({ onNotify, onOpenHoloRoute }) {
   const [orbOn, setOrbOn] = useState(() => Boolean(window.AndroidJarvis?.isFloatingOrbRunning?.()));
   const [wakeOn, setWakeOn] = useState(false);
   const [readNotifOn, setReadNotifOn] = useState(false);
+  const [vipOn, setVipOn] = useState(() => isVipActive());
+  const [vipInput, setVipInput] = useState("");
+  const [vipBusy, setVipBusy] = useState(false);
 
   useEffect(() => {
     let alive = true;
@@ -312,6 +318,83 @@ export default function MobileSuperHub({ onNotify, onOpenHoloRoute }) {
           </div>
         </div>
       )}
+
+      {/* 👑 VIP Cihaz Kilidi (Sadece Yetkili Tel & PC) */}
+      <div
+        className="hud-panel"
+        style={{
+          padding: 10,
+          display: "flex",
+          flexDirection: "column",
+          gap: 7,
+          borderColor: vipOn ? "rgba(255,209,102,0.55)" : "rgba(255,209,102,0.22)",
+          background: vipOn ? "rgba(255,209,102,0.08)" : undefined,
+        }}
+      >
+        <div className="hud-title" style={{ justifyContent: "space-between", alignItems: "center" }}>
+          <span style={{ color: "#ffd166" }}>👑 VIP CİHAZ KİLİDİ</span>
+          <span
+            className="mono"
+            style={{
+              fontSize: 9.5,
+              padding: "2px 7px",
+              borderRadius: 999,
+              fontWeight: 700,
+              color: vipOn ? "#ffd166" : "#94a3b8",
+              border: `1px solid ${vipOn ? "rgba(255,209,102,0.5)" : "rgba(148,163,184,0.3)"}`,
+            }}
+          >
+            {vipOn ? "VIP AKTİF (Sınırsız)" : "MİSAFİR (Ücretsiz)"}
+          </span>
+        </div>
+        {!vipOn ? (
+          <form
+            onSubmit={async (e) => {
+              e.preventDefault();
+              if (!vipInput.trim() || vipBusy) return;
+              setVipBusy(true);
+              const res = await verifyAndActivateVip(vipInput);
+              setVipBusy(false);
+              if (res.ok) {
+                setVipOn(true);
+                setVipInput("");
+              }
+              onNotify?.(res.message);
+            }}
+            style={{ display: "flex", gap: 6 }}
+          >
+            <input
+              type="password"
+              className="hud-input mono"
+              placeholder="VIP Şifresini Gir"
+              value={vipInput}
+              onChange={(e) => setVipInput(e.target.value)}
+              style={{ flex: 1, minWidth: 0, fontSize: 11.5 }}
+            />
+            <button type="submit" className="hud-btn active" style={{ padding: "6px 12px", fontSize: 11, color: "#ffd166", borderColor: "rgba(255,209,102,0.5)" }} disabled={vipBusy}>
+              {vipBusy ? "..." : "Aktif Et"}
+            </button>
+          </form>
+        ) : (
+          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
+            <span className="mono" style={{ fontSize: 10.5, color: "#e2e8f0" }}>
+              Opus 5.5 · Sonnet 5.5 · 1T · 550B · Tavily · Squad açık
+            </span>
+            <button
+              type="button"
+              className="hud-btn danger"
+              style={{ padding: "4px 9px", fontSize: 10.5, flexShrink: 0 }}
+              onClick={() => {
+                setVipKey("");
+                setVipOn(false);
+                onNotify?.("VIP kilidi kapatıldı");
+              }}
+            >
+              VIP Kapat
+            </button>
+          </div>
+        )}
+      </div>
 
       {/* Live Standalone Telemetry Strip */}
       <div className="hud-panel" style={{ padding: "8px 10px", display: "flex", alignItems: "center", justifyContent: "space-between", gap: 6, flexWrap: "wrap" }}>
