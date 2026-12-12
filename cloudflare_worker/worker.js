@@ -1,5 +1,5 @@
 // language: JavaScript, file: cloudflare_worker/worker.js, target: Cloudflare Workers (100,000 free req/day)
-// A.E.G.I.S. OS Super-Brain v6 — Conflict-Free 7-Agent Specialist Orchestrator
+// A.E.G.I.S. OS Super-Brain v8 — Ironclad 4-Vault Failover & Circuit-Breaker Orchestrator
 // All API keys live ONLY as encrypted Cloudflare Secrets (NEVER inside APK or Git).
 
 const CORS_HEADERS = {
@@ -7,6 +7,16 @@ const CORS_HEADERS = {
   "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
   "Access-Control-Allow-Headers": "Content-Type, Authorization, X-Aegis-Chip",
 };
+
+// In-memory Circuit Breaker: skips 402/429 exhausted vaults in 0ms for 90s!
+const vaultCooldownUntil = new Map();
+function isVaultCooling(vaultId) {
+  const until = vaultCooldownUntil.get(vaultId) || 0;
+  return Date.now() < until;
+}
+function tripVaultCooldown(vaultId, ms = 90000) {
+  vaultCooldownUntil.set(vaultId, Date.now() + ms);
+}
 
 function cleanModelOutput(raw) {
   return String(raw || "")
@@ -46,119 +56,109 @@ function buildAgentRoster(role, env) {
   const uno = String(env.UNOROUTER_API_KEY || "").trim();
   const nv = String(env.NVIDIA_API_KEY || "").trim();
   const gq = String(env.GROQ_API_KEY || "").trim();
-  const zai = String(env.ZAI_API_KEY || "").trim();
-  const sf = String(env.SILICONFLOW_API_KEY || "").trim();
-  const or = String(env.OPENROUTER_API_KEY || "").trim();
 
   const CT_URL = "https://api.cantrustai.xyz/v1/chat/completions";
   const UNO_URL = "https://api.unorouter.com/v1/chat/completions";
   const NV_URL = "https://integrate.api.nvidia.com/v1/chat/completions";
   const GQ_URL = "https://api.groq.com/openai/v1/chat/completions";
-  const ZAI_URL = "https://api.z.ai/api/paas/v4/chat/completions";
-  const SF_URL = "https://api.siliconflow.com/v1/chat/completions";
-  const OR_URL = "https://openrouter.ai/api/v1/chat/completions";
 
   const roster = [];
   if (role === "CODE_ARCHITECT") {
     if (ct) {
       roster.push(
-        { name: "claude-sonnet-5.5", url: CT_URL, key: ct, model: "anthropic/claude-sonnet-5.5", timeoutMs: 9000 },
-        { name: "claude-opus-5.5", url: CT_URL, key: ct, model: "anthropic/claude-opus-5.5", timeoutMs: 11000 },
-        { name: "deepseek-v4-pro", url: CT_URL, key: ct, model: "deepseek/deepseek-v4-pro", timeoutMs: 10000 }
+        { vault: "cantrust", name: "claude-sonnet-5.5", url: CT_URL, key: ct, model: "anthropic/claude-sonnet-5.5", timeoutMs: 9000 },
+        { vault: "cantrust", name: "claude-opus-5.5", url: CT_URL, key: ct, model: "anthropic/claude-opus-5.5", timeoutMs: 11000 }
+      );
+    }
+    if (uno) {
+      roster.push(
+        { vault: "unorouter", name: "uno-gemini-3.6-flash", url: UNO_URL, key: uno, model: "gemini-3.6-flash:free", timeoutMs: 10000 },
+        { vault: "unorouter", name: "uno-gpt-6", url: UNO_URL, key: uno, model: "gpt-6:free", timeoutMs: 10000 }
       );
     }
     if (nv) {
       roster.push(
-        { name: "mistral-large-4-1t", url: NV_URL, key: nv, model: "mistralai/mistral-large-4-1t-a52b", timeoutMs: 8000 },
-        { name: "step-5-preview", url: NV_URL, key: nv, model: "stepfun-ai/step-5-preview", timeoutMs: 8000 },
-        { name: "nemotron-550b", url: NV_URL, key: nv, model: "nvidia/nemotron-3-ultra-550b-a55b", timeoutMs: 10000 }
+        { vault: "nvidia", name: "mistral-large-4-1t", url: NV_URL, key: nv, model: "mistralai/mistral-large-4-1t-a52b", timeoutMs: 8000 },
+        { vault: "nvidia", name: "nemotron-550b", url: NV_URL, key: nv, model: "nvidia/nemotron-3-ultra-550b-a55b", timeoutMs: 10000 }
       );
     }
     if (gq) {
       roster.push(
-        { name: "groq-120b", url: GQ_URL, key: gq, model: "openai/gpt-oss-120b", timeoutMs: 9000 },
-        { name: "groq-qwen38-27b", url: GQ_URL, key: gq, model: "qwen/qwen3.8-27b", timeoutMs: 9000 }
+        { vault: "groq", name: "groq-120b", url: GQ_URL, key: gq, model: "openai/gpt-oss-120b", timeoutMs: 8000 },
+        { vault: "groq", name: "groq-qwen38-27b", url: GQ_URL, key: gq, model: "qwen/qwen3.8-27b", timeoutMs: 8000 }
       );
     }
   } else if (role === "DEEP_ANALYST") {
     if (ct) {
       roster.push(
-        { name: "gpt-6.1-sol", url: CT_URL, key: ct, model: "openai/gpt-6.1-sol", timeoutMs: 10000 },
-        { name: "claude-opus-5.5", url: CT_URL, key: ct, model: "anthropic/claude-opus-5.5", timeoutMs: 11000 },
-        { name: "deepseek-v4-pro", url: CT_URL, key: ct, model: "deepseek/deepseek-v4-pro", timeoutMs: 10000 }
+        { vault: "cantrust", name: "gpt-6.1-sol", url: CT_URL, key: ct, model: "openai/gpt-6.1-sol", timeoutMs: 9000 },
+        { vault: "cantrust", name: "claude-opus-5.5", url: CT_URL, key: ct, model: "anthropic/claude-opus-5.5", timeoutMs: 11000 }
       );
     }
     if (nv) {
       roster.push(
-        { name: "nemotron-550b", url: NV_URL, key: nv, model: "nvidia/nemotron-3-ultra-550b-a55b", timeoutMs: 10000 },
-        { name: "step-5-preview", url: NV_URL, key: nv, model: "stepfun-ai/step-5-preview", timeoutMs: 8000 }
+        { vault: "nvidia", name: "nemotron-550b", url: NV_URL, key: nv, model: "nvidia/nemotron-3-ultra-550b-a55b", timeoutMs: 10000 },
+        { vault: "nvidia", name: "step-5-preview", url: NV_URL, key: nv, model: "stepfun-ai/step-5-preview", timeoutMs: 8000 }
+      );
+    }
+    if (uno) {
+      roster.push(
+        { vault: "unorouter", name: "uno-gemini-3.6-flash", url: UNO_URL, key: uno, model: "gemini-3.6-flash:free", timeoutMs: 10000 }
       );
     }
     if (gq) {
       roster.push(
-        { name: "groq-120b", url: GQ_URL, key: gq, model: "openai/gpt-oss-120b", timeoutMs: 9000 }
+        { vault: "groq", name: "groq-120b", url: GQ_URL, key: gq, model: "openai/gpt-oss-120b", timeoutMs: 8000 }
       );
     }
   } else if (role === "VOID_STRIKER") {
     if (ct) {
       roster.push(
-        { name: "grok-4.7", url: CT_URL, key: ct, model: "x-ai/grok-4.7", timeoutMs: 9000 }
+        { vault: "cantrust", name: "grok-4.7", url: CT_URL, key: ct, model: "x-ai/grok-4.7", timeoutMs: 9000 }
       );
     }
     if (gq) {
       roster.push(
-        { name: "groq-qwen38-27b", url: GQ_URL, key: gq, model: "qwen/qwen3.8-27b", timeoutMs: 8000 },
-        { name: "groq-120b", url: GQ_URL, key: gq, model: "openai/gpt-oss-120b", timeoutMs: 8000 }
+        { vault: "groq", name: "groq-qwen38-27b", url: GQ_URL, key: gq, model: "qwen/qwen3.8-27b", timeoutMs: 8000 },
+        { vault: "groq", name: "groq-120b", url: GQ_URL, key: gq, model: "openai/gpt-oss-120b", timeoutMs: 8000 }
       );
     }
     if (nv) {
       roster.push(
-        { name: "nemotron-550b", url: NV_URL, key: nv, model: "nvidia/nemotron-3-ultra-550b-a55b", timeoutMs: 10000 }
+        { vault: "nvidia", name: "nemotron-550b", url: NV_URL, key: nv, model: "nvidia/nemotron-3-ultra-550b-a55b", timeoutMs: 10000 }
+      );
+    }
+    if (uno) {
+      roster.push(
+        { vault: "unorouter", name: "uno-gpt-6", url: UNO_URL, key: uno, model: "gpt-6:free", timeoutMs: 10000 }
       );
     }
   } else {
     // FAST_CONVERSATIONALIST
     if (ct) {
       roster.push(
-        { name: "claude-sonnet-5.5", url: CT_URL, key: ct, model: "anthropic/claude-sonnet-5.5", timeoutMs: 8000 },
-        { name: "gpt-6.1-sol", url: CT_URL, key: ct, model: "openai/gpt-6.1-sol", timeoutMs: 9000 }
+        { vault: "cantrust", name: "claude-sonnet-5.5", url: CT_URL, key: ct, model: "anthropic/claude-sonnet-5.5", timeoutMs: 8000 },
+        { vault: "cantrust", name: "gpt-6.1-sol", url: CT_URL, key: ct, model: "openai/gpt-6.1-sol", timeoutMs: 9000 }
       );
     }
     if (nv) {
       roster.push(
-        { name: "nemotron-550b", url: NV_URL, key: nv, model: "nvidia/nemotron-3-ultra-550b-a55b", timeoutMs: 9000 },
-        { name: "minimax-m31-flash", url: NV_URL, key: nv, model: "minimaxai/minimax-m3.1-flash", timeoutMs: 8000 }
+        { vault: "nvidia", name: "nemotron-550b", url: NV_URL, key: nv, model: "nvidia/nemotron-3-ultra-550b-a55b", timeoutMs: 9000 }
       );
     }
     if (gq) {
       roster.push(
-        { name: "groq-qwen38-27b", url: GQ_URL, key: gq, model: "qwen/qwen3.8-27b", timeoutMs: 8000 },
-        { name: "groq-120b", url: GQ_URL, key: gq, model: "openai/gpt-oss-120b", timeoutMs: 8000 },
-        { name: "groq-20b-turbo", url: GQ_URL, key: gq, model: "openai/gpt-oss-20b", timeoutMs: 8000 }
+        { vault: "groq", name: "groq-qwen38-27b", url: GQ_URL, key: gq, model: "qwen/qwen3.8-27b", timeoutMs: 8000 },
+        { vault: "groq", name: "groq-120b", url: GQ_URL, key: gq, model: "openai/gpt-oss-120b", timeoutMs: 8000 }
+      );
+    }
+    if (uno) {
+      roster.push(
+        { vault: "unorouter", name: "uno-gemini-3.6-flash", url: UNO_URL, key: uno, model: "gemini-3.6-flash:free", timeoutMs: 10000 }
       );
     }
   }
-
-  // Universal overflow shield (only verified 0-TL live free models — ZERO 402s/403s!)
-  if (uno) {
-    roster.push(
-      { name: "uno-gemini-3.6-flash", url: UNO_URL, key: uno, model: "gemini-3.6-flash:free", timeoutMs: 10000 },
-      { name: "uno-gpt-6-free", url: UNO_URL, key: uno, model: "gpt-6:free", timeoutMs: 10000 }
-    );
-  }
-  if (zai) {
-    roster.push({ name: "zai-glm-4.7-flash", url: ZAI_URL, key: zai, model: "glm-4.7-flash", timeoutMs: 9000 });
-  }
-  if (sf) {
-    roster.push({ name: "sf-qwen25-7b", url: SF_URL, key: sf, model: "Qwen/Qwen2.5-7B-Instruct", timeoutMs: 9000 });
-  }
-  if (or) {
-    roster.push(
-      { name: "or-muse-1m", url: OR_URL, key: or, model: "meta/muse-ember-1.1:free", timeoutMs: 9000 },
-      { name: "or-gemma4-31b", url: OR_URL, key: or, model: "google/gemma-4-31b-it:free", timeoutMs: 9000 }
-    );
-  }
-  return roster;
+  return roster.filter((ag) => !isVaultCooling(ag.vault));
 }
 
 async function callAgentOnce(agent, messages, temperature = 0.7, maxTokens = 8192) {
@@ -177,7 +177,10 @@ async function callAgentOnce(agent, messages, temperature = 0.7, maxTokens = 819
       body: JSON.stringify({ model: agent.model, messages, temperature, max_tokens: maxTokens }),
       signal: ctrl.signal,
     });
-    if (!r.ok) return null;
+    if (!r.ok) {
+      if ((r.status === 402 || r.status === 429) && agent.vault) tripVaultCooldown(agent.vault, r.status === 402 ? 300000 : 60000);
+      return null;
+    }
     const d = await r.json();
     const txt = cleanModelOutput(d?.choices?.[0]?.message?.content);
     if (!txt || isRefusalOrGarbage(txt)) return null;
@@ -376,7 +379,11 @@ export default {
                 signal: ctrl.signal,
               });
               clearTimeout(tid);
-              if (r.ok && r.body) {
+              if (!r.ok) {
+                if ((r.status === 402 || r.status === 429) && ag.vault) tripVaultCooldown(ag.vault, r.status === 402 ? 300000 : 60000);
+                continue;
+              }
+              if (r.body) {
                 return new Response(r.body, {
                   status: 200,
                   headers: {
