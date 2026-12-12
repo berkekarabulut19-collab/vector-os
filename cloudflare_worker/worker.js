@@ -117,6 +117,7 @@ function buildAgentRoster(role, env, isVip = false) {
   const zaiKeys = splitKeys(env.ZAI_API_KEY);
   const sbKeys = splitKeys(env.SAMBANOVA_API_KEY);
   const orKeys = splitKeys(env.OPENROUTER_API_KEY);
+  const blKeys = splitKeys(env.BAZAARLINK_API_KEY);
 
   const CT_URL = "https://api.cantrustai.xyz/v1/chat/completions";
   const UNO_URL = "https://api.unorouter.com/v1/chat/completions";
@@ -126,6 +127,7 @@ function buildAgentRoster(role, env, isVip = false) {
   const ZAI_URL = "https://api.z.ai/api/paas/v4/chat/completions";
   const SB_URL = "https://api.sambanova.ai/v1/chat/completions";
   const OR_URL = "https://openrouter.ai/api/v1/chat/completions";
+  const BL_URL = "https://api.bazaarlink.ai/v1/chat/completions";
 
   const roster = [];
   const pushPool = (prefix, keys, name, url, model, timeoutMs, extraBody = null, perModelCooldown = false) => {
@@ -146,6 +148,8 @@ function buildAgentRoster(role, env, isVip = false) {
     // Guest Tier: strictly 0-cost free models ONLY (never touches Opus/Sonnet/GPT-6.1/Grok-4.7/NVIDIA)
     pushPool("gm", gmKeys, "gemini-flash-lite", GM_URL, "gemini-flash-lite-latest", 7500);
     pushPool("zai", zaiKeys, "zai-glm-4.5-flash", ZAI_URL, "glm-4.5-flash", 8500, { thinking: { type: "disabled" } });
+    pushPool("bl", blKeys, "bl-qwen3.7-flash", BL_URL, "qwen/qwen3.7-flash:free", 8500);
+    pushPool("bl", blKeys, "bl-deepseek-flash", BL_URL, "deepseek/deepseek-flash-free:free", 8500);
     pushPool("gq", gqKeys, "groq-qwen38-27b", GQ_URL, "qwen/qwen3.8-27b", 7000);
     pushPool("zai", zaiKeys, "zai-glm-4.7-flash", ZAI_URL, "glm-4.7-flash", 9000, { thinking: { type: "disabled" } });
     pushPool("sb", sbKeys, "samba-gemma-4-31b", SB_URL, "gemma-4-31B-it", 9000);
@@ -206,6 +210,7 @@ function buildAgentRoster(role, env, isVip = false) {
     pushPool("uno", unoKeys, "uno-gemini-3.6-flash", UNO_URL, "gemini-3.6-flash:free", 9000);
     pushPool("sb", sbKeys, "samba-gemma-4-31b", SB_URL, "gemma-4-31B-it", 9000);
     pushPool("or", orKeys, "or-muse-ember-1.1", OR_URL, "meta/muse-ember-1.1:free", 9000);
+    pushPool("bl", blKeys, "bl-qwen3.7-flash", BL_URL, "qwen/qwen3.7-flash:free", 8500);
   }
   return roster.filter((ag) => !isVaultCooling(ag.vault));
 }
@@ -280,7 +285,7 @@ export default {
             DEEP_ANALYST: "claude-opus-5.5 -> gpt-6.1-sol -> claude-sonnet-5.5 -> nemotron-550b -> step-5-preview",
             VOID_STRIKER: "grok-4.7 -> groq-qwen38-27b -> groq-120b -> ct-claude-haiku-5.5",
             FAST_CONVERSATIONALIST: "claude-sonnet-5.5 -> claude-opus-5.5 -> gpt-6.1-sol -> groq-qwen38-27b",
-            GUEST_FREE_POOL: "gemini-flash-lite -> zai-glm-4.5-flash -> groq-qwen38-27b -> zai-glm-4.7-flash -> samba-gemma-4-31b -> or-muse-ember-1.1 -> ct-deepseek-v4-flash",
+            GUEST_FREE_POOL: "gemini-flash-lite -> zai-glm-4.5-flash -> bl-qwen3.7-flash -> bl-deepseek-flash -> groq-qwen38-27b -> zai-glm-4.7-flash -> samba-gemma-4-31b -> or-muse-ember-1.1 -> ct-deepseek-v4-flash",
             VISION_COPILOT: "nvidia/nemotron-3.5-super-vl-120b-a12b (VIP)",
             LIVE_RESEARCHER: "tavily-ai-search (VIP)",
             AUDIO_SCRIBE: "groq/whisper-large-v3-turbo",
@@ -294,6 +299,7 @@ export default {
             zai_keys: splitKeys(env.ZAI_API_KEY).length,
             sambanova_keys: splitKeys(env.SAMBANOVA_API_KEY).length,
             openrouter_keys: splitKeys(env.OPENROUTER_API_KEY).length,
+            bazaarlink_keys: splitKeys(env.BAZAARLINK_API_KEY).length,
             tavily_search: Boolean(env.TAVILY_API_KEY),
           },
         }),
