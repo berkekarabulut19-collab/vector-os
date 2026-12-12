@@ -146,6 +146,7 @@ function buildAgentRoster(role, env, isVip = false) {
   const ctKeys = splitKeys(env.CANTRUST_API_KEY);
   const unoKeys = splitKeys(env.UNOROUTER_API_KEY);
   const nvKeys = splitKeys(env.NVIDIA_API_KEY);
+  const guestNvKeys = splitKeys(env.GUEST_NVIDIA_API_KEY);
   const gqKeys = splitKeys(env.GROQ_API_KEY);
   const gmKeys = splitKeys(env.GEMINI_API_KEY);
   const zaiKeys = splitKeys(env.ZAI_API_KEY);
@@ -183,21 +184,25 @@ function buildAgentRoster(role, env, isVip = false) {
   };
 
   if (!isVip) {
-    // Guest Tier: strictly 0-cost free models ONLY (native-grade Turkish first!)
+    // Guest Tier: strictly 0-cost free models + isolated Guest NVIDIA 550B/1T/Step-5 (VIP vaults isolated!)
     pushPool("ct_free", ctKeys, "ct-claude-haiku-5.5", CT_URL, "anthropic/claude-haiku-5.5", 8000);
+    pushPool("nv_guest", guestNvKeys, "guest-nemotron-550b", NV_URL, "nvidia/nemotron-3-ultra-550b-a55b", 9500);
     pushPool("gq", gqKeys, "groq-qwen38-27b", GQ_URL, "qwen/qwen3.8-27b", 7000);
     pushPool("gm", gmKeys, "gemini-flash-lite", GM_URL, "gemini-flash-lite-latest", 7500);
+    pushPool("eh", ehKeys, "eh-gpt-4.1", EH_URL, "gpt-4.1", 9000);
+    pushPool("nv_guest", guestNvKeys, "guest-mistral-1t", NV_URL, "mistralai/mistral-large-4-1t-a52b", 9500);
     pushPool("or", orKeys, "or-muse-ember-1.1", OR_URL, "meta/muse-ember-1.1:free", 9000);
     pushPool("rw", rwKeys, "rw-gemma4-26b", RW_URL, "gemma-4-26b-a4b-it-chimerax:free", 8000);
     pushPool("bl", blKeys, "bl-qwen3.7-flash", BL_URL, "qwen/qwen3.7-flash:free", 8500);
+    pushPool("eh", ehKeys, "eh-gpt-4o-mini", EH_URL, "gpt-4o-mini", 8500);
+    pushPool("nv_guest", guestNvKeys, "guest-step-5", NV_URL, "stepfun-ai/step-5-preview", 9000);
     pushPool("zai", zaiKeys, "zai-glm-4.5-flash", ZAI_URL, "glm-4.5-flash", 8500, { thinking: { type: "disabled" } });
     pushPool("bl", blKeys, "bl-deepseek-flash", BL_URL, "deepseek/deepseek-flash-free:free", 8500);
-    pushPool("eh", ehKeys, "eh-gpt-4o-mini", EH_URL, "gpt-4o-mini", 8500);
     pushPool("sb", sbKeys, "samba-gemma-4-31b", SB_URL, "gemma-4-31B-it", 9000);
     pushPool("zai", zaiKeys, "zai-glm-4.7-flash", ZAI_URL, "glm-4.7-flash", 9000, { thinking: { type: "disabled" } });
     pushPool("ct_free", ctKeys, "ct-deepseek-v4-flash", CT_URL, "deepseek/deepseek-v4-flash", 7500);
     const healthy = roster.filter((ag) => !isVaultCooling(ag.vault));
-    const windowSize = Math.min(6, healthy.length);
+    const windowSize = Math.min(10, healthy.length);
     if (windowSize > 1) {
       const shift = (guestRoundRobinCursor++) % windowSize;
       return [...healthy.slice(shift, windowSize), ...healthy.slice(0, shift), ...healthy.slice(windowSize)];
@@ -213,7 +218,7 @@ function buildAgentRoster(role, env, isVip = false) {
     pushPool("nv", nvKeys, "mistral-large-4-1t", NV_URL, "mistralai/mistral-large-4-1t-a52b", 8500);
     pushPool("nv", nvKeys, "nemotron-550b", NV_URL, "nvidia/nemotron-3-ultra-550b-a55b", 10000);
     pushPool("eh", ehKeys, "eh-gpt-4.1", EH_URL, "gpt-4.1", 9000);
-    pushPool("eh", ehKeys, "eh-deepseek-v4.1", EH_URL, "deepseek-v4.1-flash", 9000);
+    pushPool("eh", ehKeys, "eh-gpt-4o", EH_URL, "gpt-4o", 9000);
     pushPool("ct_free", ctKeys, "ct-deepseek-v4-flash", CT_URL, "deepseek/deepseek-v4-flash", 8000);
     pushPool("ct_free", ctKeys, "ct-claude-haiku-5.5", CT_URL, "anthropic/claude-haiku-5.5", 8000);
     pushPool("uno", unoKeys, "uno-gemini-3.6-flash", UNO_URL, "gemini-3.6-flash:free", 10000);
@@ -242,7 +247,7 @@ function buildAgentRoster(role, env, isVip = false) {
     pushPool("gq", gqKeys, "groq-120b", GQ_URL, "openai/gpt-oss-120b", 7500);
     pushPool("gm", gmKeys, "gemini-flash-lite", GM_URL, "gemini-flash-lite-latest", 7000);
     pushPool("or", orKeys, "or-muse-ember-1.1", OR_URL, "meta/muse-ember-1.1:free", 9000);
-    pushPool("eh", ehKeys, "eh-grok-4.7", EH_URL, "grok-4.7", 8500);
+    pushPool("eh", ehKeys, "eh-gpt-4o", EH_URL, "gpt-4o", 8500);
     pushPool("rw", rwKeys, "rw-gemma4-26b", RW_URL, "gemma-4-26b-a4b-it-darksoul:free", 8000);
     pushPool("zai", zaiKeys, "zai-glm-4.7-flash", ZAI_URL, "glm-4.7-flash", 8500, { thinking: { type: "disabled" } });
     pushPool("nv", nvKeys, "nemotron-550b", NV_URL, "nvidia/nemotron-3-ultra-550b-a55b", 9000);
@@ -347,7 +352,7 @@ export default {
       return new Response(
         JSON.stringify({
           ok: true,
-          service: "A.E.G.I.S. Super-Brain v13 (12-Vault Round-Robin Free Pool + FLUX.1 Studio + VIP Lock)",
+          service: "A.E.G.I.S. Super-Brain v14 (13-Vault: VIP + Isolated Guest 550B/1T + 3x ElectronHub + 3x OpenRouter + FLUX.1)",
           vip_lock_enabled: Boolean(String(env.AEGIS_VIP_KEY || "").trim()),
           caller_tier: tier,
           agents: {
@@ -355,7 +360,7 @@ export default {
             DEEP_ANALYST: "claude-opus-5.5 -> gpt-6.1-sol -> claude-sonnet-5.5 -> nemotron-550b -> step-5-preview",
             VOID_STRIKER: "groq-qwen38-27b -> ct-claude-haiku-5.5 -> groq-120b -> gemini-flash-lite",
             FAST_CONVERSATIONALIST: "ct-claude-haiku-5.5 (0-kredi) -> groq-qwen38-27b -> gemini-flash-lite -> groq-120b -> or-muse-ember-1.1 (x3)",
-            GUEST_FREE_POOL: "ct-claude-haiku-5.5 -> groq-qwen38-27b -> gemini-flash-lite -> or-muse-ember-1.1 (x3) -> rw-gemma4-26b -> bl-qwen3.7-flash -> zai-glm-4.5-flash -> eh-gpt-4o-mini -> samba-gemma-4-31b -> cf-llama-3.3-70b",
+            GUEST_FREE_POOL: "ct-claude-haiku-5.5 -> guest-nemotron-550b -> groq-qwen38-27b -> gemini-flash-lite -> eh-gpt-4.1 (x3) -> guest-mistral-1t -> or-muse-ember-1.1 (x3) -> rw-gemma4-26b -> bl-qwen3.7-flash -> guest-step-5 -> cf-llama-3.3-70b",
             VISION_COPILOT: "nvidia/nemotron-3.5-super-vl-120b-a12b (VIP)",
             LIVE_RESEARCHER: "tavily-ai-search (VIP)",
             IMAGE_STUDIO: "cf-flux-1-schnell (10k free neurons/day)",
@@ -365,6 +370,7 @@ export default {
             cantrust_keys: splitKeys(env.CANTRUST_API_KEY).length,
             groq_keys: splitKeys(env.GROQ_API_KEY).length,
             nvidia_keys: splitKeys(env.NVIDIA_API_KEY).length,
+            guest_nvidia_keys: splitKeys(env.GUEST_NVIDIA_API_KEY).length,
             unorouter_keys: splitKeys(env.UNOROUTER_API_KEY).length,
             gemini_keys: splitKeys(env.GEMINI_API_KEY).length,
             zai_keys: splitKeys(env.ZAI_API_KEY).length,
