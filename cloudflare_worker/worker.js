@@ -43,6 +43,7 @@ function classifyAgentRole(messages, chip) {
 
 function buildAgentRoster(role, env) {
   const ct = String(env.CANTRUST_API_KEY || "").trim();
+  const uno = String(env.UNOROUTER_API_KEY || "").trim();
   const nv = String(env.NVIDIA_API_KEY || "").trim();
   const gq = String(env.GROQ_API_KEY || "").trim();
   const zai = String(env.ZAI_API_KEY || "").trim();
@@ -50,6 +51,7 @@ function buildAgentRoster(role, env) {
   const or = String(env.OPENROUTER_API_KEY || "").trim();
 
   const CT_URL = "https://api.cantrustai.xyz/v1/chat/completions";
+  const UNO_URL = "https://api.unorouter.com/v1/chat/completions";
   const NV_URL = "https://integrate.api.nvidia.com/v1/chat/completions";
   const GQ_URL = "https://api.groq.com/openai/v1/chat/completions";
   const ZAI_URL = "https://api.z.ai/api/paas/v4/chat/completions";
@@ -137,7 +139,13 @@ function buildAgentRoster(role, env) {
     }
   }
 
-  // Universal overflow shield (only verified 0-TL live free models — ZERO 402s!)
+  // Universal overflow shield (only verified 0-TL live free models — ZERO 402s/403s!)
+  if (uno) {
+    roster.push(
+      { name: "uno-gemini-3.6-flash", url: UNO_URL, key: uno, model: "gemini-3.6-flash:free", timeoutMs: 10000 },
+      { name: "uno-gpt-6-free", url: UNO_URL, key: uno, model: "gpt-6:free", timeoutMs: 10000 }
+    );
+  }
   if (zai) {
     roster.push({ name: "zai-glm-4.7-flash", url: ZAI_URL, key: zai, model: "glm-4.7-flash", timeoutMs: 9000 });
   }
@@ -205,6 +213,7 @@ export default {
           },
           providers: {
             cantrust_frontier: Boolean(env.CANTRUST_API_KEY),
+            unorouter_free: Boolean(env.UNOROUTER_API_KEY),
             nvidia_nim: Boolean(env.NVIDIA_API_KEY),
             groq: Boolean(env.GROQ_API_KEY),
             zai_glm: Boolean(env.ZAI_API_KEY),
