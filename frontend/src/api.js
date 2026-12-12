@@ -1952,7 +1952,11 @@ export async function sendStandaloneMobileAI(userText, history = [], chipMode = 
   } catch {}
 
   const personaSys = buildMobileChipPersona(activeChip, false);
-  const finalUserPrompt = `${userText}${localRag}${deepWebContext}`;
+  const is3dRequest = /(3d model|3d tasarla|3d çiz|3d sahne|3 boyutlu model)/.test(low);
+  const threeDDirective = is3dRequest
+    ? "\n[3D STÜDYO MODU]: Tek dosya, dokunmatikle 360° döndürülebilen, neon ışıklı, eksiksiz bir Three.js (CDN: https://unpkg.com/three@0.160.0/build/three.min.js) HTML sahnesi yaz (```html ... ``` içinde). Sağ üst köşeye çalışan bir '.OBJ İndir' butonu koy. Kullanıcı sohbetten '▶ Çalıştır' diyerek anında 360° inceleyebilsin."
+    : "";
+  const finalUserPrompt = `${userText}${threeDDirective}${localRag}${deepWebContext}`;
 
   // 3.9 ZERO-API-KEY ON-DEVICE HERETIC 4B GGUF / LOCAL ENGINE (Used automatically when OFFLINE OR when user enables 'Yerel Öncelik' for 100% uncensored local mode!)
   const offlineNow = typeof navigator !== "undefined" && navigator.onLine === false;
@@ -2448,7 +2452,7 @@ export async function fetchStandaloneHoloRoute(destination, origin = "", profile
 }
 
 export const DEFAULT_SUPER_BRAIN_URL = "https://aegis-super-brain.aegis-os-riot.workers.dev";
-export const APP_CLIENT_VERSION = "53.0.0";
+export const APP_CLIENT_VERSION = "54.0.0";
 export const GITHUB_REPO = "berkekarabulut19-collab/vector-os";
 
 export async function checkGitHubUpdate() {

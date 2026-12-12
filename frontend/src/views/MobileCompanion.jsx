@@ -262,7 +262,7 @@ export default function MobileCompanion({
         maxWidth: "100vw",
         overflow: "hidden",
         display: "grid",
-        gridTemplateRows: "56px minmax(0, 1fr) 56px",
+        gridTemplateRows: "56px minmax(0, 1fr) 74px",
         position: "relative",
       }}
     >
@@ -452,17 +452,17 @@ export default function MobileCompanion({
 
             {/* Clean 4-Pill Luxury Quick Actions Strip */}
             <div style={{ display: "grid", gridTemplateColumns: "repeat(4, minmax(0, 1fr))", gap: 6, width: "100%", flexShrink: 0 }}>
-              <button type="button" className="hud-btn" style={{ padding: "7px 4px", fontSize: 10, borderRadius: 14 }} onClick={() => { buzz(); onOpenCameraVisor?.(); }}>
+              <button type="button" className="hud-btn" style={{ padding: "8px 4px", fontSize: 10, borderRadius: 16 }} onClick={() => { buzz(); onOpenCameraVisor?.(); }}>
                 📷 120B
               </button>
-              <button type="button" className="hud-btn" style={{ padding: "7px 4px", fontSize: 10, borderRadius: 14 }} onClick={() => { buzz(); setTab("chat"); setInput("ekip çöz: "); }}>
+              <button type="button" className="hud-btn" style={{ padding: "8px 4px", fontSize: 10, borderRadius: 16 }} onClick={() => { buzz(); setTab("chat"); setInput("3d model yap: "); }}>
+                🧊 3D
+              </button>
+              <button type="button" className="hud-btn" style={{ padding: "8px 4px", fontSize: 10, borderRadius: 16 }} onClick={() => { buzz(); setTab("chat"); setInput("ekip çöz: "); }}>
                 🛡️ Ekip
               </button>
-              <button type="button" className="hud-btn" style={{ padding: "7px 4px", fontSize: 10, borderRadius: 14 }} onClick={() => { buzz(); setTab("chat"); onSendCommand?.("oyunda takılma var çöz", "mobile"); }}>
+              <button type="button" className="hud-btn" style={{ padding: "8px 4px", fontSize: 10, borderRadius: 16 }} onClick={() => { buzz(); setTab("chat"); onSendCommand?.("oyunda takılma var çöz", "mobile"); }}>
                 ⚡ Oyun
-              </button>
-              <button type="button" className="hud-btn" style={{ padding: "7px 4px", fontSize: 10, borderRadius: 14 }} onClick={() => { buzz(); onOpenInterpreter?.(); }}>
-                🌐 Çeviri
               </button>
             </div>
 
@@ -1083,49 +1083,66 @@ export default function MobileCompanion({
         )}
       </main>
 
-      {/* Zero-Drift 5-Tab Bottom Nav */}
+      {/* v54.0 Floating Glass Island Dock */}
       <nav
         style={{
-          display: "grid",
-          gridTemplateColumns: "repeat(5, minmax(0, 1fr))",
-          borderTop: "1px solid var(--border-hud)",
-          background: "rgba(1, 10, 10, 0.96)",
-          paddingBottom: "env(safe-area-inset-bottom, 0px)",
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "center",
+          padding: "4px 14px calc(10px + env(safe-area-inset-bottom, 0px))",
         }}
       >
-        {[
-          { id: "voice", label: "LIVE", icon: Mic },
-          { id: "chat", label: "Sohbet", icon: MessageSquare },
-          { id: "screen", label: "PC Ekran", icon: Monitor },
-          { id: "browser", label: "Tarayıcı", icon: Globe },
-          { id: "apps", label: "Kontrol", icon: Power },
-        ].map(({ id, label, icon: Icon }) => {
-          const active = tab === id;
-          return (
-            <button
-              key={id}
-              onClick={() => setTab(id)}
-              style={{
-                background: active ? "var(--accent-glow)" : "transparent",
-                border: "none",
-                borderTop: active ? "2px solid var(--cyan)" : "2px solid transparent",
-                color: active ? "var(--cyan)" : "var(--text-dim)",
-                display: "flex",
-                flexDirection: "column",
-                alignItems: "center",
-                justifyContent: "center",
-                gap: 3,
-                fontSize: 10.5,
-                fontWeight: 700,
-                cursor: "pointer",
-                minWidth: 0,
-              }}
-            >
-              <Icon size={17} />
-              <span style={{ whiteSpace: "nowrap" }}>{label}</span>
-            </button>
-          );
-        })}
+        <div
+          style={{
+            width: "100%",
+            maxWidth: 380,
+            display: "grid",
+            gridTemplateColumns: "repeat(4, minmax(0, 1fr))",
+            gap: 4,
+            padding: 5,
+            borderRadius: 999,
+            background: "rgba(6, 10, 20, 0.88)",
+            border: "1px solid var(--border-hud)",
+            boxShadow: "0 12px 32px rgba(0,0,0,0.72), 0 0 24px var(--accent-glow), inset 0 1px 0 rgba(255,255,255,0.08)",
+          }}
+        >
+          {[
+            { id: "voice", label: "Çekirdek", icon: Mic },
+            { id: "chat", label: "Sohbet", icon: MessageSquare },
+            { id: "screen", label: "PC", icon: Monitor },
+            { id: "apps", label: "Merkez", icon: SlidersHorizontal },
+          ].map(({ id, label, icon: Icon }) => {
+            const active = tab === id;
+            return (
+              <button
+                key={id}
+                onClick={() => {
+                  buzz();
+                  setTab(id);
+                }}
+                style={{
+                  background: active ? "var(--accent-glow)" : "transparent",
+                  border: active ? "1px solid var(--border-bright)" : "1px solid transparent",
+                  borderRadius: 999,
+                  color: active ? "var(--text-bright)" : "var(--text-dim)",
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "center",
+                  gap: 5,
+                  padding: "9px 6px",
+                  fontSize: 10.5,
+                  fontWeight: 700,
+                  cursor: "pointer",
+                  transition: "all 0.2s cubic-bezier(0.22, 1, 0.36, 1)",
+                  minWidth: 0,
+                }}
+              >
+                <Icon size={15} />
+                <span style={{ whiteSpace: "nowrap" }}>{label}</span>
+              </button>
+            );
+          })}
+        </div>
       </nav>
     </div>
   );
