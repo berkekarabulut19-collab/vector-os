@@ -220,30 +220,29 @@ function buildAgentRoster(role, env, isVip = false) {
     pushPool("gq", gqKeys, "groq-120b", GQ_URL, "openai/gpt-oss-120b", 8000);
     pushPool("sb", sbKeys, "samba-gemma-4-31b", SB_URL, "gemma-4-31B-it", 9000);
   } else if (role === "VOID_STRIKER") {
-    pushPool("ct_paid", ctKeys, "grok-4.7", CT_URL, "x-ai/grok-4.7", 8500, null, true);
     pushPool("gq", gqKeys, "groq-qwen38-27b", GQ_URL, "qwen/qwen3.8-27b", 7000);
-    pushPool("gq", gqKeys, "groq-120b", GQ_URL, "openai/gpt-oss-120b", 7500);
     pushPool("ct_free", ctKeys, "ct-claude-haiku-5.5", CT_URL, "anthropic/claude-haiku-5.5", 7500);
-    pushPool("ct_free", ctKeys, "ct-deepseek-v4-flash", CT_URL, "deepseek/deepseek-v4-flash", 7000);
+    pushPool("gq", gqKeys, "groq-120b", GQ_URL, "openai/gpt-oss-120b", 7500);
     pushPool("gm", gmKeys, "gemini-flash-lite", GM_URL, "gemini-flash-lite-latest", 7000);
+    pushPool("or", orKeys, "or-muse-ember-1.1", OR_URL, "meta/muse-ember-1.1:free", 9000);
     pushPool("zai", zaiKeys, "zai-glm-4.7-flash", ZAI_URL, "glm-4.7-flash", 8500, { thinking: { type: "disabled" } });
     pushPool("nv", nvKeys, "nemotron-550b", NV_URL, "nvidia/nemotron-3-ultra-550b-a55b", 9000);
     pushPool("sb", sbKeys, "samba-gemma-4-31b", SB_URL, "gemma-4-31B-it", 9000);
-    pushPool("or", orKeys, "or-muse-ember-1.1", OR_URL, "meta/muse-ember-1.1:free", 9000);
+    pushPool("ct_free", ctKeys, "ct-deepseek-v4-flash", CT_URL, "deepseek/deepseek-v4-flash", 7000);
+    pushPool("ct_paid", ctKeys, "grok-4.7", CT_URL, "x-ai/grok-4.7", 8500, null, true);
   } else {
-    pushPool("ct_paid", ctKeys, "claude-sonnet-5.5", CT_URL, "anthropic/claude-sonnet-5.5", 8000, null, true);
+    // Casual VIP Chat: strictly 0-credit-burn natural Turkish vaults first (preserves Opus/Sonnet/GPT-6.1 for coding & analysis!)
     pushPool("ct_free", ctKeys, "ct-claude-haiku-5.5", CT_URL, "anthropic/claude-haiku-5.5", 8000);
-    pushPool("ct_paid", ctKeys, "claude-opus-5.5", CT_URL, "anthropic/claude-opus-5.5", 9000, null, true);
-    pushPool("ct_paid", ctKeys, "gpt-6.1-sol", CT_URL, "openai/gpt-6.1-sol", 8500, null, true);
     pushPool("gq", gqKeys, "groq-qwen38-27b", GQ_URL, "qwen/qwen3.8-27b", 7000);
     pushPool("gm", gmKeys, "gemini-flash-lite", GM_URL, "gemini-flash-lite-latest", 7500);
-    pushPool("nv", nvKeys, "nemotron-550b", NV_URL, "nvidia/nemotron-3-ultra-550b-a55b", 9000);
+    pushPool("gq", gqKeys, "groq-120b", GQ_URL, "openai/gpt-oss-120b", 7500);
     pushPool("or", orKeys, "or-muse-ember-1.1", OR_URL, "meta/muse-ember-1.1:free", 9000);
+    pushPool("bl", blKeys, "bl-qwen3.7-flash", BL_URL, "qwen/qwen3.7-flash:free", 8500);
     pushPool("zai", zaiKeys, "zai-glm-4.5-flash", ZAI_URL, "glm-4.5-flash", 8500, { thinking: { type: "disabled" } });
     pushPool("uno", unoKeys, "uno-gemini-3.6-flash", UNO_URL, "gemini-3.6-flash:free", 9000);
     pushPool("sb", sbKeys, "samba-gemma-4-31b", SB_URL, "gemma-4-31B-it", 9000);
-    pushPool("bl", blKeys, "bl-qwen3.7-flash", BL_URL, "qwen/qwen3.7-flash:free", 8500);
     pushPool("ct_free", ctKeys, "ct-deepseek-v4-flash", CT_URL, "deepseek/deepseek-v4-flash", 7000);
+    pushPool("nv", nvKeys, "nemotron-550b", NV_URL, "nvidia/nemotron-3-ultra-550b-a55b", 9000);
   }
   return roster.filter((ag) => !isVaultCooling(ag.vault));
 }
@@ -328,14 +327,14 @@ export default {
       return new Response(
         JSON.stringify({
           ok: true,
-          service: "A.E.G.I.S. Super-Brain v12 (10-Vault Anti-Drift Turkish + VIP/Guest Lock)",
+          service: "A.E.G.I.S. Super-Brain v12.1 (Zero-Credit-Burn Chat + 10-Vault VIP/Guest Lock)",
           vip_lock_enabled: Boolean(String(env.AEGIS_VIP_KEY || "").trim()),
           caller_tier: tier,
           agents: {
             CODE_ARCHITECT: "claude-opus-5.5 -> claude-sonnet-5.5 -> gpt-6.1-sol -> mistral-large-4-1t -> nemotron-550b",
             DEEP_ANALYST: "claude-opus-5.5 -> gpt-6.1-sol -> claude-sonnet-5.5 -> nemotron-550b -> step-5-preview",
-            VOID_STRIKER: "grok-4.7 -> groq-qwen38-27b -> groq-120b -> ct-claude-haiku-5.5",
-            FAST_CONVERSATIONALIST: "claude-sonnet-5.5 -> ct-claude-haiku-5.5 -> claude-opus-5.5 -> gpt-6.1-sol -> groq-qwen38-27b",
+            VOID_STRIKER: "groq-qwen38-27b -> ct-claude-haiku-5.5 -> groq-120b -> gemini-flash-lite",
+            FAST_CONVERSATIONALIST: "ct-claude-haiku-5.5 (0-kredi) -> groq-qwen38-27b -> gemini-flash-lite -> groq-120b -> or-muse-ember-1.1 (x3)",
             GUEST_FREE_POOL: "ct-claude-haiku-5.5 -> groq-qwen38-27b -> gemini-flash-lite -> or-muse-ember-1.1 (x3) -> bl-qwen3.7-flash -> zai-glm-4.5-flash -> samba-gemma-4-31b -> cf-llama-3.3-70b",
             VISION_COPILOT: "nvidia/nemotron-3.5-super-vl-120b-a12b (VIP)",
             LIVE_RESEARCHER: "tavily-ai-search (VIP)",
@@ -434,9 +433,9 @@ export default {
 
     // AGENT 7: AUDIO_SCRIBE (Groq Whisper Large v3 Turbo with multi-key failover + guest rate limit)
     if (request.method === "POST" && url.pathname === "/v1/audio/transcribe") {
-      if (!isVip && !(await checkGuestRateLimit(request, 5, 60000))) {
+      if (!isVip && !(await checkGuestRateLimit(request, 20, 60000))) {
         return new Response(
-          JSON.stringify({ ok: false, tier: "guest", error: "Misafir hız limiti aşıldı (dakikada 5 istek). Lütfen biraz bekleyin." }),
+          JSON.stringify({ ok: false, tier: "guest", error: "Misafir hız limiti aşıldı (dakikada 20 istek). Lütfen biraz bekleyin." }),
           { status: 429, headers: { ...CORS_HEADERS, "Content-Type": "application/json", "X-Aegis-Tier": "guest" } }
         );
       }
@@ -532,9 +531,9 @@ export default {
 
     // AGENTS 1-4: VIP/GUEST DUAL-TIER CHAT & SSE STREAMING ORCHESTRATOR
     if (request.method === "POST") {
-      if (!isVip && !(await checkGuestRateLimit(request, 5, 60000))) {
+      if (!isVip && !(await checkGuestRateLimit(request, 20, 60000))) {
         return new Response(
-          JSON.stringify({ ok: false, tier: "guest", error: "Misafir hız limiti aşıldı (dakikada 5 istek). Lütfen biraz bekleyin." }),
+          JSON.stringify({ ok: false, tier: "guest", error: "Misafir hız limiti aşıldı (dakikada 20 istek). Lütfen biraz bekleyin." }),
           { status: 429, headers: { ...CORS_HEADERS, "Content-Type": "application/json", "X-Aegis-Tier": "guest" } }
         );
       }
