@@ -42,12 +42,14 @@ function classifyAgentRole(messages, chip) {
 }
 
 function buildAgentRoster(role, env) {
+  const ct = String(env.CANTRUST_API_KEY || "").trim();
   const nv = String(env.NVIDIA_API_KEY || "").trim();
   const gq = String(env.GROQ_API_KEY || "").trim();
   const zai = String(env.ZAI_API_KEY || "").trim();
   const sf = String(env.SILICONFLOW_API_KEY || "").trim();
   const or = String(env.OPENROUTER_API_KEY || "").trim();
 
+  const CT_URL = "https://api.cantrustai.xyz/v1/chat/completions";
   const NV_URL = "https://integrate.api.nvidia.com/v1/chat/completions";
   const GQ_URL = "https://api.groq.com/openai/v1/chat/completions";
   const ZAI_URL = "https://api.z.ai/api/paas/v4/chat/completions";
@@ -56,6 +58,13 @@ function buildAgentRoster(role, env) {
 
   const roster = [];
   if (role === "CODE_ARCHITECT") {
+    if (ct) {
+      roster.push(
+        { name: "claude-sonnet-5.5", url: CT_URL, key: ct, model: "anthropic/claude-sonnet-5.5", timeoutMs: 9000 },
+        { name: "claude-opus-5.5", url: CT_URL, key: ct, model: "anthropic/claude-opus-5.5", timeoutMs: 11000 },
+        { name: "deepseek-v4-pro", url: CT_URL, key: ct, model: "deepseek/deepseek-v4-pro", timeoutMs: 10000 }
+      );
+    }
     if (nv) {
       roster.push(
         { name: "mistral-large-4-1t", url: NV_URL, key: nv, model: "mistralai/mistral-large-4-1t-a52b", timeoutMs: 8000 },
@@ -70,20 +79,30 @@ function buildAgentRoster(role, env) {
       );
     }
   } else if (role === "DEEP_ANALYST") {
+    if (ct) {
+      roster.push(
+        { name: "gpt-6.1-sol", url: CT_URL, key: ct, model: "openai/gpt-6.1-sol", timeoutMs: 10000 },
+        { name: "claude-opus-5.5", url: CT_URL, key: ct, model: "anthropic/claude-opus-5.5", timeoutMs: 11000 },
+        { name: "deepseek-v4-pro", url: CT_URL, key: ct, model: "deepseek/deepseek-v4-pro", timeoutMs: 10000 }
+      );
+    }
     if (nv) {
       roster.push(
         { name: "nemotron-550b", url: NV_URL, key: nv, model: "nvidia/nemotron-3-ultra-550b-a55b", timeoutMs: 10000 },
-        { name: "step-5-preview", url: NV_URL, key: nv, model: "stepfun-ai/step-5-preview", timeoutMs: 8000 },
-        { name: "mistral-large-4-1t", url: NV_URL, key: nv, model: "mistralai/mistral-large-4-1t-a52b", timeoutMs: 8000 }
+        { name: "step-5-preview", url: NV_URL, key: nv, model: "stepfun-ai/step-5-preview", timeoutMs: 8000 }
       );
     }
     if (gq) {
       roster.push(
-        { name: "groq-120b", url: GQ_URL, key: gq, model: "openai/gpt-oss-120b", timeoutMs: 9000 },
-        { name: "groq-qwen38-27b", url: GQ_URL, key: gq, model: "qwen/qwen3.8-27b", timeoutMs: 9000 }
+        { name: "groq-120b", url: GQ_URL, key: gq, model: "openai/gpt-oss-120b", timeoutMs: 9000 }
       );
     }
   } else if (role === "VOID_STRIKER") {
+    if (ct) {
+      roster.push(
+        { name: "grok-4.7", url: CT_URL, key: ct, model: "x-ai/grok-4.7", timeoutMs: 9000 }
+      );
+    }
     if (gq) {
       roster.push(
         { name: "groq-qwen38-27b", url: GQ_URL, key: gq, model: "qwen/qwen3.8-27b", timeoutMs: 8000 },
@@ -92,12 +111,17 @@ function buildAgentRoster(role, env) {
     }
     if (nv) {
       roster.push(
-        { name: "nemotron-550b", url: NV_URL, key: nv, model: "nvidia/nemotron-3-ultra-550b-a55b", timeoutMs: 10000 },
-        { name: "minimax-m31-flash", url: NV_URL, key: nv, model: "minimaxai/minimax-m3.1-flash", timeoutMs: 8000 }
+        { name: "nemotron-550b", url: NV_URL, key: nv, model: "nvidia/nemotron-3-ultra-550b-a55b", timeoutMs: 10000 }
       );
     }
   } else {
     // FAST_CONVERSATIONALIST
+    if (ct) {
+      roster.push(
+        { name: "claude-sonnet-5.5", url: CT_URL, key: ct, model: "anthropic/claude-sonnet-5.5", timeoutMs: 8000 },
+        { name: "gpt-6.1-sol", url: CT_URL, key: ct, model: "openai/gpt-6.1-sol", timeoutMs: 9000 }
+      );
+    }
     if (nv) {
       roster.push(
         { name: "nemotron-550b", url: NV_URL, key: nv, model: "nvidia/nemotron-3-ultra-550b-a55b", timeoutMs: 9000 },
@@ -169,17 +193,18 @@ export default {
       return new Response(
         JSON.stringify({
           ok: true,
-          service: "A.E.G.I.S. Super-Brain v6 (Conflict-Free 7-Agent Specialist Orchestrator)",
+          service: "A.E.G.I.S. Super-Brain v7 (God-Tier: Claude 5.5 + GPT-6.1 + Grok 4.7 + DeepSeek V4 Pro + 1T Mistral + 550B Nemotron + Tavily + 120B Vision)",
           agents: {
-            CODE_ARCHITECT: "mistral-large-4-1t (1T) -> step-5-preview -> nemotron-550b",
-            DEEP_ANALYST: "nemotron-550b -> step-5-preview -> groq-120b",
-            VOID_STRIKER: "groq-qwen38-27b (0.26s) -> nemotron-550b",
-            FAST_CONVERSATIONALIST: "nemotron-550b -> minimax-m31-flash -> groq-qwen38-27b",
+            CODE_ARCHITECT: "claude-sonnet-5.5 -> claude-opus-5.5 -> deepseek-v4-pro -> mistral-large-4-1t",
+            DEEP_ANALYST: "gpt-6.1-sol -> claude-opus-5.5 -> nemotron-550b",
+            VOID_STRIKER: "grok-4.7 -> groq-qwen38-27b -> nemotron-550b",
+            FAST_CONVERSATIONALIST: "claude-sonnet-5.5 -> gpt-6.1-sol -> nemotron-550b",
             VISION_COPILOT: "nvidia/nemotron-3.5-super-vl-120b-a12b",
             LIVE_RESEARCHER: "tavily-ai-search",
             AUDIO_SCRIBE: "groq/whisper-large-v3-turbo",
           },
           providers: {
+            cantrust_frontier: Boolean(env.CANTRUST_API_KEY),
             nvidia_nim: Boolean(env.NVIDIA_API_KEY),
             groq: Boolean(env.GROQ_API_KEY),
             zai_glm: Boolean(env.ZAI_API_KEY),
@@ -279,13 +304,18 @@ export default {
         const b = await request.json();
         const task = String(b?.task || "").trim();
         if (!task) return new Response(JSON.stringify({ ok: false, error: "Empty task" }), { status: 400, headers: { ...CORS_HEADERS, "Content-Type": "application/json" } });
+        const ct = String(env.CANTRUST_API_KEY || "").trim();
         const nv = String(env.NVIDIA_API_KEY || "").trim();
         const gq = String(env.GROQ_API_KEY || "").trim();
 
-        const archAgent = nv
+        const archAgent = ct
+          ? { url: "https://api.cantrustai.xyz/v1/chat/completions", key: ct, model: "anthropic/claude-sonnet-5.5", timeoutMs: 14000 }
+          : nv
           ? { url: "https://integrate.api.nvidia.com/v1/chat/completions", key: nv, model: "nvidia/nemotron-3-ultra-550b-a55b", timeoutMs: 14000 }
           : { url: "https://api.groq.com/openai/v1/chat/completions", key: gq, model: "openai/gpt-oss-120b", timeoutMs: 12000 };
-        const auditAgent = { url: "https://api.groq.com/openai/v1/chat/completions", key: gq, model: "qwen/qwen3.8-27b", timeoutMs: 12000 };
+        const auditAgent = ct
+          ? { url: "https://api.cantrustai.xyz/v1/chat/completions", key: ct, model: "openai/gpt-6.1-sol", timeoutMs: 14000 }
+          : { url: "https://api.groq.com/openai/v1/chat/completions", key: gq, model: "qwen/qwen3.8-27b", timeoutMs: 12000 };
 
         const draft = await callAgentOnce(archAgent, [
           { role: "system", content: "Sen A.E.G.I.S. Baş Mimarsın (550B). Görevi eksiksiz, çalışır ve net Türkçe çöz; kod gerekiyorsa tam kod yaz." },
