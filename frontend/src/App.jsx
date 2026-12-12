@@ -14,6 +14,7 @@ import {
   getWsBase,
   handleVipSlashCommand,
   isEmbeddedLocalOrigin,
+  isImageGenerationRequest,
   isNativeAndroid,
   loginWithPin,
   runStandaloneMobileClash,
@@ -23,6 +24,7 @@ import {
   setServerBase,
   setStoredToken,
   speakBrowserLocal,
+  tryGenerateFluxImage,
   tryLocalPhoneAction,
   voicePlayer,
 } from "./api.js";
@@ -592,6 +594,20 @@ export default function App() {
       if (vipRes?.handled) {
         setMessages((prev) => [...prev, { role: "assistant", text: vipRes.reply, mode: vipRes.mode }]);
         return;
+      }
+
+      // Universal Natural-Turkish FLUX.1 Image Generator (works both PC-online & offline!)
+      if (isImageGenerationRequest(text)) {
+        setAiState("thinking");
+        try {
+          const imgRes = await tryGenerateFluxImage(text, chip);
+          if (imgRes?.reply) {
+            setMessages((prev) => [...prev, { role: "assistant", text: imgRes.reply, mode: imgRes.mode }]);
+            setAiState("idle");
+            return;
+          }
+        } catch {}
+        setAiState("idle");
       }
 
       // Voice command to wake PC when PC is OFF!

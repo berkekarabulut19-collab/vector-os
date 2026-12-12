@@ -1766,6 +1766,73 @@ function formatInChipVoice(chip, rawFact, kind = "info") {
   return `${rawFact} efendim.`;
 }
 
+export function isImageGenerationRequest(userText) {
+  return Boolean(extractImagePromptFromText(userText));
+}
+
+function extractImagePromptFromText(userText) {
+  const raw = String(userText || "").trim();
+  const low = raw.replace(/İ/g, "i").replace(/I/g, "ı").toLowerCase().trim();
+  if (!low || /(3d|üç boyutlu|3 boyutlu|html|site yap|web sitesi|kod yaz|oyun yap|python|javascript|three\.js)/.test(low)) {
+    return "";
+  }
+  const mPrefix = low.match(/^(?:bana\s+)?(?:bir\s+)?(?:resim|resmi|görsel|görseli|duvar kağıdı|fotoğraf|fotoğrafı|foto|karakter|karakteri|logo|logosu)\s*(?:çiz|yap|üret|oluştur|tasarla|hazırla)[:\s]+(.+)$/);
+  if (mPrefix) {
+    const startIdx = low.lastIndexOf(mPrefix[1]);
+    return (startIdx >= 0 ? raw.slice(startIdx) : mPrefix[1]).replace(/^(?:bana|bir|lütfen)\s+/i, "").replace(/[?!.,]+$/, "").trim();
+  }
+  const mSuffix = low.match(/^(?:bana\s+)?(?:bir\s+)?(.+?)\s+(?:resmi(?:ni)?|resim|görseli(?:ni)?|görsel|duvar kağıdı(?:nı)?|fotoğrafı(?:nı)?|fotoğraf|foto|logosu(?:nu)?|logo|karakteri(?:ni)?|karakter)\s*(?:çiz|yap|üret|oluştur|tasarla|hazırla)(?:\s+mısın|\s+lütfen|\s+kral|\s+knk)?[?!.,]*$/);
+  if (mSuffix) {
+    const clean = mSuffix[1].replace(/^(?:bana|bir|lütfen)\s+/i, "").trim();
+    if (clean.length >= 2) return clean;
+  }
+  if (!/(harita|rota|grafik|şema|diyagram|sınır|çizgi)/.test(low)) {
+    const mDraw = low.match(/^(?:bana\s+)?(?:bir\s+)?(.{3,90}?)\s+(?:çiz|resmet)(?:\s+mısın|\s+lütfen|\s+kral|\s+knk)?[?!.,]*$/);
+    if (mDraw) {
+      const clean = mDraw[1].replace(/^(?:bana|bir|lütfen)\s+/i, "").trim();
+      if (clean.length >= 2) return clean;
+    }
+  }
+  return "";
+}
+
+export async function tryGenerateFluxImage(userText, chipMode = "jarvis") {
+  const promptTxt = extractImagePromptFromText(userText);
+  if (!promptTxt || promptTxt.length < 2) return null;
+  const activeChip = String(chipMode || "jarvis").toLowerCase();
+  const styledPrompt = `${promptTxt}, ultra detailed, cinematic lighting, 8k`;
+  try {
+    const ctrl = new AbortController();
+    const tid = setTimeout(() => ctrl.abort(), 22000);
+    const rImg = await fetch(`${getSuperBrainBaseUrl()}/v1/image`, {
+      method: "POST",
+      headers: getSuperBrainHeaders(),
+      signal: ctrl.signal,
+      body: JSON.stringify({ prompt: styledPrompt }),
+    });
+    clearTimeout(tid);
+    if (rImg.ok) {
+      const dImg = await rImg.json();
+      if (dImg?.ok && dImg?.image) {
+        return {
+          ok: true,
+          engine: "FLUX.1",
+          reply: `${formatInChipVoice(activeChip, `"${promptTxt}" görselini FLUX.1 motoruyla ürettim, aşağıdan tek tıkla kaydedebilirsin.`, "info")}\n[[IMG:${dImg.image}]]`,
+          mode: `mobile-flux-image-${activeChip}`,
+        };
+      }
+    }
+  } catch {}
+  const seed = Math.floor(Math.random() * 999999);
+  const imgUrl = `https://image.pollinations.ai/prompt/${encodeURIComponent(styledPrompt)}?width=1024&height=1024&nologo=true&seed=${seed}`;
+  return {
+    ok: true,
+    engine: "Pollinations",
+    reply: `${formatInChipVoice(activeChip, `"${promptTxt}" görselini ürettim, aşağıdan tek tıkla kaydedebilirsin.`, "info")}\n[[IMG:${imgUrl}]]`,
+    mode: `mobile-image-${activeChip}`,
+  };
+}
+
 function sanitizeHistoryForLLM(history, currentUserText = "", limit = 24) {
   if (!Array.isArray(history) || !history.length) return [];
   const items = history.slice(-limit).map((m) => {
@@ -1898,36 +1965,9 @@ export async function sendStandaloneMobileAI(userText, history = [], chipMode = 
   }
 
   // 0.08 Real FLUX.1 AI Image & Character Generator + Pollinations Fallback (renders directly inside chat!)
-  const mImg = low.match(/^(?:bana\s+)?(?:resim|görsel|duvar kağıdı|fotoğraf|karakter|logo)\s*(?:çiz|yap|üret|oluştur|tasarla)[:\s]+(.+)$/);
-  if (mImg) {
-    const promptTxt = userText.slice(userText.length - mImg[1].length).trim();
-    const styledPrompt = `${promptTxt}, ultra detailed, cinematic lighting, 8k`;
-    try {
-      const ctrl = new AbortController();
-      const tid = setTimeout(() => ctrl.abort(), 20000);
-      const rImg = await fetch(`${getSuperBrainBaseUrl()}/v1/image`, {
-        method: "POST",
-        headers: getSuperBrainHeaders(),
-        signal: ctrl.signal,
-        body: JSON.stringify({ prompt: styledPrompt }),
-      });
-      clearTimeout(tid);
-      if (rImg.ok) {
-        const dImg = await rImg.json();
-        if (dImg?.ok && dImg?.image) {
-          return {
-            reply: `${formatInChipVoice(activeChip, `"${promptTxt}" görselini FLUX.1 motoruyla ürettim, aşağıdan tek tıkla kaydedebilirsin.`, "info")}\n[[IMG:${dImg.image}]]`,
-            mode: `mobile-flux-image-${activeChip}`,
-          };
-        }
-      }
-    } catch {}
-    const seed = Math.floor(Math.random() * 999999);
-    const imgUrl = `https://image.pollinations.ai/prompt/${encodeURIComponent(styledPrompt)}?width=1024&height=1024&nologo=true&seed=${seed}`;
-    return {
-      reply: `${formatInChipVoice(activeChip, `"${promptTxt}" görselini ürettim, aşağıdan tek tıkla kaydedebilirsin.`, "info")}\n[[IMG:${imgUrl}]]`,
-      mode: `mobile-image-${activeChip}`,
-    };
+  const imgRes = await tryGenerateFluxImage(userText, activeChip);
+  if (imgRes) {
+    return { reply: imgRes.reply, mode: imgRes.mode };
   }
 
   // 0.1 Natural Turkish Casual Greeting / Identity Fast-Path (NEVER gets hijacked by news/Wikipedia or 503 hiccups!)
@@ -2609,7 +2649,7 @@ export async function fetchStandaloneHoloRoute(destination, origin = "", profile
 }
 
 export const DEFAULT_SUPER_BRAIN_URL = "https://aegis-super-brain.aegis-os-riot.workers.dev";
-export const APP_CLIENT_VERSION = "59.0.0";
+export const APP_CLIENT_VERSION = "60.0.0";
 export const GITHUB_REPO = "berkekarabulut19-collab/vector-os";
 
 export async function checkGitHubUpdate() {
