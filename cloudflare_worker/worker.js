@@ -132,12 +132,64 @@ export default {
       );
     }
 
+    if (request.method === "POST" && url.pathname === "/v1/audio/transcribe") {
+      try {
+        const groqKey = String(env.GROQ_API_KEY || "").trim();
+        if (!groqKey) return new Response(JSON.stringify({ ok: false, error: "No audio key" }), { status: 503, headers: { ...CORS_HEADERS, "Content-Type": "application/json" } });
+        const form = await request.formData();
+        form.set("model", "whisper-large-v3-turbo");
+        if (!form.get("language")) form.set("language", "tr");
+        const r = await fetch("https://api.groq.com/openai/v1/audio/transcriptions", {
+          method: "POST",
+          headers: { Authorization: `Bearer ${groqKey}`, "User-Agent": "Mozilla/5.0 (compatible; AEGIS-OS/50)" },
+          body: form,
+        });
+        const txt = await r.text();
+        return new Response(txt, { status: r.status, headers: { ...CORS_HEADERS, "Content-Type": "application/json" } });
+      } catch (e) {
+        return new Response(JSON.stringify({ ok: false, error: String(e?.message || e) }), { status: 400, headers: { ...CORS_HEADERS, "Content-Type": "application/json" } });
+      }
+    }
+
     if (request.method === "POST") {
       try {
         const body = await request.json();
         const messages = Array.isArray(body?.messages) ? body.messages : [];
         const temp = Number(body?.temperature ?? 0.7);
         const chip = String(body?.chip || request.headers.get("X-Aegis-Chip") || "jarvis").toLowerCase();
+        const wantStream = Boolean(body?.stream);
+        const groqKey = String(env.GROQ_API_KEY || "").trim();
+
+        // Real-Time SSE Streaming Mode (0.3s first token -> instant sentence-1 TTS!)
+        if (wantStream && groqKey) {
+          const streamModels = chip === "ultron"
+            ? ["qwen/qwen3.8-27b", "openai/gpt-oss-120b", "openai/gpt-oss-20b"]
+            : ["openai/gpt-oss-120b", "qwen/qwen3.8-27b", "openai/gpt-oss-20b"];
+          for (const mdl of streamModels) {
+            try {
+              const r = await fetch("https://api.groq.com/openai/v1/chat/completions", {
+                method: "POST",
+                headers: {
+                  "Content-Type": "application/json",
+                  Authorization: `Bearer ${groqKey}`,
+                  "User-Agent": "Mozilla/5.0 (compatible; AEGIS-OS/50)",
+                },
+                body: JSON.stringify({ model: mdl, messages, temperature: temp, max_tokens: 8192, stream: true }),
+              });
+              if (r.ok && r.body) {
+                return new Response(r.body, {
+                  status: 200,
+                  headers: {
+                    ...CORS_HEADERS,
+                    "Content-Type": "text/event-stream; charset=utf-8",
+                    "Cache-Control": "no-cache",
+                    "X-Aegis-Engine": mdl,
+                  },
+                });
+              }
+            } catch {}
+          }
+        }
 
         // Multi-Engine 120B Flagship Cascade:
         // - V.O.I.D. prioritizes Qwen 3.8 27B (sharp unfiltered Turkish) -> GPT-OSS 120B -> GPT-OSS 20B

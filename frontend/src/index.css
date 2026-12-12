@@ -1,54 +1,54 @@
-/* J.A.R.V.I.S. OS v6.0 — Concentric Teal (J.A.R.V.I.S.) & Amber-Orange (F.R.I.D.A.Y.) Dual-Chip Cinematic HUD */
+/* A.E.G.I.S. OS v50.0 — Obsidian Spatial Glass v2 & 3-Chip Quantum Motion Design */
 :root,
 body[data-chip="jarvis"] {
-  --bg-deep: #010a0a;
-  --bg-panel: rgba(3, 15, 15, 0.84);
-  --border-hud: rgba(0, 212, 192, 0.26);
-  --border-bright: rgba(0, 212, 192, 0.68);
-  --cyan: #00d4c0;
-  --azure: #00a89a;
-  --accent-glow: rgba(0, 212, 192, 0.14);
-  --grid-line: rgba(0, 212, 192, 0.038);
-  --emerald: #00ff88;
-  --amber: #ff9900;
-  --crimson: #ff3344;
-  --text-main: #c8f5f0;
-  --text-bright: #7dfff6;
-  --text-dim: #468a84;
+  --bg-deep: #020612;
+  --bg-panel: rgba(7, 15, 32, 0.82);
+  --border-hud: rgba(0, 240, 255, 0.24);
+  --border-bright: rgba(0, 240, 255, 0.78);
+  --cyan: #00f0ff;
+  --azure: #3b82f6;
+  --accent-glow: rgba(0, 240, 255, 0.16);
+  --grid-line: rgba(0, 240, 255, 0.04);
+  --emerald: #10ffb0;
+  --amber: #ffaa22;
+  --crimson: #ff2a55;
+  --text-main: #e6f9ff;
+  --text-bright: #a5f3fc;
+  --text-dim: #648ba8;
 }
 
 body[data-chip="friday"] {
-  --bg-deep: #0b0502;
-  --bg-panel: rgba(20, 9, 3, 0.86);
-  --border-hud: rgba(255, 115, 0, 0.30);
-  --border-bright: rgba(255, 145, 0, 0.78);
-  --cyan: #ff7b00;
-  --azure: #ff9900;
-  --accent-glow: rgba(255, 115, 0, 0.16);
-  --grid-line: rgba(255, 115, 0, 0.042);
-  --emerald: #00ff88;
-  --amber: #ffcc00;
-  --crimson: #ff3344;
-  --text-main: #ffe7cc;
-  --text-bright: #ffd099;
-  --text-dim: #a86b3a;
+  --bg-deep: #0c0503;
+  --bg-panel: rgba(26, 11, 5, 0.84);
+  --border-hud: rgba(255, 170, 34, 0.28);
+  --border-bright: rgba(255, 195, 70, 0.84);
+  --cyan: #ffaa22;
+  --azure: #ff5e3a;
+  --accent-glow: rgba(255, 155, 30, 0.18);
+  --grid-line: rgba(255, 155, 30, 0.045);
+  --emerald: #10ffb0;
+  --amber: #ffd166;
+  --crimson: #ff3355;
+  --text-main: #fff3e0;
+  --text-bright: #ffe0a3;
+  --text-dim: #b67d52;
 }
 
 body[data-chip="ultron"] {
-  --bg-deep: #090203;
-  --bg-panel: rgba(22, 4, 7, 0.88);
-  --border-hud: rgba(255, 30, 45, 0.36);
-  --border-bright: rgba(255, 55, 70, 0.85);
-  --cyan: #ff1e2d;
-  --azure: #ff4d5a;
-  --accent-glow: rgba(255, 24, 42, 0.20);
-  --grid-line: rgba(255, 30, 45, 0.048);
-  --emerald: #00ff88;
-  --amber: #ff6b00;
-  --crimson: #ff1e2d;
-  --text-main: #ffd6da;
-  --text-bright: #ff9aa2;
-  --text-dim: #a64b54;
+  --bg-deep: #090106;
+  --bg-panel: rgba(24, 3, 12, 0.88);
+  --border-hud: rgba(255, 26, 60, 0.36);
+  --border-bright: rgba(255, 65, 115, 0.88);
+  --cyan: #ff1a3c;
+  --azure: #c026d3;
+  --accent-glow: rgba(255, 20, 65, 0.24);
+  --grid-line: rgba(255, 26, 60, 0.05);
+  --emerald: #10ffb0;
+  --amber: #ff6b2b;
+  --crimson: #ff1a3c;
+  --text-main: #ffe0e9;
+  --text-bright: #ff99b8;
+  --text-dim: #a84d68;
 }
 
 * {
@@ -92,16 +92,27 @@ body[data-chip="ultron"] .hud-bg {
 }
 
 .hud-panel {
-  background: linear-gradient(165deg, var(--bg-panel) 0%, rgba(1, 8, 9, 0.92) 100%);
+  background: linear-gradient(155deg, var(--bg-panel) 0%, rgba(2, 6, 16, 0.94) 100%);
   border: 1px solid var(--border-hud);
-  backdrop-filter: blur(14px);
-  -webkit-backdrop-filter: blur(14px);
-  border-radius: 6px;
+  backdrop-filter: blur(18px) saturate(140%);
+  -webkit-backdrop-filter: blur(18px) saturate(140%);
+  border-radius: 18px;
   box-shadow:
-    0 10px 30px rgba(0, 0, 0, 0.55),
-    0 0 22px var(--accent-glow),
-    inset 0 1px 0 rgba(255, 255, 255, 0.05);
+    0 14px 38px rgba(0, 0, 0, 0.62),
+    0 0 28px var(--accent-glow),
+    inset 0 1px 0 rgba(255, 255, 255, 0.10);
   position: relative;
+  animation: aegisSpringIn 280ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@keyframes aegisSpringIn {
+  0% { opacity: 0; transform: translateY(10px) scale(0.97); }
+  100% { opacity: 1; transform: translateY(0) scale(1); }
+}
+
+@keyframes aegisFloat {
+  0%, 100% { transform: translateY(0px); }
+  50% { transform: translateY(-4px); }
 }
 
 /* Mobile 60fps GPU Lock: disable expensive WebView backdrop-filter readbacks & enable chip EMP flash */
@@ -109,43 +120,35 @@ body[data-chip="ultron"] .hud-bg {
   .hud-panel {
     backdrop-filter: none;
     -webkit-backdrop-filter: none;
-    background: linear-gradient(165deg, rgba(4, 16, 20, 0.95) 0%, rgba(1, 8, 12, 0.97) 100%);
+    background: linear-gradient(160deg, var(--bg-panel) 0%, rgba(2, 6, 14, 0.97) 100%);
   }
 }
 
 @keyframes chipEmpFlash {
-  0% { filter: brightness(1) saturate(1); }
-  25% { filter: brightness(1.55) contrast(1.28) hue-rotate(14deg); }
-  65% { filter: brightness(1.12) contrast(1.06); }
-  100% { filter: brightness(1) saturate(1); }
+  0% { filter: brightness(1) saturate(1); transform: scale(1); }
+  25% { filter: brightness(1.65) contrast(1.3) hue-rotate(16deg); transform: scale(1.012); }
+  65% { filter: brightness(1.12) contrast(1.06); transform: scale(0.998); }
+  100% { filter: brightness(1) saturate(1); transform: scale(1); }
 }
 
 body.chip-emp {
-  animation: chipEmpFlash 240ms cubic-bezier(0.22, 1, 0.36, 1);
+  animation: chipEmpFlash 280ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
-/* Signature Stark corner brackets */
-.hud-panel::before,
-.hud-panel::after {
+/* Spatial Glass top specular sheen */
+.hud-panel::before {
   content: "";
   position: absolute;
-  width: 10px;
-  height: 10px;
+  top: 0;
+  left: 16%;
+  right: 16%;
+  height: 1px;
   pointer-events: none;
-  border-color: var(--cyan);
+  background: linear-gradient(90deg, transparent, var(--cyan), transparent);
   opacity: 0.72;
 }
-.hud-panel::before {
-  top: -1px;
-  left: -1px;
-  border-top: 2px solid var(--cyan);
-  border-left: 2px solid var(--cyan);
-}
 .hud-panel::after {
-  bottom: -1px;
-  right: -1px;
-  border-bottom: 2px solid var(--cyan);
-  border-right: 2px solid var(--cyan);
+  content: none;
 }
 
 .hud-badge {
@@ -192,16 +195,16 @@ body.chip-emp {
   align-items: center;
   justify-content: center;
   gap: 6px;
-  padding: 7px 11px;
-  border-radius: 4px;
+  padding: 8px 13px;
+  border-radius: 12px;
   border: 1px solid var(--border-hud);
-  background: rgba(4, 18, 18, 0.72);
+  background: linear-gradient(155deg, rgba(10, 22, 38, 0.78), rgba(4, 10, 20, 0.88));
   color: var(--text-main);
   font-size: 11.5px;
   font-weight: 600;
   letter-spacing: 0.04em;
   cursor: pointer;
-  transition: all 0.15s ease;
+  transition: transform 0.16s cubic-bezier(0.22, 1, 0.36, 1), border-color 0.18s ease, box-shadow 0.2s ease, background 0.18s ease;
   user-select: none;
 }
 
@@ -209,11 +212,12 @@ body.chip-emp {
   border-color: var(--border-bright);
   background: var(--accent-glow);
   color: #ffffff;
-  box-shadow: 0 0 14px var(--accent-glow);
+  transform: translateY(-1px);
+  box-shadow: 0 6px 20px var(--accent-glow);
 }
 
 .hud-btn:active {
-  transform: scale(0.97);
+  transform: scale(0.94);
 }
 
 .hud-btn.active {

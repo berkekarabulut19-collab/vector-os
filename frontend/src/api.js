@@ -1639,6 +1639,46 @@ export async function sendStandaloneMobileAI(userText, history = [], chipMode = 
     return { reply: vMsg, mode: `mobile-version-${activeChip}` };
   }
 
+  // 0.05 Multi-Step Voice Macro Chains (1 command -> multiple real OS actions!)
+  if (/^(sabah modu|güne başla|günaydın modu)/.test(low)) {
+    executeClientAction({ type: "set_brightness", level: 85 });
+    executeClientAction({ type: "ringer_mode", mode: "normal" });
+    executeClientAction({ type: "phone_volume", percent: 70 });
+    const [wx, fin] = await Promise.all([fetchStandaloneWeather("Istanbul"), fetchStandaloneFinance("ALL")]);
+    const brief = [wx.ok ? wx.summary : "", fin.ok ? `Piyasa: ${fin.summary}` : ""].filter(Boolean).join(" | ");
+    return { reply: formatInChipVoice(activeChip, `Sabah modu aktif: parlaklık %85, ses %70. ${brief}`, "info"), mode: `mobile-macro-${activeChip}` };
+  }
+  if (/^(gece modu|uyku modu|yatıyorum)/.test(low)) {
+    executeClientAction({ type: "set_brightness", level: 12 });
+    executeClientAction({ type: "ringer_mode", mode: "silent" });
+    executeClientAction({ type: "phone_volume", percent: 15 });
+    return { reply: formatInChipVoice(activeChip, "Gece modu devrede: ekran parlaklığı %12, telefon sessize alındı, medya sesi %15.", "info"), mode: `mobile-macro-${activeChip}` };
+  }
+  if (/^(oyun modu|performans modu)/.test(low)) {
+    executeClientAction({ type: "set_brightness", level: 100 });
+    executeClientAction({ type: "ringer_mode", mode: "vibrate" });
+    executeClientAction({ type: "phone_volume", percent: 85 });
+    return { reply: formatInChipVoice(activeChip, "Oyun modu ateşlendi: parlaklık %100, bildirimler titreşimde, oyun sesi %85.", "info"), mode: `mobile-macro-${activeChip}` };
+  }
+  if (/^(gizli mod|sessiz protokol|hayalet modu)/.test(low)) {
+    executeClientAction({ type: "set_brightness", level: 25 });
+    executeClientAction({ type: "ringer_mode", mode: "silent" });
+    executeClientAction({ type: "phone_volume", percent: 0 });
+    return { reply: formatInChipVoice(activeChip, "Hayalet protokol aktif: tüm sesler sıfırlandı, ekran karartıldı.", "info"), mode: `mobile-macro-${activeChip}` };
+  }
+
+  // 0.08 0-API-Key AI Image & Wallpaper Generator (renders directly inside chat!)
+  const mImg = low.match(/^(?:bana\s+)?(?:resim\s*(?:çiz|yap|üret)|görsel\s*(?:çiz|yap|üret)|duvar kağıdı\s*(?:yap|üret)|fotoğraf\s*üret)[:\s]+(.+)$/);
+  if (mImg) {
+    const promptTxt = userText.slice(userText.length - mImg[1].length).trim();
+    const seed = Math.floor(Math.random() * 999999);
+    const imgUrl = `https://image.pollinations.ai/prompt/${encodeURIComponent(promptTxt + ", ultra detailed, cinematic 8k lighting")}?width=1024&height=1024&nologo=true&seed=${seed}`;
+    return {
+      reply: `${formatInChipVoice(activeChip, `"${promptTxt}" görselini ürettim, aşağıdan tek tıkla kaydedebilirsin.`, "info")}\n[[IMG:${imgUrl}]]`,
+      mode: `mobile-image-${activeChip}`,
+    };
+  }
+
   // 0.1 Natural Turkish Casual Greeting / Identity Fast-Path (NEVER gets hijacked by news/Wikipedia or 503 hiccups!)
   const isCasualGreeting = /^(?:selam+|merhaba+|slm|sa|s\.a\.?|naber+|ne\s*haber+|napıyorsun|ne\s*yapıyorsun|nasılsın|iyi\s*misin|hey|alo|kral|knk|kanka|eyvallah|teşekkürler|sağol|adamsın)[\s?!.,]*$/i.test(low);
   if (isCasualGreeting) {
@@ -2012,10 +2052,61 @@ export async function sendStandaloneMobileAI(userText, history = [], chipMode = 
     }
   };
 
-  // Priority -2 (DIRECT 120B SUPER-BRAIN FIRST!): Try encrypted Cloudflare 120B+27B proxy FIRST for guaranteed 120B quality (never gets beaten by a tiny fast model!)
+  // Priority -2 (DIRECT 120B SUPER-BRAIN FIRST WITH REAL-TIME SSE STREAMING!):
+  // Streams 120B/27B tokens live word-by-word -> App.jsx speaks sentence #1 in ~0.3s!
   if (!w.openrouter_api_key && !w.groq_api_key && endpoints.length > 0 && endpoints[0].mode.startsWith("aegis-superbrain")) {
+    const sbEp = endpoints[0];
+    if (typeof onToken === "function") {
+      try {
+        const ctrl = new AbortController();
+        const tid = setTimeout(() => ctrl.abort(), 16000);
+        const rStream = await fetch(sbEp.url, {
+          method: "POST",
+          headers: sbEp.headers,
+          signal: ctrl.signal,
+          body: JSON.stringify({ ...sbEp.body, stream: true }),
+        });
+        clearTimeout(tid);
+        if (rStream.ok && rStream.body && (rStream.headers.get("content-type") || "").includes("text/event-stream")) {
+          const reader = rStream.body.getReader();
+          const decoder = new TextDecoder("utf-8");
+          let buf = "";
+          let full = "";
+          while (true) {
+            const { value, done } = await reader.read();
+            if (done) break;
+            buf += decoder.decode(value, { stream: true });
+            const lines = buf.split("\n");
+            buf = lines.pop() || "";
+            for (const ln of lines) {
+              const s = ln.trim();
+              if (!s.startsWith("data:")) continue;
+              const payload = s.slice(5).trim();
+              if (!payload || payload === "[DONE]") continue;
+              try {
+                const j = JSON.parse(payload);
+                const chunk = j.choices?.[0]?.delta?.content || "";
+                if (chunk) {
+                  full += chunk;
+                  const cleanLive = full
+                    .replace(/<think>[\s\S]*?<\/think>/gi, "")
+                    .replace(/<think>[\s\S]*$/gi, "")
+                    .replace(/\[\[ACTION:[\s\S]*$/g, "")
+                    .trim();
+                  if (cleanLive) onToken(cleanLive);
+                }
+              } catch {}
+            }
+          }
+          const finalClean = full.replace(/<think>[\s\S]*?<\/think>/gi, "").trim();
+          if (finalClean && !isWeakOrRefusal(finalClean)) {
+            return { reply: extractAndRunInlineActions(finalClean), mode: `${sbEp.mode}-sse`, streamed: true };
+          }
+        }
+      } catch {}
+    }
     try {
-      const sbWin = await callEp(endpoints[0]);
+      const sbWin = await callEp(sbEp);
       if (sbWin?.reply) return sbWin;
     } catch {}
   }
@@ -2250,7 +2341,7 @@ export async function fetchStandaloneHoloRoute(destination, origin = "", profile
 }
 
 export const DEFAULT_SUPER_BRAIN_URL = "https://aegis-super-brain.aegis-os-riot.workers.dev";
-export const APP_CLIENT_VERSION = "49.0.0";
+export const APP_CLIENT_VERSION = "50.0.0";
 export const GITHUB_REPO = "berkekarabulut19-collab/vector-os";
 
 export async function checkGitHubUpdate() {

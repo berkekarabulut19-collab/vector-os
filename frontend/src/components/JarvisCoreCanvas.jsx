@@ -24,7 +24,7 @@ uniform float u_high;
 uniform vec3 u_primary;
 uniform vec3 u_secondary;
 uniform vec3 u_accent;
-uniform float u_chipMode; // 0=VECTOR, 1=NOVA, 2=VOID
+uniform float u_chipMode; // 0=VECTOR (Quantum Lattice), 1=NOVA (Liquid Solar Corona), 2=VOID (Singularity Lightning)
 
 float hash(vec2 p) {
   return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453123);
@@ -47,10 +47,15 @@ float fbm(vec2 p) {
   mat2 rot = mat2(0.8, 0.6, -0.6, 0.8);
   for (int i = 0; i < 4; i++) {
     v += a * noise(p);
-    p = rot * p * 2.05;
+    p = rot * p * 2.08;
     a *= 0.5;
   }
   return v;
+}
+
+float hexDist(vec2 p) {
+  p = abs(p);
+  return max(dot(p, normalize(vec2(1.0, 1.73205))), p.x);
 }
 
 void main() {
@@ -65,59 +70,81 @@ void main() {
   float t = u_time;
   float en = u_energy;
 
-  // Organic FBM plasma distortion modulated by audio energy
-  float warpFreq = u_chipMode > 1.5 ? 5.0 : 3.2;
-  float n1 = fbm(uv * warpFreq + vec2(cos(t * 0.6), sin(t * 0.5)) * 1.4);
-  float n2 = fbm(uv * (warpFreq * 1.7) - vec2(sin(t * 0.9), cos(t * 0.7)) * 1.8);
-  float plasma = (n1 * 0.6 + n2 * 0.4);
-
-  // Inner volumetric reactor core
-  float coreRad = 0.21 + en * 0.09 + u_bass * 0.06;
-  float coreGlow = exp(-pow(r / max(0.08, coreRad), 2.1));
-  float hotCenter = exp(-pow(r / (0.075 + en * 0.03), 2.4));
-
-  // Primary organic undulating wave ring 1 (sub-bass + mid reactive)
-  float lobes1 = u_chipMode > 1.5 ? 9.0 : (u_chipMode > 0.5 ? 6.0 : 7.0);
-  float wave1 = sin(a * lobes1 + t * 2.2) * (0.025 + en * 0.055 + u_bass * 0.04)
-              + cos(a * (lobes1 - 3.0) - t * 2.9) * (0.014 + u_mid * 0.035);
-  float ring1R = 0.52 + wave1 + (plasma - 0.5) * (0.04 + en * 0.06);
-  float ring1 = exp(-abs(r - ring1R) * (42.0 - en * 10.0));
-
-  // Secondary counter-rotating filament ring 2 (mid + treble reactive)
-  float wave2 = cos(a * (lobes1 + 4.0) - t * 3.1) * (0.018 + u_high * 0.045)
-              + sin(a * 3.0 + t * 1.7) * 0.016;
-  float ring2R = 0.65 + wave2;
-  float ring2 = exp(-abs(r - ring2R) * 58.0) * (0.55 + u_mid * 0.45);
-
-  // Outer precision HUD segmented arc
-  float outerArcR = 0.84;
-  float arcMask = smoothstep(0.15, 0.35, sin(a * 2.0 + t * 0.7)) * 0.75 + 0.25;
-  float ticks = step(0.86, sin(a * 36.0 - t * 0.5)) * smoothstep(0.88, 0.85, r) * smoothstep(0.79, 0.82, r);
-  float outerRing = exp(-abs(r - outerArcR) * 75.0) * arcMask;
-
-  // Ambient bloom halo
-  float halo = exp(-r * 2.65) * (0.42 + en * 0.48) * (0.75 + 0.45 * plasma);
-
-  // Subtle chromatic edge shift for cinema lens feel
-  float rShift = exp(-abs(r - (ring1R + 0.012)) * 46.0) * 0.35;
-  float bShift = exp(-abs(r - (ring1R - 0.012)) * 46.0) * 0.35;
-
   vec3 col = vec3(0.0);
-  col += u_secondary * halo * 0.95;
-  col += u_primary * (coreGlow * 0.85 + ring1 * 1.15 + outerRing * 0.85 + ticks * 0.55);
-  col += u_accent * (hotCenter * 1.35 + ring2 * 0.95);
-  col.r += rShift * u_primary.r;
-  col.b += bShift * u_accent.b;
+  float alphaAcc = 0.0;
 
-  // V.O.I.D. aggressive red shockwave pulses
-  if (u_chipMode > 1.5) {
-    float shockR = fract(t * 0.45) * 0.92;
-    float shock = exp(-abs(r - shockR) * 34.0) * (1.0 - shockR) * (0.35 + en * 0.8);
-    col += vec3(1.0, 0.14, 0.22) * shock;
+  if (u_chipMode < 0.5) {
+    // ===== V.E.C.T.O.R. — QUANTUM PRISM GYRO REACTOR =====
+    float c1 = cos(t * 0.55), s1 = sin(t * 0.55);
+    vec2 ruv = mat2(c1, -s1, s1, c1) * uv;
+    float hd = hexDist(ruv * (1.75 - en * 0.25));
+    float hexRing = exp(-abs(hd - (0.56 + u_bass * 0.08)) * 34.0);
+    float hexInner = exp(-abs(hd - (0.31 + u_mid * 0.06)) * 42.0);
+
+    // Dual counter-rotating orbital ellipses (3D gyroscopic feel)
+    vec2 g1 = mat2(cos(t * 0.9), -sin(t * 0.9), sin(t * 0.9), cos(t * 0.9)) * uv;
+    float gyro1 = exp(-abs(length(vec2(g1.x * 1.42, g1.y * 0.88)) - (0.64 + en * 0.05)) * 52.0);
+    vec2 g2 = mat2(cos(-t * 1.15), -sin(-t * 1.15), sin(-t * 1.15), cos(-t * 1.15)) * uv;
+    float gyro2 = exp(-abs(length(vec2(g2.x * 0.88, g2.y * 1.42)) - (0.64 + u_high * 0.06)) * 52.0);
+
+    // Precision orbital sweep + micro-ticks
+    float sweep = smoothstep(0.65, 1.0, cos(a - t * 2.4)) * exp(-abs(r - 0.83) * 65.0);
+    float ticks = step(0.84, sin(a * 48.0 + t * 0.8)) * smoothstep(0.90, 0.86, r) * smoothstep(0.78, 0.82, r);
+    float core = exp(-pow(r / (0.19 + en * 0.10), 2.1));
+    float spark = exp(-pow(r / (0.065 + en * 0.03), 2.5));
+    float n = fbm(uv * 3.8 + vec2(t * 0.5, -t * 0.4));
+    float aura = exp(-r * 2.5) * (0.42 + en * 0.55) * (0.7 + 0.5 * n);
+
+    col += u_secondary * aura * 1.1;
+    col += u_primary * (core * 0.95 + hexRing * 1.15 + gyro1 * 0.95 + ticks * 0.6);
+    col += u_accent * (spark * 1.55 + hexInner * 0.9 + gyro2 * 0.95 + sweep * 1.25);
+    alphaAcc = aura + core + hexRing + hexInner + gyro1 + gyro2 + sweep + ticks;
+  } else if (u_chipMode < 1.5) {
+    // ===== N.O.V.A. — LIQUID SOLAR CORONA & GOLDEN RIBBONS =====
+    float n1 = fbm(uv * 2.8 + vec2(cos(t * 0.65), sin(t * 0.55)) * 1.5);
+    float n2 = fbm(uv * 5.2 - vec2(sin(t * 0.95), cos(t * 0.8)) * 1.9);
+    float liquid = n1 * 0.65 + n2 * 0.35;
+
+    float wave1 = sin(a * 5.0 + t * 2.1 + liquid * 3.2) * (0.045 + en * 0.075 + u_bass * 0.05);
+    float wave2 = cos(a * 8.0 - t * 2.7 + liquid * 2.4) * (0.028 + u_mid * 0.05);
+    float corona = exp(-abs(r - (0.50 + wave1)) * (26.0 - en * 7.0));
+    float ribbon = exp(-abs(r - (0.68 + wave2)) * 44.0) * (0.65 + u_high * 0.45);
+    float rays = pow(max(0.0, sin(a * 12.0 + t * 1.3) * 0.5 + 0.5), 4.0) * exp(-r * 2.4) * (0.35 + en * 0.65);
+
+    float sunCore = exp(-pow(r / (0.24 + en * 0.09), 1.9));
+    float sunHot = exp(-pow(r / (0.09 + en * 0.03), 2.3));
+    float aura = exp(-r * 2.2) * (0.5 + en * 0.52) * (0.75 + 0.45 * liquid);
+
+    col += u_secondary * (aura + rays * 0.7);
+    col += u_primary * (sunCore * 1.05 + corona * 1.25 + rays * 0.85);
+    col += u_accent * (sunHot * 1.5 + ribbon * 1.1);
+    alphaAcc = aura + sunCore + corona + ribbon + rays;
+  } else {
+    // ===== V.O.I.D. — SINGULARITY BLACK HOLE & CRIMSON LIGHTNING =====
+    float n1 = fbm(uv * 5.8 + vec2(t * 1.2, -t * 0.9));
+    float n2 = fbm(uv * 9.5 - vec2(t * 1.7, t * 1.3));
+    float bolt = abs(sin(a * 7.0 + t * 4.2 + n1 * 5.5));
+    float lightning = pow(1.0 - smoothstep(0.0, 0.22, bolt), 3.0) * smoothstep(0.20, 0.35, r) * smoothstep(0.92, 0.42, r) * (0.55 + en * 1.2);
+
+    // Event horizon dark void center + blazing crimson accretion ring
+    float horizonR = 0.23 + u_bass * 0.05;
+    float eventHorizon = smoothstep(horizonR - 0.02, horizonR + 0.04, r);
+    float accretion = exp(-abs(r - (horizonR + 0.06 + (n1 - 0.5) * 0.07)) * 28.0);
+    float jaggedR = 0.58 + sin(a * 11.0 - t * 3.4) * (0.03 + en * 0.06) + (n2 - 0.5) * 0.08;
+    float jaggedRing = exp(-abs(r - jaggedR) * 38.0);
+    float shockR = fract(t * 0.52) * 0.94;
+    float shock = exp(-abs(r - shockR) * 32.0) * (1.0 - shockR) * (0.45 + en * 0.9);
+    float aura = exp(-r * 2.4) * (0.45 + en * 0.55) * (0.7 + 0.5 * n1);
+
+    col += u_secondary * aura;
+    col += u_primary * (accretion * 1.35 + jaggedRing * 1.15 + shock * 1.1);
+    col += u_accent * (lightning * 1.4 + accretion * 0.45);
+    col *= mix(0.08, 1.0, eventHorizon);
+    alphaAcc = aura + accretion + jaggedRing + lightning + shock;
   }
 
-  float edgeFade = smoothstep(1.0, 0.88, r);
-  float alpha = clamp((halo + coreGlow + ring1 + ring2 + outerRing + ticks) * edgeFade, 0.0, 1.0);
+  float edgeFade = smoothstep(1.0, 0.86, r);
+  float alpha = clamp(alphaAcc * edgeFade, 0.0, 1.0);
   gl_FragColor = vec4(col * edgeFade, alpha);
 }
 `;
@@ -130,29 +157,29 @@ function hexToRgb01(hex) {
 function getPalette(chip, state) {
   const isFriday = chip === "friday";
   const isUltron = chip === "ultron";
-  const speedBoost = state === "speaking" ? 1.9 : state === "thinking" || state === "executing" ? 2.35 : state === "listening" ? 1.25 : 0.82;
+  const speedBoost = state === "speaking" ? 1.95 : state === "thinking" || state === "executing" ? 2.45 : state === "listening" ? 1.32 : 0.88;
   if (isUltron) {
     return {
-      primary: "#ff2438",
-      secondary: "#a80d1a",
-      accent: "#ffae42",
+      primary: "#ff1a3c",
+      secondary: "#8c0622",
+      accent: "#ff66c4",
       chipMode: 2.0,
-      speed: speedBoost * 1.15,
+      speed: speedBoost * 1.2,
     };
   }
   if (isFriday) {
     return {
-      primary: "#ff9518",
-      secondary: "#b84e00",
-      accent: "#ffe08a",
+      primary: "#ffaa22",
+      secondary: "#c2410c",
+      accent: "#fff0b3",
       chipMode: 1.0,
       speed: speedBoost,
     };
   }
   return {
-    primary: "#00e2d6",
-    secondary: "#006e75",
-    accent: "#9ffeff",
+    primary: "#00f0ff",
+    secondary: "#1d4ed8",
+    accent: "#b8f9ff",
     chipMode: 0.0,
     speed: speedBoost,
   };

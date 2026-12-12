@@ -1,6 +1,6 @@
 // language: JavaScript, file: frontend/src/components/CommandFeed.jsx, target: React 18
 import React, { useEffect, useRef, useState } from "react";
-import { Bot, User, Wrench, CheckCircle2, AlertTriangle, Copy, Check, Download } from "lucide-react";
+import { Bot, User, Wrench, CheckCircle2, AlertTriangle, Copy, Check, Download, Play, X } from "lucide-react";
 
 function downloadCodeSnippet(lang, code) {
   const extMap = { python: "py", py: "py", javascript: "js", js: "js", jsx: "jsx", ts: "ts", html: "html", css: "css", cpp: "cpp", c: "c", java: "java", json: "json", lua: "lua", luau: "luau", sql: "sql", bash: "sh", sh: "sh" };
@@ -16,25 +16,40 @@ function downloadCodeSnippet(lang, code) {
   setTimeout(() => URL.revokeObjectURL(url), 1200);
 }
 
-function MessageBody({ text }) {
+function MessageBody({ text, onRunHtml }) {
   const [copiedIdx, setCopiedIdx] = useState(-1);
-  const parts = String(text || "").split(/(```[\s\S]*?```)/g);
+  const parts = String(text || "").split(/(```[\s\S]*?```|\[\[IMG:[^\]]+\]\])/g);
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
       {parts.map((part, i) => {
+        if (part.startsWith("[[IMG:") && part.endsWith("]]")) {
+          const imgUrl = part.slice(6, -2).trim();
+          return (
+            <div key={i} style={{ borderRadius: 14, overflow: "hidden", border: "1px solid var(--border-hud)", background: "rgba(2,6,18,0.85)" }}>
+              <img src={imgUrl} alt="A.E.G.I.S. AI Görsel" style={{ width: "100%", maxHeight: 280, objectFit: "cover", display: "block" }} loading="lazy" />
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", padding: "6px 10px", fontSize: 10.5 }}>
+                <span className="mono" style={{ color: "var(--text-bright)" }}>A.E.G.I.S. AI STUDIO</span>
+                <a href={imgUrl} target="_blank" rel="noreferrer" download="aegis_ai_art.jpg" style={{ color: "var(--cyan)", textDecoration: "none", display: "inline-flex", alignItems: "center", gap: 4 }}>
+                  <Download size={11} /> Kaydet / Aç
+                </a>
+              </div>
+            </div>
+          );
+        }
         if (part.startsWith("```") && part.endsWith("```")) {
           const inner = part.slice(3, -3);
           const firstNl = inner.indexOf("\n");
           const lang = firstNl > 0 ? inner.slice(0, firstNl).trim() : "code";
           const code = firstNl > 0 ? inner.slice(firstNl + 1) : inner;
+          const canRun = /^(html|svg|htm)$/i.test(lang) || code.includes("<html") || code.includes("<canvas");
           return (
             <div
               key={i}
               style={{
                 background: "rgba(2, 6, 23, 0.92)",
-                border: "1px solid rgba(0, 229, 255, 0.28)",
-                borderRadius: 9,
+                border: "1px solid var(--border-hud)",
+                borderRadius: 12,
                 overflow: "hidden",
               }}
             >
@@ -43,14 +58,36 @@ function MessageBody({ text }) {
                   display: "flex",
                   justifyContent: "space-between",
                   alignItems: "center",
-                  padding: "4px 9px",
-                  background: "rgba(0, 229, 255, 0.08)",
+                  padding: "5px 10px",
+                  background: "var(--accent-glow)",
                   fontSize: 10,
-                  color: "#7dd3fc",
+                  color: "var(--text-bright)",
                 }}
               >
                 <span className="mono">{lang || "code"}</span>
                 <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+                  {canRun && onRunHtml && (
+                    <button
+                      type="button"
+                      onClick={() => onRunHtml(code)}
+                      style={{
+                        background: "rgba(16, 255, 176, 0.16)",
+                        border: "1px solid rgba(16, 255, 176, 0.5)",
+                        borderRadius: 999,
+                        padding: "2px 8px",
+                        color: "#10ffb0",
+                        cursor: "pointer",
+                        display: "flex",
+                        alignItems: "center",
+                        gap: 3,
+                        fontSize: 10,
+                        fontWeight: 700,
+                      }}
+                    >
+                      <Play size={10} />
+                      Çalıştır
+                    </button>
+                  )}
                   <button
                     type="button"
                     onClick={() => downloadCodeSnippet(lang, code)}
@@ -121,6 +158,7 @@ function MessageBody({ text }) {
 export default function CommandFeed({ messages = [], chip = "jarvis" }) {
   const chipLabel = chip === "ultron" ? "V.O.I.D." : chip === "friday" ? "N.O.V.A." : "V.E.C.T.O.R.";
   const endRef = useRef(null);
+  const [sandboxHtml, setSandboxHtml] = useState("");
 
   useEffect(() => {
     endRef.current?.scrollIntoView({ behavior: "smooth" });
@@ -174,7 +212,7 @@ export default function CommandFeed({ messages = [], chip = "jarvis" }) {
                 <span>{isUser ? "RIOT" : chipLabel}</span>
               </div>
 
-              <MessageBody text={m.text} />
+              <MessageBody text={m.text} onRunHtml={(code) => setSandboxHtml(code)} />
 
               {Array.isArray(m.tools) && m.tools.length > 0 && (
                 <div style={{ marginTop: 8, display: "flex", flexDirection: "column", gap: 5 }}>
@@ -224,6 +262,41 @@ export default function CommandFeed({ messages = [], chip = "jarvis" }) {
         );
       })}
       <div ref={endRef} />
+      {sandboxHtml && (
+        <div
+          style={{
+            position: "fixed",
+            inset: 0,
+            zIndex: 9999,
+            background: "rgba(2, 6, 16, 0.94)",
+            display: "flex",
+            flexDirection: "column",
+            padding: 12,
+            gap: 8,
+          }}
+        >
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+            <span className="mono" style={{ fontSize: 12, color: "var(--cyan)", fontWeight: 700 }}>
+              ▶ A.E.G.I.S. CANLI KOD SANDBOX
+            </span>
+            <button type="button" className="hud-btn danger" onClick={() => setSandboxHtml("")}>
+              <X size={14} /> Kapat
+            </button>
+          </div>
+          <iframe
+            title="AEGIS Sandbox"
+            sandbox="allow-scripts"
+            srcDoc={sandboxHtml}
+            style={{
+              flex: 1,
+              width: "100%",
+              border: "1px solid var(--border-bright)",
+              borderRadius: 14,
+              background: "#0b1120",
+            }}
+          />
+        </div>
+      )}
     </div>
   );
 }
