@@ -2448,7 +2448,7 @@ export async function fetchStandaloneHoloRoute(destination, origin = "", profile
 }
 
 export const DEFAULT_SUPER_BRAIN_URL = "https://aegis-super-brain.aegis-os-riot.workers.dev";
-export const APP_CLIENT_VERSION = "52.0.0";
+export const APP_CLIENT_VERSION = "53.0.0";
 export const GITHUB_REPO = "berkekarabulut19-collab/vector-os";
 
 export async function checkGitHubUpdate() {

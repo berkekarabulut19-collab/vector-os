@@ -237,14 +237,16 @@ export default function CommandFeed({ messages = [], chip = "jarvis" }) {
           >
             <div
               style={{
-                maxWidth: "94%",
-                padding: "9px 12px",
-                borderRadius: isUser ? "12px 12px 2px 12px" : "12px 12px 12px 2px",
-                background: isUser ? "rgba(0, 229, 255, 0.14)" : "rgba(15, 23, 42, 0.88)",
-                border: isUser ? "1px solid rgba(0, 229, 255, 0.35)" : "1px solid rgba(148, 163, 184, 0.18)",
-                fontSize: 13,
-                lineHeight: 1.45,
-                color: "#e2f1ff",
+                maxWidth: isUser ? "86%" : "100%",
+                width: isUser ? "auto" : "100%",
+                padding: isUser ? "9px 14px" : "6px 4px 6px 12px",
+                borderRadius: isUser ? "18px 18px 4px 18px" : "0px",
+                background: isUser ? "var(--accent-glow)" : "transparent",
+                border: isUser ? "1px solid var(--border-bright)" : "none",
+                borderLeft: isUser ? undefined : "2px solid var(--border-hud)",
+                fontSize: 13.5,
+                lineHeight: 1.55,
+                color: "var(--text-main)",
               }}
             >
               <div

@@ -322,32 +322,10 @@ export default function MobileCompanion({
             )}
           </div>
 
-          <div style={{ display: "flex", alignItems: "center", gap: 5, flexShrink: 0 }}>
-            <button
-              className="hud-btn"
-              style={{ padding: "6px 7px", borderRadius: 999 }}
-              onClick={() => {
-                buzz();
-                onOpenCameraVisor?.();
-              }}
-              title="Canlı Kamera AI Vizörü"
-            >
-              <Camera size={13} />
-            </button>
-            <button
-              className={`hud-btn ${chip === "ultron" ? "ultron" : chip === "friday" ? "friday" : ""}`}
-              style={{ padding: "6px 7px", borderRadius: 999 }}
-              onClick={() => {
-                buzz();
-                onOpenChipDock?.();
-              }}
-              title="Çip Yuvası"
-            >
-              <Cpu size={13} />
-            </button>
+          <div style={{ display: "flex", alignItems: "center", gap: 6, flexShrink: 0 }}>
             <button
               className="hud-btn emerald"
-              style={{ padding: "6px 7px", borderRadius: 999 }}
+              style={{ padding: "6px 8px", borderRadius: 999 }}
               onClick={() => {
                 buzz();
                 if (window.AndroidJarvis?.forceOtaSync) {
@@ -361,7 +339,7 @@ export default function MobileCompanion({
             >
               <RotateCcw size={13} />
             </button>
-            <button className="hud-btn" style={{ padding: "6px 7px", borderRadius: 999 }} onClick={pcOnline ? onOpenSettings : onCheckOnline}>
+            <button className="hud-btn" style={{ padding: "6px 8px", borderRadius: 999 }} onClick={pcOnline ? onOpenSettings : onCheckOnline} title="Ayarlar">
               <Settings size={13} />
             </button>
           </div>
@@ -376,70 +354,34 @@ export default function MobileCompanion({
           </div>
         )}
 
-        {/* TAB 1: ZERO-CHROME CINEMA CORE STAGE — v30.0 Breathable Obsidian HUD */}
+        {/* TAB 1: ZERO-NOISE LUXURY CORE STAGE — v53.0 Breathable Spatial Glass */}
         {tab === "voice" && (
           <div style={{ flex: 1, minHeight: 0, display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "space-between", gap: 10, position: "relative" }}>
-            {/* Single-Line Breathable Telemetry + 50+ Tools Pill */}
-            <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, width: "100%", maxWidth: 360, zIndex: 2, flexShrink: 0 }}>
-              <span
-                className="mono"
-                style={{
-                  fontSize: 10,
-                  fontWeight: 700,
-                  color: "#cbd5e1",
-                  padding: "4px 10px",
-                  borderRadius: 999,
-                  background: "rgba(3, 12, 22, 0.82)",
-                  border: "1px solid rgba(148, 163, 184, 0.22)",
-                }}
-              >
-                {clockText} · {localAi.ready ? "YEREL ÇEKİRDEK" : geminiLive?.connected ? "CANLI SES" : `${customChipNames[chip] || (chip === "ultron" ? "V.O.I.D." : chip === "friday" ? "N.O.V.A." : "V.E.C.T.O.R.")} AĞI`}
-              </span>
-              <div style={{ display: "flex", gap: 6 }}>
-                <button
-                  type="button"
-                  className="hud-btn emerald"
-                  style={{ padding: "4px 10px", fontSize: 10.5, borderRadius: 999 }}
-                  onClick={() => { buzz(); onOpenInterpreter?.(); }}
-                >
-                  🌐 Çeviri
-                </button>
-                <button
-                  type="button"
-                  className="hud-btn active"
-                  style={{ padding: "4px 11px", fontSize: 10.5, borderRadius: 999 }}
-                  onClick={() => { buzz(); onOpenTitanTools?.("mega40"); }}
-                >
-                  ⚡ Araçlar
-                </button>
-              </div>
-            </div>
-
-            <div style={{ flex: 1, minHeight: 0, display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: 12, position: "relative", width: "100%" }}>
+            <div style={{ flex: 1, minHeight: 0, display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: 14, position: "relative", width: "100%" }}>
               {/* Breathing Neon Plasma Aura behind Core */}
               <div
                 aria-hidden="true"
                 style={{
                   position: "absolute",
-                  width: 240,
-                  height: 240,
+                  width: 268,
+                  height: 268,
                   borderRadius: "50%",
                   pointerEvents: "none",
                   background:
                     chip === "ultron"
-                      ? "radial-gradient(circle, rgba(255,42,74,0.22) 0%, rgba(255,42,74,0.04) 55%, transparent 74%)"
+                      ? "radial-gradient(circle, rgba(255,26,60,0.24) 0%, rgba(192,38,211,0.06) 54%, transparent 74%)"
                       : chip === "friday"
-                      ? "radial-gradient(circle, rgba(255,159,28,0.22) 0%, rgba(255,159,28,0.04) 55%, transparent 74%)"
-                      : "radial-gradient(circle, rgba(0,229,255,0.22) 0%, rgba(0,229,255,0.04) 55%, transparent 74%)",
-                  transform: effectiveState === "speaking" || effectiveState === "listening" ? "scale(1.08)" : "scale(0.96)",
-                  transition: "transform 0.35s ease",
+                      ? "radial-gradient(circle, rgba(255,170,34,0.24) 0%, rgba(255,94,58,0.06) 54%, transparent 74%)"
+                      : "radial-gradient(circle, rgba(0,240,255,0.24) 0%, rgba(59,130,246,0.06) 54%, transparent 74%)",
+                  transform: effectiveState === "speaking" || effectiveState === "listening" ? "scale(1.1)" : "scale(0.96)",
+                  transition: "transform 0.4s cubic-bezier(0.22, 1, 0.36, 1)",
                 }}
               />
               <JarvisCoreCanvas
                 state={effectiveState}
                 chip={chip}
-                liveActive={Boolean(geminiLive?.connected)}
-                size={typeof window !== "undefined" ? Math.min(224, Math.max(176, Math.round(window.innerHeight * 0.27))) : 210}
+                liveActive={Boolean(geminiLive?.connected || isZeroKeyLive)}
+                size={typeof window !== "undefined" ? Math.min(246, Math.max(188, Math.round(window.innerHeight * 0.30))) : 228}
                 micLevel={geminiLive?.connected ? geminiLive.liveMicLevel : voice.micLevel}
                 onClick={handleMobileVoiceClick}
               />
@@ -447,38 +389,36 @@ export default function MobileCompanion({
                 state={effectiveState}
                 chip={chip}
                 micLevel={geminiLive?.connected ? geminiLive.liveMicLevel : voice.micLevel}
-                width={200}
-                height={22}
+                width={186}
+                height={18}
               />
               <div
                 style={{
                   width: "100%",
-                  maxWidth: 344,
-                  maxHeight: 88,
+                  maxWidth: 336,
+                  maxHeight: 78,
                   overflowY: "auto",
                   textAlign: "center",
-                  fontSize: 13,
+                  fontSize: 13.5,
+                  fontWeight: 500,
                   lineHeight: 1.48,
-                  color: "var(--text-bright)",
-                  padding: "10px 16px",
-                  borderRadius: 18,
-                  background: "linear-gradient(180deg, rgba(6, 18, 30, 0.88), rgba(2, 8, 16, 0.92))",
-                  border: "1px solid var(--border-bright)",
-                  boxShadow: "0 10px 28px rgba(0,0,0,0.52), inset 0 1px 0 rgba(255,255,255,0.08)",
+                  color: "var(--text-main)",
+                  padding: "6px 14px",
+                  letterSpacing: "0.01em",
                 }}
               >
                 {subtitleText}
               </div>
 
-              {/* Floating Pill Chip Switcher (V.E.C.T.O.R. / N.O.V.A. / V.O.I.D.) */}
+              {/* Minimal Floating Pill Chip Switcher */}
               <div
                 style={{
                   display: "flex",
                   alignItems: "center",
-                  gap: 6,
-                  padding: "4px 6px",
+                  gap: 5,
+                  padding: "4px 5px",
                   borderRadius: 999,
-                  background: "rgba(2, 10, 18, 0.84)",
+                  background: "rgba(3, 9, 20, 0.72)",
                   border: "1px solid var(--border-hud)",
                 }}
               >
@@ -491,7 +431,7 @@ export default function MobileCompanion({
                     key={c.id}
                     type="button"
                     className={`hud-btn ${chip === c.id ? c.cls : ""}`}
-                    style={{ padding: "5px 12px", fontSize: 10, borderRadius: 999 }}
+                    style={{ padding: "5px 12px", fontSize: 10, borderRadius: 999, border: chip === c.id ? undefined : "1px solid transparent", background: chip === c.id ? undefined : "transparent" }}
                     onClick={() => {
                       buzz();
                       playChipSwapCinema(c.id);
@@ -508,6 +448,22 @@ export default function MobileCompanion({
                   </button>
                 ))}
               </div>
+            </div>
+
+            {/* Clean 4-Pill Luxury Quick Actions Strip */}
+            <div style={{ display: "grid", gridTemplateColumns: "repeat(4, minmax(0, 1fr))", gap: 6, width: "100%", flexShrink: 0 }}>
+              <button type="button" className="hud-btn" style={{ padding: "7px 4px", fontSize: 10, borderRadius: 14 }} onClick={() => { buzz(); onOpenCameraVisor?.(); }}>
+                📷 120B
+              </button>
+              <button type="button" className="hud-btn" style={{ padding: "7px 4px", fontSize: 10, borderRadius: 14 }} onClick={() => { buzz(); setTab("chat"); setInput("ekip çöz: "); }}>
+                🛡️ Ekip
+              </button>
+              <button type="button" className="hud-btn" style={{ padding: "7px 4px", fontSize: 10, borderRadius: 14 }} onClick={() => { buzz(); setTab("chat"); onSendCommand?.("oyunda takılma var çöz", "mobile"); }}>
+                ⚡ Oyun
+              </button>
+              <button type="button" className="hud-btn" style={{ padding: "7px 4px", fontSize: 10, borderRadius: 14 }} onClick={() => { buzz(); onOpenInterpreter?.(); }}>
+                🌐 Çeviri
+              </button>
             </div>
 
             {/* Bottom Floating Glass Capsule + 1-Tap Control Center Button */}
