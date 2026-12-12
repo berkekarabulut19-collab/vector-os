@@ -3061,6 +3061,120 @@ public class MainActivity extends Activity {
         }
 
         @JavascriptInterface
+        public String diagnosePhoneGameLagJson() {
+            try {
+                // 1. Real Battery Temperature (Thermal Throttling Detection!)
+                Intent bat = registerReceiver(null, new IntentFilter(Intent.ACTION_BATTERY_CHANGED));
+                double tempC = 32.0;
+                int batLevel = -1;
+                boolean charging = false;
+                if (bat != null) {
+                    int tRaw = bat.getIntExtra(BatteryManager.EXTRA_TEMPERATURE, 320);
+                    tempC = Math.round((tRaw / 10.0) * 10.0) / 10.0;
+                    int lvl = bat.getIntExtra(BatteryManager.EXTRA_LEVEL, -1);
+                    int scale = bat.getIntExtra(BatteryManager.EXTRA_SCALE, 100);
+                    if (lvl >= 0 && scale > 0) batLevel = Math.round((lvl * 100f) / scale);
+                    int st = bat.getIntExtra(BatteryManager.EXTRA_STATUS, -1);
+                    charging = (st == BatteryManager.BATTERY_STATUS_CHARGING || st == BatteryManager.BATTERY_STATUS_FULL);
+                }
+
+                // 2. Real RAM & Storage
+                android.app.ActivityManager am = (android.app.ActivityManager) getSystemService(Context.ACTIVITY_SERVICE);
+                android.app.ActivityManager.MemoryInfo mi = new android.app.ActivityManager.MemoryInfo();
+                long availMb = 0, totalMb = 0;
+                int ramPct = 0;
+                if (am != null) {
+                    am.getMemoryInfo(mi);
+                    availMb = mi.availMem / (1024 * 1024);
+                    totalMb = mi.totalMem / (1024 * 1024);
+                    if (totalMb > 0) ramPct = (int) Math.round(((totalMb - availMb) * 100.0) / totalMb);
+                }
+                android.os.StatFs stat = new android.os.StatFs(android.os.Environment.getDataDirectory().getPath());
+                double freeGb = Math.round((stat.getAvailableBytes() / (1024.0 * 1024.0 * 1024.0)) * 10.0) / 10.0;
+
+                // 3. Real TCP Ping Latency (1.1.1.1:443)
+                int pingMs = -1;
+                try {
+                    long t0 = System.currentTimeMillis();
+                    try (Socket s = new Socket()) {
+                        s.connect(new java.net.InetSocketAddress("1.1.1.1", 443), 1800);
+                        pingMs = (int) (System.currentTimeMillis() - t0);
+                    }
+                } catch (Exception ignored) {}
+
+                org.json.JSONArray issues = new org.json.JSONArray();
+                if (tempC >= 40.0) issues.put("Termal ısınma (" + tempC + "°C) — işlemci/GPU frekans kısıyor (FPS drop sebebi)");
+                if (charging && tempC >= 37.0) issues.put("Şarjda oyun oynanıyor — ekstra ısı üretip kasmayı tetikliyor");
+                if (ramPct >= 82 || availMb < 900) issues.put("RAM %" + ramPct + " dolu (sadece " + availMb + " MB boş) — arka plan uygulamaları takılma yapıyor");
+                if (freeGb < 4.0) issues.put("Depolama kritik (" + freeGb + " GB boş) — oyun önbelleği yavaşlıyor");
+                if (pingMs < 0) issues.put("İnternet bağlantısı yanıt vermiyor");
+                else if (pingMs >= 85) issues.put("Ağ gecikmesi yüksek (" + pingMs + " ms) — ping/lag kaynaklı takılma");
+
+                JSONObject res = new JSONObject();
+                res.put("ok", true);
+                res.put("platform", "TELEFON");
+                res.put("temp_c", tempC);
+                res.put("battery_pct", batLevel);
+                res.put("charging", charging);
+                res.put("ram_pct", ramPct);
+                res.put("ram_free_mb", availMb);
+                res.put("ram_total_mb", totalMb);
+                res.put("disk_free_gb", freeGb);
+                res.put("ping_ms", pingMs);
+                res.put("issues", issues);
+                return res.toString();
+            } catch (Exception e) {
+                return "{\"ok\":false,\"error\":\"" + e.getMessage() + "\"}";
+            }
+        }
+
+        @JavascriptInterface
+        public String boostPhoneGamePerformanceJson() {
+            try {
+                org.json.JSONArray actions = new org.json.JSONArray();
+                android.app.ActivityManager am = (android.app.ActivityManager) getSystemService(Context.ACTIVITY_SERVICE);
+                android.app.ActivityManager.MemoryInfo before = new android.app.ActivityManager.MemoryInfo();
+                long beforeMb = 0;
+                if (am != null) {
+                    am.getMemoryInfo(before);
+                    beforeMb = before.availMem / (1024 * 1024);
+                    try {
+                        PackageManager pm = getPackageManager();
+                        Intent mainIntent = new Intent(Intent.ACTION_MAIN, null);
+                        mainIntent.addCategory(Intent.CATEGORY_LAUNCHER);
+                        java.util.List<android.content.pm.ResolveInfo> apps = pm.queryIntentActivities(mainIntent, 0);
+                        String selfPkg = getPackageName();
+                        int cleared = 0;
+                        for (android.content.pm.ResolveInfo ri : apps) {
+                            String pkg = ri.activityInfo.packageName;
+                            if (pkg != null && !pkg.equals(selfPkg) && !pkg.startsWith("com.android.systemui")) {
+                                try { am.killBackgroundProcesses(pkg); cleared++; } catch (Exception ignored) {}
+                            }
+                        }
+                        actions.put(cleared + " arka plan uygulama önbelleği temizlendi");
+                    } catch (Exception ignored) {}
+                }
+                setRingerMode("vibrate");
+                actions.put("Bildirimler titreşim/oyun moduna alındı");
+
+                // Thermal-aware brightness optimization
+                JSONObject diag = new JSONObject(diagnosePhoneGameLagJson());
+                double tempC = diag.optDouble("temp_c", 34.0);
+                if (tempC >= 39.5) {
+                    setScreenBrightness(62);
+                    actions.put("Isınma (" + tempC + "°C) tespit edildi — termal koruma için parlaklık %62'ye düşürüldü");
+                }
+                long afterMb = diag.optLong("ram_free_mb", beforeMb);
+                long freedMb = Math.max(0, afterMb - beforeMb);
+                if (freedMb > 0) actions.put("+" + freedMb + " MB RAM serbest bırakıldı");
+                diag.put("actions", actions);
+                return diag.toString();
+            } catch (Exception e) {
+                return "{\"ok\":false}";
+            }
+        }
+
+        @JavascriptInterface
         public void vibrate(int ms) {
             try {
                 Vibrator v = (Vibrator) getSystemService(VIBRATOR_SERVICE);

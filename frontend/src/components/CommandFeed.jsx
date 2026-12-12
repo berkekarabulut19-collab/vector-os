@@ -16,13 +16,64 @@ function downloadCodeSnippet(lang, code) {
   setTimeout(() => URL.revokeObjectURL(url), 1200);
 }
 
+function DiagnosticCard({ rawJson }) {
+  let d = null;
+  try { d = JSON.parse(rawJson); } catch {}
+  if (!d) return null;
+  const bar = (label, val, max, unit, warnAt) => {
+    const pct = Math.max(4, Math.min(100, Math.round((Number(val || 0) / max) * 100)));
+    const hot = Number(val || 0) >= warnAt;
+    return (
+      <div style={{ display: "flex", flexDirection: "column", gap: 3 }}>
+        <div style={{ display: "flex", justifyContent: "space-between", fontSize: 10.5 }}>
+          <span style={{ color: "var(--text-dim)" }}>{label}</span>
+          <span className="mono" style={{ color: hot ? "#ff4d6d" : "var(--text-bright)", fontWeight: 700 }}>{val}{unit}</span>
+        </div>
+        <div style={{ height: 5, borderRadius: 99, background: "rgba(255,255,255,0.08)", overflow: "hidden" }}>
+          <div style={{ width: `${pct}%`, height: "100%", borderRadius: 99, background: hot ? "linear-gradient(90deg,#ff6b2b,#ff1a3c)" : "linear-gradient(90deg,var(--azure),var(--cyan))", transition: "width 0.4s ease" }} />
+        </div>
+      </div>
+    );
+  };
+  return (
+    <div style={{ borderRadius: 14, padding: "10px 12px", border: "1px solid var(--border-bright)", background: "rgba(3, 10, 24, 0.88)", display: "flex", flexDirection: "column", gap: 8 }}>
+      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+        <span className="mono" style={{ fontSize: 11, fontWeight: 800, color: "var(--cyan)", letterSpacing: "0.08em" }}>
+          ⚡ OYUN DOKTORU · {d.platform || "SİSTEM"}
+        </span>
+        {d.ping_ms != null && (
+          <span className="hud-badge" style={{ fontSize: 9.5, padding: "2px 7px", color: d.ping_ms >= 80 ? "#ff6b6b" : "#10ffb0" }}>
+            PING {d.ping_ms >= 0 ? `${d.ping_ms} ms` : "YOK"}
+          </span>
+        )}
+      </div>
+      {d.temp_c != null && bar("Batarya / Termal Sıcaklık", d.temp_c, 55, "°C", 40)}
+      {d.cpu_pct != null && bar("İşlemci (CPU)", d.cpu_pct, 100, "%", 80)}
+      {d.ram_pct != null && bar("Bellek (RAM)", d.ram_pct, 100, "%", 82)}
+      {Array.isArray(d.issues) && d.issues.length > 0 && (
+        <div style={{ fontSize: 11, color: "#fca5a5", display: "flex", flexDirection: "column", gap: 2 }}>
+          {d.issues.map((it, idx) => <div key={idx}>• {it}</div>)}
+        </div>
+      )}
+      {Array.isArray(d.actions) && d.actions.length > 0 && (
+        <div style={{ fontSize: 11, color: "#6ee7b7", display: "flex", flexDirection: "column", gap: 2 }}>
+          {d.actions.map((ac, idx) => <div key={idx}>✓ {ac}</div>)}
+        </div>
+      )}
+    </div>
+  );
+}
+
 function MessageBody({ text, onRunHtml }) {
   const [copiedIdx, setCopiedIdx] = useState(-1);
-  const parts = String(text || "").split(/(```[\s\S]*?```|\[\[IMG:[^\]]+\]\])/g);
+  const parts = String(text || "").split(/(```[\s\S]*?```|\[\[IMG:[^\]]+\]\]|\[\[DIAG:\{[\s\S]*?\}\]\])/g);
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
       {parts.map((part, i) => {
+        if (part.startsWith("[[DIAG:") && part.endsWith("]]")) {
+          return <DiagnosticCard key={i} rawJson={part.slice(7, -2)} />;
+        }
         if (part.startsWith("[[IMG:") && part.endsWith("]]")) {
           const imgUrl = part.slice(6, -2).trim();
           return (

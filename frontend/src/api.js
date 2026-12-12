@@ -570,6 +570,8 @@ async function speakZeroKeyNeuralTts(cleaned, chip = "jarvis", onStart, onEnd) {
 export function speakBrowserLocal(text, onStart, onEnd, chip = null) {
   const cleaned = String(text || "")
     .replace(/```[\s\S]*?```/g, " Kodu ekrana yazdım kral. ")
+    .replace(/\[\[DIAG:\{[\s\S]*?\}\]\]/g, " ")
+    .replace(/\[\[IMG:[^\]]+\]\]/g, " ")
     .replace(/\*[^*\n]{1,40}\*/g, " ")
     .replace(/[\u{10000}-\u{10FFFF}\u2600-\u27BF\u2300-\u23FF\u2B00-\u2BFF\uFE0F\u200D]/gu, " ")
     .replace(/[*`#_~|<>]/g, " ")
@@ -1639,6 +1641,47 @@ export async function sendStandaloneMobileAI(userText, history = [], chipMode = 
     return { reply: vMsg, mode: `mobile-version-${activeChip}` };
   }
 
+  // 0.04 Autonomous PC & Phone Game Lag Doctor (real temperature/RAM/CPU/ping scan + instant auto-boost!)
+  const isGameLagAsk = /(oyunda takılma|oyun kasıyor|fps düş|kasma var|takılma var|ping yüksek|oyun hızlandır|lag var|telefon ısınıyor|pc kasıyor|bilgisayar kasıyor)/.test(low);
+  if (isGameLagAsk) {
+    const wantsPc = /(pc|bilgisayar|masaüstü|laptop)/.test(low);
+    const wantsBoost = /(çöz|düzelt|hızlandır|optimize|boost|temizle|kapat|takılma|kasıyor|fps)/.test(low);
+    // Try PC Game Doctor if user asks for PC and PC server is reachable
+    if (wantsPc && getStoredToken()) {
+      try {
+        const res = await executeDirectTool(wantsBoost ? "boost_pc_game_performance" : "diagnose_pc_game_lag", {});
+        const d = res?.result;
+        if (d?.ok) {
+          const iss = d.issues?.length ? d.issues.join(". ") : "Donanım ve ağ değerleri stabil görünüyor.";
+          const act = d.actions?.length ? ` Uygulanan iyileştirmeler: ${d.actions.join(", ")}.` : "";
+          const spoken = `PC Oyun Doktoru taraması bitti: CPU yüzde ${d.cpu_pct}, RAM yüzde ${d.ram_pct}, Ping ${d.ping_ms} milisaniye. ${iss}${act}`;
+          return {
+            reply: `${formatInChipVoice(activeChip, spoken, "info")}\n[[DIAG:${JSON.stringify(d)}]]`,
+            mode: `mobile-game-doctor-pc-${activeChip}`,
+          };
+        }
+      } catch {}
+    }
+    // Native Android Phone Game Doctor (real battery temp °C + RAM + storage + TCP ping + auto-boost!)
+    if (isNativeAndroid() && typeof window.AndroidJarvis?.boostPhoneGamePerformanceJson === "function") {
+      try {
+        const raw = wantsBoost
+          ? window.AndroidJarvis.boostPhoneGamePerformanceJson()
+          : window.AndroidJarvis.diagnosePhoneGameLagJson();
+        const d = JSON.parse(raw || "{}");
+        if (d?.ok) {
+          const iss = d.issues?.length ? d.issues.join(". ") : "Termal ve RAM değerlerin normal aralıkta.";
+          const act = d.actions?.length ? ` Otomatik çözüm uygulandı: ${d.actions.join(", ")}.` : "";
+          const spoken = `Telefon Oyun Doktoru tamamlandı: Batarya ${d.temp_c} derece, RAM yüzde ${d.ram_pct} dolu (${d.ram_free_mb} MB boş), Ping ${d.ping_ms} milisaniye. ${iss}${act}`;
+          return {
+            reply: `${formatInChipVoice(activeChip, spoken, "info")}\n[[DIAG:${JSON.stringify(d)}]]`,
+            mode: `mobile-game-doctor-phone-${activeChip}`,
+          };
+        }
+      } catch {}
+    }
+  }
+
   // 0.05 Multi-Step Voice Macro Chains (1 command -> multiple real OS actions!)
   if (/^(sabah modu|güne başla|günaydın modu)/.test(low)) {
     executeClientAction({ type: "set_brightness", level: 85 });
@@ -2341,7 +2384,7 @@ export async function fetchStandaloneHoloRoute(destination, origin = "", profile
 }
 
 export const DEFAULT_SUPER_BRAIN_URL = "https://aegis-super-brain.aegis-os-riot.workers.dev";
-export const APP_CLIENT_VERSION = "50.0.0";
+export const APP_CLIENT_VERSION = "51.0.0";
 export const GITHUB_REPO = "berkekarabulut19-collab/vector-os";
 
 export async function checkGitHubUpdate() {

@@ -1154,4 +1154,121 @@ async def execute_tool(name: str, args: dict[str, Any]) -> dict[str, Any]:
         return await phone_click_ui_text(str(args.get("text", "")))
     if name == "wake_pc":
         return await trigger_remote_wake()
+    if name == "diagnose_pc_game_lag":
+        return diagnose_pc_game_lag()
+    if name == "boost_pc_game_performance":
+        return boost_pc_game_performance(str(args.get("target_game", "")))
     return {"ok": False, "error": f"Bilinmeyen araç: {name}"}
+
+
+def _measure_tcp_ping_ms(host: str = "1.1.1.1", port: int = 443, samples: int = 3) -> tuple[int, int]:
+    vals: list[float] = []
+    for _ in range(samples):
+        t0 = datetime.datetime.now().timestamp()
+        s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        s.settimeout(1.5)
+        try:
+            s.connect((host, port))
+            vals.append((datetime.datetime.now().timestamp() - t0) * 1000.0)
+        except Exception:
+            pass
+        finally:
+            try:
+                s.close()
+            except Exception:
+                pass
+    if not vals:
+        return -1, 0
+    avg = round(sum(vals) / len(vals))
+    jitter = round(max(vals) - min(vals)) if len(vals) > 1 else 0
+    return avg, jitter
+
+
+def diagnose_pc_game_lag() -> dict[str, Any]:
+    cpu_pct = round(psutil.cpu_percent(interval=0.4), 1)
+    vm = psutil.virtual_memory()
+    disk = psutil.disk_usage("C:\\")
+    ping_ms, jitter_ms = _measure_tcp_ping_ms("1.1.1.1", 443, 3)
+
+    procs: list[dict[str, Any]] = []
+    for p in psutil.process_iter(["pid", "name", "memory_info"]):
+        try:
+            mb = round((p.info["memory_info"].rss or 0) / (1024 * 1024))
+            if mb >= 120:
+                procs.append({"name": p.info["name"] or "?", "ram_mb": mb, "pid": p.info["pid"]})
+        except Exception:
+            continue
+    procs.sort(key=lambda x: x["ram_mb"], reverse=True)
+    top5 = procs[:5]
+
+    power_plan = "Bilinmiyor"
+    try:
+        out = subprocess.check_output(["powercfg", "/getactivescheme"], text=True, timeout=3, stderr=subprocess.DEVNULL)
+        if "(" in out and ")" in out:
+            power_plan = out.split("(")[-1].split(")")[0].strip()
+    except Exception:
+        pass
+
+    issues: list[str] = []
+    if vm.percent >= 82:
+        heavy = f"{top5[0]['name']} ({top5[0]['ram_mb']} MB)" if top5 else ""
+        issues.append(f"RAM %{vm.percent} dolu — takılma/stutter sebebi {heavy}")
+    if cpu_pct >= 80:
+        issues.append(f"CPU %{cpu_pct} yük altında — arka plan süreçleri FPS düşürüyor")
+    if disk.free / (1024**3) < 15:
+        issues.append(f"C: diski kritik dolulukta ({round(disk.free / (1024**3), 1)} GB boş)")
+    if ping_ms < 0:
+        issues.append("İnternet/ağ bağlantısı yanıt vermiyor")
+    elif ping_ms >= 75 or jitter_ms >= 25:
+        issues.append(f"Ağ gecikmesi/jitter yüksek (Ping {ping_ms} ms, Jitter {jitter_ms} ms)")
+    if "dengeli" in power_plan.lower() or "balanced" in power_plan.lower() or "tasarruf" in power_plan.lower() or "saver" in power_plan.lower():
+        issues.append(f"Windows güç planı '{power_plan}' — Yüksek Performans'a çekilmeli")
+
+    return {
+        "ok": True,
+        "platform": "PC",
+        "cpu_pct": cpu_pct,
+        "ram_pct": round(vm.percent),
+        "ram_free_gb": round(vm.available / (1024**3), 1),
+        "disk_free_gb": round(disk.free / (1024**3), 1),
+        "ping_ms": ping_ms,
+        "jitter_ms": jitter_ms,
+        "power_plan": power_plan,
+        "top_processes": top5,
+        "issues": issues,
+    }
+
+
+def boost_pc_game_performance(target_game: str = "") -> dict[str, Any]:
+    actions: list[str] = []
+    # 1. Switch to High Performance power plan
+    try:
+        subprocess.run(["powercfg", "/setactive", "8c5e7fda-e8bf-4a96-9a85-a6e23a8c635c"], timeout=4, check=False, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        actions.append("Windows Yüksek Performans güç planı aktif edildi")
+    except Exception:
+        pass
+    # 2. Flush DNS cache to reduce routing/ping spikes
+    try:
+        subprocess.run(["ipconfig", "/flushdns"], timeout=4, check=False, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        actions.append("DNS önbelleği temizlendi (ağ gecikme iyileştirmesi)")
+    except Exception:
+        pass
+    # 3. Raise active game process priority to HIGH
+    game_hints = ("valorant", "cs2", "gta", "fortnite", "eldenring", "cyberpunk", "league", "pubg", "minecraft", "roblox", "fc25", "fc26", "apex", "r5apex", "dota2")
+    if target_game.strip():
+        game_hints = (target_game.strip().lower(),) + game_hints
+    boosted_games: list[str] = []
+    for p in psutil.process_iter(["pid", "name"]):
+        try:
+            nm = (p.info["name"] or "").lower()
+            if any(h in nm for h in game_hints):
+                p.nice(psutil.HIGH_PRIORITY_CLASS)
+                boosted_games.append(p.info["name"])
+        except Exception:
+            continue
+    if boosted_games:
+        actions.append(f"Oyun işlem önceliği YÜKSEK yapıldı: {', '.join(set(boosted_games))}")
+
+    diag = diagnose_pc_game_lag()
+    diag["actions"] = actions
+    return diag

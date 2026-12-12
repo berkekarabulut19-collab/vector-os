@@ -143,6 +143,18 @@ void main() {
     alphaAcc = aura + accretion + jaggedRing + lightning + shock;
   }
 
+  // Orbital holographic particle sparks (all 3 chips, react to voice energy!)
+  float sparks = 0.0;
+  for (int i = 0; i < 6; i++) {
+    float fi = float(i);
+    float ang = t * (0.75 + fi * 0.19) + fi * 1.0472;
+    float orbR = 0.42 + 0.07 * sin(t * 1.3 + fi * 2.1) + fi * 0.065;
+    vec2 p = vec2(cos(ang), sin(ang)) * orbR;
+    sparks += exp(-length(uv - p) * (38.0 - en * 10.0));
+  }
+  col += u_accent * sparks * (0.7 + en * 0.85);
+  alphaAcc += sparks * 0.7;
+
   float edgeFade = smoothstep(1.0, 0.86, r);
   float alpha = clamp(alphaAcc * edgeFade, 0.0, 1.0);
   gl_FragColor = vec4(col * edgeFade, alpha);

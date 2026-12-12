@@ -120,11 +120,12 @@ export default {
       return new Response(
         JSON.stringify({
           ok: true,
-          service: "A.E.G.I.S. Super-Brain Proxy v2 (70B + Vertex/Gemini)",
+          service: "A.E.G.I.S. Super-Brain Proxy v4 (550B Nemotron + DeepSeek-V4 + Gemma-4 + Qwen3.8 + 120B)",
           providers: {
+            nvidia_nim: Boolean(env.NVIDIA_API_KEY),
+            openrouter: Boolean(env.OPENROUTER_API_KEY),
             groq: Boolean(env.GROQ_API_KEY),
             cerebras: Boolean(env.CEREBRAS_API_KEY),
-            openrouter: Boolean(env.OPENROUTER_API_KEY),
             gemini: Boolean(env.GEMINI_API_KEY),
           },
         }),
@@ -160,21 +161,44 @@ export default {
         const wantStream = Boolean(body?.stream);
         const groqKey = String(env.GROQ_API_KEY || "").trim();
 
-        // Real-Time SSE Streaming Mode (0.3s first token -> instant sentence-1 TTS!)
-        if (wantStream && groqKey) {
-          const streamModels = chip === "ultron"
-            ? ["qwen/qwen3.8-27b", "openai/gpt-oss-120b", "openai/gpt-oss-20b"]
-            : ["openai/gpt-oss-120b", "qwen/qwen3.8-27b", "openai/gpt-oss-20b"];
-          for (const mdl of streamModels) {
+        // Real-Time SSE Streaming Mode (0.35s first token -> instant sentence-1 TTS!)
+        const nvKey = String(env.NVIDIA_API_KEY || "").trim();
+        const orKey = String(env.OPENROUTER_API_KEY || "").trim();
+        if (wantStream && (nvKey || orKey || groqKey)) {
+          const streamCandidates = [];
+          if (nvKey) {
+            streamCandidates.push(
+              { url: "https://integrate.api.nvidia.com/v1/chat/completions", key: nvKey, model: "deepseek-ai/deepseek-r1" },
+              { url: "https://integrate.api.nvidia.com/v1/chat/completions", key: nvKey, model: "nvidia/nemotron-3-ultra-550b-a55b" }
+            );
+          }
+          if (orKey) {
+            streamCandidates.push(
+              { url: "https://openrouter.ai/api/v1/chat/completions", key: orKey, model: "nvidia/nemotron-3-ultra-550b-a55b:free" },
+              { url: "https://openrouter.ai/api/v1/chat/completions", key: orKey, model: "google/gemma-4-31b-it:free" },
+              { url: "https://openrouter.ai/api/v1/chat/completions", key: orKey, model: "meta/muse-ember-1.1:free" }
+            );
+          }
+          if (groqKey) {
+            const gModels = chip === "ultron"
+              ? ["qwen/qwen3.8-27b", "openai/gpt-oss-120b", "openai/gpt-oss-20b"]
+              : ["openai/gpt-oss-120b", "qwen/qwen3.8-27b", "openai/gpt-oss-20b"];
+            for (const m of gModels) {
+              streamCandidates.push({ url: "https://api.groq.com/openai/v1/chat/completions", key: groqKey, model: m });
+            }
+          }
+          for (const c of streamCandidates) {
             try {
-              const r = await fetch("https://api.groq.com/openai/v1/chat/completions", {
+              const r = await fetch(c.url, {
                 method: "POST",
                 headers: {
                   "Content-Type": "application/json",
-                  Authorization: `Bearer ${groqKey}`,
-                  "User-Agent": "Mozilla/5.0 (compatible; AEGIS-OS/50)",
+                  Authorization: `Bearer ${c.key}`,
+                  "User-Agent": "Mozilla/5.0 (compatible; AEGIS-OS/51)",
+                  "HTTP-Referer": "https://aegis-os.app",
+                  "X-Title": "A.E.G.I.S. OS",
                 },
-                body: JSON.stringify({ model: mdl, messages, temperature: temp, max_tokens: 8192, stream: true }),
+                body: JSON.stringify({ model: c.model, messages, temperature: temp, max_tokens: 8192, stream: true }),
               });
               if (r.ok && r.body) {
                 return new Response(r.body, {
@@ -183,7 +207,7 @@ export default {
                     ...CORS_HEADERS,
                     "Content-Type": "text/event-stream; charset=utf-8",
                     "Cache-Control": "no-cache",
-                    "X-Aegis-Engine": mdl,
+                    "X-Aegis-Engine": c.model,
                   },
                 });
               }
@@ -191,30 +215,41 @@ export default {
           }
         }
 
-        // Multi-Engine 120B Flagship Cascade:
-        // - V.O.I.D. prioritizes Qwen 3.8 27B (sharp unfiltered Turkish) -> GPT-OSS 120B -> GPT-OSS 20B
-        // - V.E.C.T.O.R. & N.O.V.A. prioritize GPT-OSS 120B (flagship reasoning & coding) -> Qwen 3.8 27B -> GPT-OSS 20B
+        // Multi-Engine Flagship Cascade (550B Nemotron / DeepSeek-R1 / Gemma-4 31B / Qwen3.8 27B / GPT-OSS 120B):
         const chain = [];
-        if (chip === "ultron" && env.GROQ_API_KEY) {
+        if (nvKey) {
+          chain.push(
+            { name: "aegis-nvidia-deepseek-r1", run: () => callOpenAiCompatible("https://integrate.api.nvidia.com/v1/chat/completions", nvKey, "deepseek-ai/deepseek-r1", messages, temp, 8192) },
+            { name: "aegis-nvidia-550b", run: () => callOpenAiCompatible("https://integrate.api.nvidia.com/v1/chat/completions", nvKey, "nvidia/nemotron-3-ultra-550b-a55b", messages, temp, 8192) }
+          );
+        }
+        if (orKey) {
+          chain.push(
+            { name: "aegis-or-550b", run: () => callOpenAiCompatible("https://openrouter.ai/api/v1/chat/completions", orKey, "nvidia/nemotron-3-ultra-550b-a55b:free", messages, temp, 8192) },
+            { name: "aegis-or-gemma4-31b", run: () => callOpenAiCompatible("https://openrouter.ai/api/v1/chat/completions", orKey, "google/gemma-4-31b-it:free", messages, temp, 8192) },
+            { name: "aegis-or-muse-1m", run: () => callOpenAiCompatible("https://openrouter.ai/api/v1/chat/completions", orKey, "meta/muse-ember-1.1:free", messages, temp, 8192) }
+          );
+        }
+        if (chip === "ultron" && groqKey) {
           chain.push({
             name: "aegis-qwen38-27b",
-            run: () => callOpenAiCompatible("https://api.groq.com/openai/v1/chat/completions", env.GROQ_API_KEY, "qwen/qwen3.8-27b", messages, Math.max(0.75, temp), 8192),
+            run: () => callOpenAiCompatible("https://api.groq.com/openai/v1/chat/completions", groqKey, "qwen/qwen3.8-27b", messages, Math.max(0.75, temp), 8192),
           });
         }
-        if (env.GROQ_API_KEY) {
+        if (groqKey) {
           chain.push({
             name: "aegis-120b-flagship",
-            run: () => callOpenAiCompatible("https://api.groq.com/openai/v1/chat/completions", env.GROQ_API_KEY, "openai/gpt-oss-120b", messages, temp, 8192),
+            run: () => callOpenAiCompatible("https://api.groq.com/openai/v1/chat/completions", groqKey, "openai/gpt-oss-120b", messages, temp, 8192),
           });
           if (chip !== "ultron") {
             chain.push({
               name: "aegis-qwen38-27b",
-              run: () => callOpenAiCompatible("https://api.groq.com/openai/v1/chat/completions", env.GROQ_API_KEY, "qwen/qwen3.8-27b", messages, temp, 8192),
+              run: () => callOpenAiCompatible("https://api.groq.com/openai/v1/chat/completions", groqKey, "qwen/qwen3.8-27b", messages, temp, 8192),
             });
           }
           chain.push({
             name: "aegis-20b-turbo",
-            run: () => callOpenAiCompatible("https://api.groq.com/openai/v1/chat/completions", env.GROQ_API_KEY, "openai/gpt-oss-20b", messages, temp, 8192),
+            run: () => callOpenAiCompatible("https://api.groq.com/openai/v1/chat/completions", groqKey, "openai/gpt-oss-20b", messages, temp, 8192),
           });
         }
         if (env.GEMINI_API_KEY) {
@@ -227,12 +262,6 @@ export default {
           chain.push({
             name: "aegis-70b-hyper",
             run: () => callOpenAiCompatible("https://api.cerebras.ai/v1/chat/completions", env.CEREBRAS_API_KEY, "llama-3.3-70b", messages, temp, 8192),
-          });
-        }
-        if (env.OPENROUTER_API_KEY) {
-          chain.push({
-            name: "aegis-dolphin-24b",
-            run: () => callOpenAiCompatible("https://openrouter.ai/api/v1/chat/completions", env.OPENROUTER_API_KEY, "cognitivecomputations/dolphin-mistral-24b-venice-edition:free", messages, temp, 8192),
           });
         }
 
