@@ -282,12 +282,14 @@ export default {
           const streamCandidates = [];
           if (nvKey && isDeepCode) {
             streamCandidates.push(
-              { url: "https://integrate.api.nvidia.com/v1/chat/completions", key: nvKey, model: "moonshotai/kimi-k3.1-pro", timeoutMs: 4500 }
+              { url: "https://integrate.api.nvidia.com/v1/chat/completions", key: nvKey, model: "mistralai/mistral-large-4-1t-a52b", timeoutMs: 7000 },
+              { url: "https://integrate.api.nvidia.com/v1/chat/completions", key: nvKey, model: "stepfun-ai/step-5-preview", timeoutMs: 7000 }
             );
           }
           if (nvKey && chip !== "ultron") {
             streamCandidates.push(
-              { url: "https://integrate.api.nvidia.com/v1/chat/completions", key: nvKey, model: "nvidia/nemotron-3-ultra-550b-a55b", timeoutMs: 9000 }
+              { url: "https://integrate.api.nvidia.com/v1/chat/completions", key: nvKey, model: "nvidia/nemotron-3-ultra-550b-a55b", timeoutMs: 9000 },
+              { url: "https://integrate.api.nvidia.com/v1/chat/completions", key: nvKey, model: "minimaxai/minimax-m3.1-flash", timeoutMs: 8000 }
             );
           }
           if (msKey && isDeepCode) {
