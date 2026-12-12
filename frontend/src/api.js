@@ -891,6 +891,9 @@ export function extractAndRunInlineActions(rawReply) {
  */
 export function tryLocalPhoneAction(text) {
   const low = text.replace(/İ/g, "i").replace(/I/g, "ı").toLowerCase().trim();
+  if (/(site yap|web sitesi|kod yaz|html|python|javascript|c\+\+|oyun yap|3d model|3d karakter|tasarla|script yaz)/.test(low)) {
+    return null;
+  }
 
   // 0ms Offline Native Fast-Path: Brightness, System Settings Panels, Media Keys, Battery & Dynamic ANY-App Launch!
   if (/(parlakl[ıi][ğg][ıi]|ekran parlakl[ıi][ğg][ıi])/.test(low)) {
@@ -1240,7 +1243,13 @@ const MOBILE_MEM_KEY = "vector_mobile_memory_v1";
 
 export function getMobileMemories() {
   try {
-    return JSON.parse(localStorage.getItem(MOBILE_MEM_KEY) || "[]");
+    const raw = JSON.parse(localStorage.getItem(MOBILE_MEM_KEY) || "[]");
+    if (!Array.isArray(raw)) return [];
+    const cleaned = raw.filter((x) => !/Operatörün adı (?:adım|nedir|ne|yok|var|bir|olan|için)$/i.test(String(x || "").trim()));
+    if (cleaned.length !== raw.length) {
+      localStorage.setItem(MOBILE_MEM_KEY, JSON.stringify(cleaned));
+    }
+    return cleaned;
   } catch {
     return [];
   }
@@ -1757,6 +1766,23 @@ function formatInChipVoice(chip, rawFact, kind = "info") {
   return `${rawFact} efendim.`;
 }
 
+function sanitizeHistoryForLLM(history, currentUserText = "", limit = 24) {
+  if (!Array.isArray(history) || !history.length) return [];
+  const items = history.slice(-limit).map((m) => {
+    const cleaned = String(m?.text || "")
+      .replace(/\[\[IMG:[^\]]+\]\]/g, "[Üretilen Görsel]")
+      .replace(/\[\[DIAG:\{[\s\S]*?\}\]\]/g, "[Sistem Teşhis Kartı]")
+      .trim()
+      .slice(0, 1800);
+    return { role: m?.role === "user" ? "user" : "assistant", text: cleaned };
+  }).filter((m) => m.text.length > 0);
+  const curTrim = String(currentUserText || "").trim();
+  if (items.length && items[items.length - 1].role === "user" && items[items.length - 1].text === curTrim) {
+    items.pop();
+  }
+  return items;
+}
+
 export async function sendStandaloneMobileAI(userText, history = [], chipMode = null, onToken = null) {
   const low = userText.replace(/İ/g, "i").replace(/I/g, "ı").toLowerCase().trim();
   const w = getWakeConfig();
@@ -1932,11 +1958,16 @@ export async function sendStandaloneMobileAI(userText, history = [], chipMode = 
     return { reply, mode: `mobile-chat-${activeChip}` };
   }
 
+  const isBuildOrExplain = /(site yap|web sitesi|kod yaz|uygulama yap|oyun yap|3d|tasarla|çiz|kodla|nedir|anlat|ne düşünüyorsun|nasıl çalışır|hakkında)/.test(low);
+
   // 0. Multi-Tool Parallel Agent (handles combined requests like "hem dolara hem havaya hem depremlere bak" in 1 shot!)
-  const wantsWx = /(hava durumu|hava nasıl|kaç derece|yağmur yağ|hava bugün|yarın hava)/.test(low);
-  const wantsFin = /(dolar|\busd\b|euro|\beur\b|sterlin|\bgbp\b|altın|gram altın|bitcoin|\bbtc\b|ethereum|\beth\b|döviz|kurlar)/.test(low);
-  const wantsEq = /(deprem oldu mu|son depremler|deprem var mı|kandilli|afad)/.test(low);
-  const wantsNews = /(son dakika|gündem|haberler|bugün neler oldu|spor haber)/.test(low);
+  const wantsWx = !isBuildOrExplain && /(hava durumu|hava nasıl|kaç derece|yağmur yağ|hava bugün|yarın hava)/.test(low);
+  const wantsFin =
+    !isBuildOrExplain &&
+    /(dolar|\busd\b|euro|\beur\b|sterlin|\bgbp\b|altın|gram altın|bitcoin|\bbtc\b|ethereum|\beth\b|döviz|kurlar)/.test(low) &&
+    (/(kaç tl|kaç lira|ne kadar|fiyat|kuru|kur kaç|piyasa|döviz|bugün)/.test(low) || low.split(/\s+/).length <= 3);
+  const wantsEq = !isBuildOrExplain && /(deprem oldu mu|son depremler|deprem var mı|kandilli|afad)/.test(low);
+  const wantsNews = !isBuildOrExplain && /(son dakika|gündem|haberler|bugün neler oldu|spor haber)/.test(low);
   const hitCount = [wantsWx, wantsFin, wantsEq, wantsNews].filter(Boolean).length;
   if (hitCount >= 2) {
     const tasks = [];
@@ -1951,7 +1982,7 @@ export async function sendStandaloneMobileAI(userText, history = [], chipMode = 
   }
 
   // 1. Live Weather (any Turkish phrasing)
-  if (/(hava durumu|hava nasıl|kaç derece|yağmur yağ|hava bugün|yarın hava)/.test(low)) {
+  if (!isBuildOrExplain && /(hava durumu|hava nasıl|kaç derece|yağmur yağ|hava bugün|yarın hava)/.test(low)) {
     const m = low.match(/([a-zçğıöşü]{3,})(?:'?[dt][ae]|[dt][ae])?\s+(?:hava|kaç derece)/);
     const stop = new Set(["bugün", "yarın", "şu", "an", "burada", "dışarıda", "akşam", "sabah", "hava"]);
     const city = m && !stop.has(m[1]) ? m[1] : "Istanbul";
@@ -1962,7 +1993,11 @@ export async function sendStandaloneMobileAI(userText, history = [], chipMode = 
   }
 
   // 2. Live Finance (dolar, euro, sterlin, altın, bitcoin, eth, döviz, kur)
-  if (/(dolar|\busd\b|euro|\beur\b|sterlin|\bgbp\b|altın|gram altın|bitcoin|\bbtc\b|ethereum|\beth\b|döviz|kurlar)/.test(low)) {
+  if (
+    !isBuildOrExplain &&
+    /(dolar|\busd\b|euro|\beur\b|sterlin|\bgbp\b|altın|gram altın|bitcoin|\bbtc\b|ethereum|\beth\b|döviz|kurlar)/.test(low) &&
+    (/(kaç tl|kaç lira|ne kadar|fiyat|kuru|kur kaç|piyasa|döviz|bugün)/.test(low) || low.split(/\s+/).length <= 3)
+  ) {
     const asset =
       /dolar|\busd\b/.test(low) && !/(euro|altın|bitcoin|btc|eth|sterlin|döviz|kurlar)/.test(low)
         ? "USD"
@@ -1982,8 +2017,8 @@ export async function sendStandaloneMobileAI(userText, history = [], chipMode = 
   }
 
   // 3. Standalone Hologram Route & Traffic (supports "X'ten Y'ye" + live phone GPS origin!)
-  const mFromTo = low.match(/(.+?)(?:'?[dt][ae]n)\s+(.+?)(?:'?[ae]|'?y[ae])?\s+(?:yol tarifi|nasıl giderim|kaç km|ne kadar sürer|haritada göster|rotayı|mesafe)/);
-  const mDir = low.match(/(.+?)(?:'?[ae]|'?y[ae])?\s+(?:yol tarifi|nasıl giderim|kaç km|ne kadar sürer|haritada göster|rotayı çiz|götür)/);
+  const mFromTo = !isBuildOrExplain && low.match(/(.+?)(?:'?[dt][ae]n)\s+(.+?)(?:'?[ae]|'?y[ae])?\s+(?:yol tarifi|nasıl giderim|kaç km|ne kadar sürer|haritada göster|rotayı|mesafe)/);
+  const mDir = !isBuildOrExplain && low.match(/(.+?)(?:'?[ae]|'?y[ae])?\s+(?:yol tarifi|nasıl giderim|kaç km|ne kadar sürer|haritada göster|rotayı çiz|navigasyon)/);
   if (mFromTo || mDir) {
     const originTxt = mFromTo ? mFromTo[1].replace(/^(?:bana|lütfen|hemen)\s+/, "").trim() : "";
     const destRaw = mFromTo ? mFromTo[2] : mDir[1];
@@ -2001,13 +2036,13 @@ export async function sendStandaloneMobileAI(userText, history = [], chipMode = 
   }
 
   // 3.5 Live Earthquakes & News & Long-Term Memory
-  if (/(deprem oldu mu|son depremler|deprem var mı|kandilli|afad)/.test(low)) {
+  if (!isBuildOrExplain && /(deprem oldu mu|son depremler|deprem var mı|kandilli|afad)/.test(low)) {
     const eq = await fetchStandaloneEarthquakes(4);
     if (eq.ok) {
       return { reply: formatInChipVoice(activeChip, eq.summary, "info"), mode: `mobile-live-${activeChip}` };
     }
   }
-  if (/(son dakika|gündem|haberler|bugün neler oldu|spor haber)/.test(low)) {
+  if (!isBuildOrExplain && /(son dakika|gündem|haberler|bugün neler oldu|spor haber)/.test(low)) {
     const topic = low.includes("spor") ? "spor" : low.includes("ekonomi") ? "ekonomi" : low.includes("teknoloji") ? "teknoloji" : "";
     const nw = await fetchStandaloneNews(topic);
     if (nw.ok) {
@@ -2024,8 +2059,10 @@ export async function sendStandaloneMobileAI(userText, history = [], chipMode = 
     };
   }
 
-  const mAutoName = low.match(/(?:benim adım|adım)\s+([a-zçğıöşü]{2,20})/);
-  if (mAutoName) addMobileMemory(`Operatörün adı ${mAutoName[1]}`);
+  const mAutoName = low.match(/(?:benim adım|ismim)\s+([a-zçğıöşü]{2,20})/);
+  if (mAutoName && !/^(?:adım|nedir|ne|yok|var|bir|olan|için)$/.test(mAutoName[1])) {
+    addMobileMemory(`Operatörün adı ${mAutoName[1]}`);
+  }
   const mAutoCity = low.match(/([a-zçğıöşü]{3,20})(?:'?[dt][ae]|[dt][ae])\s+(?:yaşıyorum|oturuyorum)/);
   if (mAutoCity) addMobileMemory(`Operatör ${mAutoCity[1]} şehrinde yaşıyor`);
   const mAutoTeam = low.match(/(galatasaray|fenerbahçe|beşiktaş|trabzonspor)\s*(?:lıyım|liyim|taraftarıyım|tutuyorum)/);
@@ -2085,10 +2122,11 @@ export async function sendStandaloneMobileAI(userText, history = [], chipMode = 
 
   // 4. PRIORITY: Direct Gemini from phone with Live SSE Token Streaming + Google Search Grounding (4096 tokens, 36-turn context, BLOCK_NONE!)
   if (gemKey && !offlineNow) {
+    const cleanGemHistory = sanitizeHistoryForLLM(history, userText, 36);
     const contents = [
-      ...history.slice(-36).map((m) => ({
+      ...cleanGemHistory.map((m) => ({
         role: m.role === "user" ? "user" : "model",
-        parts: [{ text: String(m.text || "") }],
+        parts: [{ text: m.text }],
       })),
       { role: "user", parts: [{ text: finalUserPrompt }] },
     ];
@@ -2178,9 +2216,10 @@ export async function sendStandaloneMobileAI(userText, history = [], chipMode = 
     if (locFb?.reply) return { ...locFb, reply: extractAndRunInlineActions(locFb.reply) };
   }
 
+  const cleanLlmHistory = sanitizeHistoryForLLM(history, userText, 24);
   const messages = [
     { role: "system", content: personaSys },
-    ...history.slice(-24).map((m) => ({ role: m.role === "user" ? "user" : "assistant", content: m.text })),
+    ...cleanLlmHistory.map((m) => ({ role: m.role, content: m.text })),
     { role: "user", content: finalUserPrompt },
   ];
 
@@ -2570,7 +2609,7 @@ export async function fetchStandaloneHoloRoute(destination, origin = "", profile
 }
 
 export const DEFAULT_SUPER_BRAIN_URL = "https://aegis-super-brain.aegis-os-riot.workers.dev";
-export const APP_CLIENT_VERSION = "58.0.0";
+export const APP_CLIENT_VERSION = "59.0.0";
 export const GITHUB_REPO = "berkekarabulut19-collab/vector-os";
 
 export async function checkGitHubUpdate() {

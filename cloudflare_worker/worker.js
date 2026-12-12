@@ -76,15 +76,25 @@ function cleanModelOutput(raw) {
     .trim();
 }
 
+function sanitizeMessageText(raw) {
+  return String(raw || "")
+    .replace(/\[\[IMG:[^\]]+\]\]/g, "[Üretilen Görsel]")
+    .replace(/\[\[DIAG:\{[\s\S]*?\}\]\]/g, "[Sistem Teşhisi]")
+    .trim();
+}
+
 function enforceTurkishChatLock(messages) {
   if (!Array.isArray(messages) || !messages.length) return messages;
-  const lastUser = String([...messages].reverse().find((m) => m?.role === "user")?.content || "");
+  const copy = messages.map((m) => ({
+    ...m,
+    content: typeof m?.content === "string" ? sanitizeMessageText(m.content) : m?.content,
+  }));
+  const lastUser = String([...copy].reverse().find((m) => m?.role === "user")?.content || "");
   if (/(ingilizce|english|çince|japonca|korece|rusça|almanca|fransızca|translate|çevir)/i.test(lastUser)) {
-    return messages;
+    return copy;
   }
   const lockRule =
-    "KESİN DİL & SOHBET KURALI: Kullanıcı başka dil istemedikçe %100 akıcı, doğal, zeki Türkçe konuş. Asla İngilizce, Çince, Rusça veya başka dile kayma; yabancı kelime/harf karıştırma. Robotik kalıplar yerine gerçek, sıcak ve keskin sohbet yürüt.";
-  const copy = messages.map((m) => ({ ...m }));
+    "KESİN DİL & ANLAMA KURALI: Kullanıcı başka dil istemedikçe %100 akıcı, doğal, zeki Türkçe konuş; asla İngilizce, Çince, Rusça veya başka dile kayma. Kullanıcının yazım hatalarını, günlük konuşma/kısaltmalarını (knk, bida, napıyon, noldu, bişey, filan vb.) ve sesli dikte (STT) kaynaklı harf/kelime kaymalarını bağlamdan DOĞRU anla; kelimeye takılıp 'anlayamadım' deme, gerçek niyeti kavrayıp doğrudan net ve samimi cevap ver.";
   const sysIdx = copy.findIndex((m) => m?.role === "system");
   if (sysIdx >= 0) {
     copy[sysIdx].content = `${copy[sysIdx].content || ""}\n\n${lockRule}`.trim();
@@ -352,7 +362,7 @@ export default {
       return new Response(
         JSON.stringify({
           ok: true,
-          service: "A.E.G.I.S. Super-Brain v14 (13-Vault: VIP + Isolated Guest 550B/1T + 3x ElectronHub + 3x OpenRouter + FLUX.1)",
+          service: "A.E.G.I.S. Super-Brain v14.1 (13-Vault + Smart Turkish NLU Lock + FLUX.1)",
           vip_lock_enabled: Boolean(String(env.AEGIS_VIP_KEY || "").trim()),
           caller_tier: tier,
           agents: {
