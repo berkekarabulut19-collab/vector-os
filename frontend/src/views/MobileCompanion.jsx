@@ -46,6 +46,7 @@ import {
   getMobileMemories,
   getWakeConfig,
   isNativeAndroid,
+  isVipActive,
   removeMobileMemory,
   voicePlayer,
 } from "../api.js";
@@ -315,6 +316,23 @@ export default function MobileCompanion({
             <span className="hud-badge" style={{ fontSize: 8.5, padding: "2px 6px", flexShrink: 0, borderRadius: 999 }}>
               {geminiLive?.connected ? "LIVE" : isZeroKeyLive ? "CANLI" : pcOnline ? "PC" : `v${APP_CLIENT_VERSION.split(".").slice(0, 2).join(".")}`}
             </span>
+            {isVipActive() && (
+              <span
+                className="hud-badge"
+                style={{
+                  fontSize: 8.5,
+                  padding: "2px 6px",
+                  flexShrink: 0,
+                  borderRadius: 999,
+                  color: "#ffd166",
+                  borderColor: "rgba(255,209,102,0.55)",
+                  background: "rgba(255,209,102,0.14)",
+                  fontWeight: 800,
+                }}
+              >
+                VIP
+              </span>
+            )}
             {battery && (
               <span className="mono" style={{ fontSize: 9.5, color: "#94a3b8", flexShrink: 0 }}>
                 %{battery.level}{battery.charging ? "⚡" : ""}

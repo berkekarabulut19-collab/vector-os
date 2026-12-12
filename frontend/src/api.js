@@ -5,6 +5,34 @@ import { isLocalNeuralVoiceReady, speakWithLocalNeuralVoice, stopLocalNeuralVoic
 const TOKEN_KEY = "jarvis_auth_token";
 const WAKE_CFG_KEY = "jarvis_mobile_wake_cfg";
 const SERVER_BASE_KEY = "jarvis_pc_server_base";
+const VIP_KEY_STORAGE = "aegis_vip_key";
+
+export function getVipKey() {
+  try {
+    return (localStorage.getItem(VIP_KEY_STORAGE) || "").trim();
+  } catch {
+    return "";
+  }
+}
+
+export function setVipKey(k) {
+  const v = String(k || "").trim();
+  if (v) localStorage.setItem(VIP_KEY_STORAGE, v);
+  else localStorage.removeItem(VIP_KEY_STORAGE);
+}
+
+export function isVipActive() {
+  return Boolean(getVipKey());
+}
+
+function getSuperBrainHeaders(extra = {}) {
+  const vk = getVipKey();
+  return {
+    "Content-Type": "application/json",
+    ...(vk ? { "X-Aegis-Vip-Key": vk } : {}),
+    ...extra,
+  };
+}
 
 export function playJarvisChime(kind = "listen") {
   try {
@@ -1245,7 +1273,7 @@ export async function analyzeCameraFrameWithGemini(base64Jpeg, prompt = "Bu gör
       const tid = setTimeout(() => ctrl.abort(), 16000);
       const r = await fetch(`${sbUrl}/v1/vision`, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: getSuperBrainHeaders(),
         signal: ctrl.signal,
         body: JSON.stringify({ image_url: dataUrl, prompt, system: sys }),
       });
@@ -1562,7 +1590,7 @@ export async function fetchStandaloneWebSearch(query) {
     const tid = setTimeout(() => ctrl.abort(), 3200);
     const rt = await fetch(`${sbUrl}/v1/search`, {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: getSuperBrainHeaders(),
       signal: ctrl.signal,
       body: JSON.stringify({ query: q }),
     });
@@ -1670,6 +1698,50 @@ export async function sendStandaloneMobileAI(userText, history = [], chipMode = 
   const low = userText.replace(/İ/g, "i").replace(/I/g, "ı").toLowerCase().trim();
   const w = getWakeConfig();
   const activeChip = String(chipMode || w.chip_mode || "jarvis").toLowerCase();
+  const sbBase = (w.aegis_super_brain_url || localStorage.getItem("aegis_super_brain_url") || DEFAULT_SUPER_BRAIN_URL).replace(/\/+$/, "");
+
+  // -1. VIP Device Lock Commands (/vip <kod>, /vip-off, /vip-durum)
+  const trimmedCmd = userText.trim();
+  const mVipUnlock = trimmedCmd.match(/^\/vip\s+(\S+)$/i);
+  if (mVipUnlock) {
+    const code = mVipUnlock[1].trim();
+    try {
+      const vr = await fetch(`${sbBase}/v1/vip/verify`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "X-Aegis-Vip-Key": code },
+        body: "{}",
+      });
+      const vd = await vr.json().catch(() => ({}));
+      if (vr.ok && vd?.vip === true) {
+        setVipKey(code);
+        return {
+          reply: "👑 VIP Cihaz Kilidi açıldı. Claude Opus 5.5, Sonnet 5.5, GPT-6.1, Grok 4.7, 1T Mistral, 550B Nemotron, 120B Vision, Tavily ve Squad artık bu cihazda sınırsız aktif.",
+          mode: `vip-unlock-${activeChip}`,
+        };
+      }
+      return {
+        reply: "❌ Geçersiz VIP kodu. Bu cihaz standart Misafir (ücretsiz kasa) modunda kaldı.",
+        mode: `vip-denied-${activeChip}`,
+      };
+    } catch {
+      return { reply: "⚠️ Sunucuya ulaşılamadı, VIP doğrulaması yapılamadı.", mode: `vip-error-${activeChip}` };
+    }
+  }
+  if (/^\/vip-off$/i.test(trimmedCmd)) {
+    setVipKey("");
+    return {
+      reply: "🔒 VIP kilidi kapatıldı. Cihaz şu an Misafir (0 maliyetli ücretsiz kasa + 5 istek/dk koruma) modunda.",
+      mode: `vip-off-${activeChip}`,
+    };
+  }
+  if (/^\/vip-durum$/i.test(trimmedCmd)) {
+    return {
+      reply: isVipActive()
+        ? "👑 Aktif Mod: VIP (Sınırsız — Opus 5.5 / Sonnet 5.5 / GPT-6.1 / Grok 4.7 / 1T / 550B / Tavily / Squad açık)."
+        : "🔒 Aktif Mod: Misafir (Yalnızca 0 maliyetli ücretsiz modeller · dakikada 5 istek limiti).",
+      mode: `vip-status-${activeChip}`,
+    };
+  }
 
   // 0.0 Instant Live Version Awareness (0ms offline & online!)
   if (/(sürümün ne|kaçıncı sürüm|hangi sürüm|versiyonun ne|hangi versiyon|sürüm kaç|versiyon kaç)/.test(low)) {
@@ -1690,7 +1762,7 @@ export async function sendStandaloneMobileAI(userText, history = [], chipMode = 
       const sbUrl = (w.aegis_super_brain_url || localStorage.getItem("aegis_super_brain_url") || DEFAULT_SUPER_BRAIN_URL).replace(/\/+$/, "");
       const rs = await fetch(`${sbUrl}/v1/squad`, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: getSuperBrainHeaders(),
         body: JSON.stringify({ task: squadTask }),
       });
       if (rs.ok) {
@@ -2089,7 +2161,7 @@ export async function sendStandaloneMobileAI(userText, history = [], chipMode = 
   if (superBrainUrl && superBrainUrl.startsWith("https://")) {
     endpoints.unshift({
       url: superBrainUrl.replace(/\/+$/, "") + "/v1/chat/completions",
-      headers: { "Content-Type": "application/json", "X-Aegis-Chip": activeChip },
+      headers: getSuperBrainHeaders({ "X-Aegis-Chip": activeChip }),
       body: { model: "aegis-120b", chip: activeChip, messages, temperature: sharpTemp },
       mode: `aegis-superbrain-${activeChip}`,
     });
@@ -2452,7 +2524,7 @@ export async function fetchStandaloneHoloRoute(destination, origin = "", profile
 }
 
 export const DEFAULT_SUPER_BRAIN_URL = "https://aegis-super-brain.aegis-os-riot.workers.dev";
-export const APP_CLIENT_VERSION = "54.0.0";
+export const APP_CLIENT_VERSION = "55.0.0";
 export const GITHUB_REPO = "berkekarabulut19-collab/vector-os";
 
 export async function checkGitHubUpdate() {

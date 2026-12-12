@@ -1,11 +1,12 @@
 // language: JavaScript, file: cloudflare_worker/worker.js, target: Cloudflare Workers (100,000 free req/day)
-// A.E.G.I.S. OS Super-Brain v10 — 8-Vault Rescued Multi-Key Failover & Circuit-Breaker Orchestrator
-// All API keys live ONLY as encrypted Cloudflare Secrets (NEVER inside APK or Git).
+// A.E.G.I.S. OS Super-Brain v11 — VIP/Guest Dual-Tier Vault Lock, Multi-Key Failover & Circuit Breaker
+// All API keys and AEGIS_VIP_KEY live ONLY as encrypted Cloudflare Secrets (NEVER inside APK or Git).
 
 const CORS_HEADERS = {
   "Access-Control-Allow-Origin": "*",
   "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
-  "Access-Control-Allow-Headers": "Content-Type, Authorization, X-Aegis-Chip",
+  "Access-Control-Allow-Headers": "Content-Type, Authorization, X-Aegis-Chip, X-Aegis-Vip-Key",
+  "Access-Control-Expose-Headers": "X-Aegis-Agent, X-Aegis-Engine, X-Aegis-Tier",
 };
 
 // In-memory Circuit Breaker: skips 402/429 exhausted vaults in 0ms!
@@ -16,6 +17,55 @@ function isVaultCooling(vaultId) {
 }
 function tripVaultCooldown(vaultId, ms = 90000) {
   vaultCooldownUntil.set(vaultId, Date.now() + ms);
+}
+
+// Per-IP Guest anti-spam rate limiter (5 requests per 60s window, shared via Edge Cache API + memory)
+const guestRateBuckets = new Map();
+async function checkGuestRateLimit(request, limit = 5, windowMs = 60000) {
+  const ip = String(request.headers.get("CF-Connecting-IP") || request.headers.get("X-Forwarded-For") || "anon").split(",")[0].trim() || "anon";
+  const now = Date.now();
+  let merged = (guestRateBuckets.get(ip) || []).filter((ts) => now - ts < windowMs);
+  const origin = new URL(request.url).origin;
+  const cacheUrl = `${origin}/__rl/guest/v2/${encodeURIComponent(ip)}`;
+  try {
+    const cached = await caches.default.match(cacheUrl);
+    if (cached) {
+      const arr = await cached.json();
+      if (Array.isArray(arr)) {
+        const fresh = arr.filter((ts) => now - ts < windowMs);
+        if (fresh.length > merged.length) merged = fresh;
+      }
+    }
+  } catch {}
+  if (merged.length >= limit) {
+    guestRateBuckets.set(ip, merged);
+    return false;
+  }
+  merged = [...merged, now];
+  guestRateBuckets.set(ip, merged);
+  if (guestRateBuckets.size > 500) {
+    for (const [k, list] of guestRateBuckets.entries()) {
+      const fresh = list.filter((ts) => now - ts < windowMs);
+      if (!fresh.length) guestRateBuckets.delete(k);
+      else guestRateBuckets.set(k, fresh);
+    }
+  }
+  try {
+    await caches.default.put(
+      cacheUrl,
+      new Response(JSON.stringify(merged), {
+        headers: { "Content-Type": "application/json", "Cache-Control": `public, max-age=${Math.ceil(windowMs / 1000)}` },
+      })
+    );
+  } catch {}
+  return true;
+}
+
+function isVipRequest(request, env) {
+  const secret = String(env.AEGIS_VIP_KEY || "").trim();
+  if (!secret) return false;
+  const supplied = String(request.headers.get("X-Aegis-Vip-Key") || "").trim();
+  return Boolean(supplied && supplied === secret);
 }
 
 function cleanModelOutput(raw) {
@@ -58,7 +108,7 @@ function splitKeys(raw) {
     .filter(Boolean);
 }
 
-function buildAgentRoster(role, env) {
+function buildAgentRoster(role, env, isVip = false) {
   const ctKeys = splitKeys(env.CANTRUST_API_KEY);
   const unoKeys = splitKeys(env.UNOROUTER_API_KEY);
   const nvKeys = splitKeys(env.NVIDIA_API_KEY);
@@ -78,10 +128,10 @@ function buildAgentRoster(role, env) {
   const OR_URL = "https://openrouter.ai/api/v1/chat/completions";
 
   const roster = [];
-  const pushPool = (prefix, keys, name, url, model, timeoutMs, extraBody = null) => {
+  const pushPool = (prefix, keys, name, url, model, timeoutMs, extraBody = null, perModelCooldown = false) => {
     keys.forEach((k, idx) => {
       roster.push({
-        vault: `${prefix}_${idx}`,
+        vault: perModelCooldown ? `${prefix}_${model}_${idx}` : `${prefix}_${idx}`,
         name: keys.length > 1 ? `${name}#${idx + 1}` : name,
         url,
         key: k,
@@ -92,12 +142,27 @@ function buildAgentRoster(role, env) {
     });
   };
 
+  if (!isVip) {
+    // Guest Tier: strictly 0-cost free models ONLY (never touches Opus/Sonnet/GPT-6.1/Grok-4.7/NVIDIA)
+    pushPool("gm", gmKeys, "gemini-flash-lite", GM_URL, "gemini-flash-lite-latest", 7500);
+    pushPool("zai", zaiKeys, "zai-glm-4.5-flash", ZAI_URL, "glm-4.5-flash", 8500, { thinking: { type: "disabled" } });
+    pushPool("gq", gqKeys, "groq-qwen38-27b", GQ_URL, "qwen/qwen3.8-27b", 7000);
+    pushPool("zai", zaiKeys, "zai-glm-4.7-flash", ZAI_URL, "glm-4.7-flash", 9000, { thinking: { type: "disabled" } });
+    pushPool("sb", sbKeys, "samba-gemma-4-31b", SB_URL, "gemma-4-31B-it", 9000);
+    pushPool("or", orKeys, "or-muse-ember-1.1", OR_URL, "meta/muse-ember-1.1:free", 9000);
+    pushPool("ct_free", ctKeys, "ct-deepseek-v4-flash", CT_URL, "deepseek/deepseek-v4-flash", 7500);
+    return roster.filter((ag) => !isVaultCooling(ag.vault));
+  }
+
+  // VIP Tier: RIOT's unlocked phone + PC — premium & heavy models prioritized at #1!
   if (role === "CODE_ARCHITECT") {
-    pushPool("ct_paid", ctKeys, "claude-sonnet-5.5", CT_URL, "anthropic/claude-sonnet-5.5", 9000);
-    pushPool("ct_free", ctKeys, "ct-deepseek-v4-flash", CT_URL, "deepseek/deepseek-v4-flash", 8000);
-    pushPool("ct_free", ctKeys, "ct-claude-haiku-5.5", CT_URL, "anthropic/claude-haiku-5.5", 8000);
+    pushPool("ct_paid", ctKeys, "claude-opus-5.5", CT_URL, "anthropic/claude-opus-5.5", 10000, null, true);
+    pushPool("ct_paid", ctKeys, "claude-sonnet-5.5", CT_URL, "anthropic/claude-sonnet-5.5", 9000, null, true);
+    pushPool("ct_paid", ctKeys, "gpt-6.1-sol", CT_URL, "openai/gpt-6.1-sol", 9000, null, true);
     pushPool("nv", nvKeys, "mistral-large-4-1t", NV_URL, "mistralai/mistral-large-4-1t-a52b", 8500);
     pushPool("nv", nvKeys, "nemotron-550b", NV_URL, "nvidia/nemotron-3-ultra-550b-a55b", 10000);
+    pushPool("ct_free", ctKeys, "ct-deepseek-v4-flash", CT_URL, "deepseek/deepseek-v4-flash", 8000);
+    pushPool("ct_free", ctKeys, "ct-claude-haiku-5.5", CT_URL, "anthropic/claude-haiku-5.5", 8000);
     pushPool("uno", unoKeys, "uno-gemini-3.6-flash", UNO_URL, "gemini-3.6-flash:free", 10000);
     pushPool("gq", gqKeys, "groq-120b", GQ_URL, "openai/gpt-oss-120b", 8000);
     pushPool("gm", gmKeys, "gemini-3-flash", GM_URL, "gemini-3-flash-preview", 9000);
@@ -105,17 +170,20 @@ function buildAgentRoster(role, env) {
     pushPool("sb", sbKeys, "samba-gemma-4-31b", SB_URL, "gemma-4-31B-it", 9000);
     pushPool("or", orKeys, "or-muse-ember-1.1", OR_URL, "meta/muse-ember-1.1:free", 9000);
   } else if (role === "DEEP_ANALYST") {
-    pushPool("ct_paid", ctKeys, "claude-sonnet-5.5", CT_URL, "anthropic/claude-sonnet-5.5", 9000);
+    pushPool("ct_paid", ctKeys, "claude-opus-5.5", CT_URL, "anthropic/claude-opus-5.5", 10000, null, true);
+    pushPool("ct_paid", ctKeys, "gpt-6.1-sol", CT_URL, "openai/gpt-6.1-sol", 9000, null, true);
+    pushPool("ct_paid", ctKeys, "claude-sonnet-5.5", CT_URL, "anthropic/claude-sonnet-5.5", 9000, null, true);
     pushPool("nv", nvKeys, "nemotron-550b", NV_URL, "nvidia/nemotron-3-ultra-550b-a55b", 10000);
+    pushPool("nv", nvKeys, "step-5-preview", NV_URL, "stepfun-ai/step-5-preview", 8500);
     pushPool("ct_free", ctKeys, "ct-gemini-3.8-flash", CT_URL, "google/gemini-3.8-flash", 9000);
     pushPool("ct_free", ctKeys, "ct-deepseek-v4-flash", CT_URL, "deepseek/deepseek-v4-flash", 8000);
-    pushPool("nv", nvKeys, "step-5-preview", NV_URL, "stepfun-ai/step-5-preview", 8500);
     pushPool("uno", unoKeys, "uno-gemini-3.6-flash", UNO_URL, "gemini-3.6-flash:free", 10000);
     pushPool("gm", gmKeys, "gemini-3-flash", GM_URL, "gemini-3-flash-preview", 9000);
     pushPool("zai", zaiKeys, "zai-glm-4.7-flash", ZAI_URL, "glm-4.7-flash", 9000, { thinking: { type: "disabled" } });
     pushPool("gq", gqKeys, "groq-120b", GQ_URL, "openai/gpt-oss-120b", 8000);
     pushPool("sb", sbKeys, "samba-gemma-4-31b", SB_URL, "gemma-4-31B-it", 9000);
   } else if (role === "VOID_STRIKER") {
+    pushPool("ct_paid", ctKeys, "grok-4.7", CT_URL, "x-ai/grok-4.7", 8500, null, true);
     pushPool("gq", gqKeys, "groq-qwen38-27b", GQ_URL, "qwen/qwen3.8-27b", 7000);
     pushPool("gq", gqKeys, "groq-120b", GQ_URL, "openai/gpt-oss-120b", 7500);
     pushPool("ct_free", ctKeys, "ct-claude-haiku-5.5", CT_URL, "anthropic/claude-haiku-5.5", 7500);
@@ -126,15 +194,16 @@ function buildAgentRoster(role, env) {
     pushPool("sb", sbKeys, "samba-gemma-4-31b", SB_URL, "gemma-4-31B-it", 9000);
     pushPool("or", orKeys, "or-muse-ember-1.1", OR_URL, "meta/muse-ember-1.1:free", 9000);
   } else {
-    pushPool("ct_paid", ctKeys, "claude-sonnet-5.5", CT_URL, "anthropic/claude-sonnet-5.5", 8000);
+    pushPool("ct_paid", ctKeys, "claude-sonnet-5.5", CT_URL, "anthropic/claude-sonnet-5.5", 8000, null, true);
+    pushPool("ct_paid", ctKeys, "claude-opus-5.5", CT_URL, "anthropic/claude-opus-5.5", 9000, null, true);
+    pushPool("ct_paid", ctKeys, "gpt-6.1-sol", CT_URL, "openai/gpt-6.1-sol", 8500, null, true);
+    pushPool("gq", gqKeys, "groq-qwen38-27b", GQ_URL, "qwen/qwen3.8-27b", 7000);
     pushPool("ct_free", ctKeys, "ct-deepseek-v4-flash", CT_URL, "deepseek/deepseek-v4-flash", 7000);
     pushPool("ct_free", ctKeys, "ct-claude-haiku-5.5", CT_URL, "anthropic/claude-haiku-5.5", 8000);
-    pushPool("gq", gqKeys, "groq-qwen38-27b", GQ_URL, "qwen/qwen3.8-27b", 7000);
     pushPool("gm", gmKeys, "gemini-flash-lite", GM_URL, "gemini-flash-lite-latest", 7500);
     pushPool("nv", nvKeys, "nemotron-550b", NV_URL, "nvidia/nemotron-3-ultra-550b-a55b", 9000);
     pushPool("zai", zaiKeys, "zai-glm-4.5-flash", ZAI_URL, "glm-4.5-flash", 8500, { thinking: { type: "disabled" } });
     pushPool("uno", unoKeys, "uno-gemini-3.6-flash", UNO_URL, "gemini-3.6-flash:free", 9000);
-    pushPool("uno", unoKeys, "uno-gemini-3.5-lite", UNO_URL, "gemini-3.5-flash-lite:free", 9000);
     pushPool("sb", sbKeys, "samba-gemma-4-31b", SB_URL, "gemma-4-31B-it", 9000);
     pushPool("or", orKeys, "or-muse-ember-1.1", OR_URL, "meta/muse-ember-1.1:free", 9000);
   }
@@ -157,7 +226,7 @@ async function callAgentOnce(agent, messages, temperature = 0.7, maxTokens = 819
       headers: {
         "Content-Type": "application/json",
         Authorization: `Bearer ${agent.key}`,
-        "User-Agent": "Mozilla/5.0 (compatible; AEGIS-OS/54)",
+        "User-Agent": "Mozilla/5.0 (compatible; AEGIS-OS/55)",
         "HTTP-Referer": "https://aegis-os.app",
         "X-Title": "A.E.G.I.S. OS",
       },
@@ -187,20 +256,33 @@ export default {
       return new Response(null, { status: 204, headers: CORS_HEADERS });
     }
     const url = new URL(request.url);
+    const isVip = isVipRequest(request, env);
+    const tier = isVip ? "vip" : "guest";
+
+    // VIP Verification Endpoint
+    if (url.pathname === "/v1/vip/verify") {
+      return new Response(
+        JSON.stringify({ ok: true, tier, vip: isVip }),
+        { headers: { ...CORS_HEADERS, "Content-Type": "application/json", "X-Aegis-Tier": tier } }
+      );
+    }
 
     // Health & Active Specialist Roster
     if (url.pathname === "/health" || request.method === "GET") {
       return new Response(
         JSON.stringify({
           ok: true,
-          service: "A.E.G.I.S. Super-Brain v10 (8-Vault Rescued Pool: CanTrust + Groq x2 + NVIDIA 1T/550B + Google Gemini + Z.ai GLM-4.7 + UnoRouter + SambaNova Gemma-4 + OpenRouter + Tavily)",
+          service: "A.E.G.I.S. Super-Brain v11 (VIP/Guest Dual-Tier Vault)",
+          vip_lock_enabled: Boolean(String(env.AEGIS_VIP_KEY || "").trim()),
+          caller_tier: tier,
           agents: {
-            CODE_ARCHITECT: "claude-sonnet-5.5 -> ct-deepseek-v4-flash -> mistral-large-4-1t -> nemotron-550b -> uno-gemini-3.6 -> groq-120b -> gemini-3-flash -> zai-glm-4.7 -> samba-gemma-4",
-            DEEP_ANALYST: "claude-sonnet-5.5 -> nemotron-550b -> ct-gemini-3.8-flash -> step-5-preview -> uno-gemini-3.6 -> gemini-3-flash -> zai-glm-4.7",
-            VOID_STRIKER: "ct-deepseek-v4-flash -> groq-qwen38-27b -> groq-120b -> nemotron-550b -> zai-glm-4.7 -> samba-gemma-4",
-            FAST_CONVERSATIONALIST: "claude-sonnet-5.5 -> ct-deepseek-v4-flash -> ct-claude-haiku-5.5 -> groq-qwen38-27b -> gemini-flash-lite -> zai-glm-4.5 -> uno-gemini-3.6",
-            VISION_COPILOT: "nvidia/nemotron-3.5-super-vl-120b-a12b",
-            LIVE_RESEARCHER: "tavily-ai-search",
+            CODE_ARCHITECT: "claude-opus-5.5 -> claude-sonnet-5.5 -> gpt-6.1-sol -> mistral-large-4-1t -> nemotron-550b",
+            DEEP_ANALYST: "claude-opus-5.5 -> gpt-6.1-sol -> claude-sonnet-5.5 -> nemotron-550b -> step-5-preview",
+            VOID_STRIKER: "grok-4.7 -> groq-qwen38-27b -> groq-120b -> ct-claude-haiku-5.5",
+            FAST_CONVERSATIONALIST: "claude-sonnet-5.5 -> claude-opus-5.5 -> gpt-6.1-sol -> groq-qwen38-27b",
+            GUEST_FREE_POOL: "gemini-flash-lite -> zai-glm-4.5-flash -> groq-qwen38-27b -> zai-glm-4.7-flash -> samba-gemma-4-31b -> or-muse-ember-1.1 -> ct-deepseek-v4-flash",
+            VISION_COPILOT: "nvidia/nemotron-3.5-super-vl-120b-a12b (VIP)",
+            LIVE_RESEARCHER: "tavily-ai-search (VIP)",
             AUDIO_SCRIBE: "groq/whisper-large-v3-turbo",
           },
           providers: {
@@ -215,50 +297,62 @@ export default {
             tavily_search: Boolean(env.TAVILY_API_KEY),
           },
         }),
-        { headers: { ...CORS_HEADERS, "Content-Type": "application/json" } }
+        { headers: { ...CORS_HEADERS, "Content-Type": "application/json", "X-Aegis-Tier": tier } }
       );
     }
 
-    // AGENT 6: LIVE_RESEARCHER (Tavily AI)
+    // AGENT 6: LIVE_RESEARCHER (Tavily AI — VIP ONLY)
     if (request.method === "POST" && url.pathname === "/v1/search") {
+      if (!isVip) {
+        return new Response(
+          JSON.stringify({ ok: false, tier: "guest", error: "Bu uzman modül yalnızca yetkili VIP cihazlara açıktır." }),
+          { status: 403, headers: { ...CORS_HEADERS, "Content-Type": "application/json", "X-Aegis-Tier": "guest" } }
+        );
+      }
       try {
         const tavKey = String(env.TAVILY_API_KEY || "").trim();
-        if (!tavKey) return new Response(JSON.stringify({ ok: false, error: "No search key" }), { status: 503, headers: { ...CORS_HEADERS, "Content-Type": "application/json" } });
+        if (!tavKey) return new Response(JSON.stringify({ ok: false, error: "No search key" }), { status: 503, headers: { ...CORS_HEADERS, "Content-Type": "application/json", "X-Aegis-Tier": tier } });
         const b = await request.json();
         const q = String(b?.query || "").trim();
-        if (!q) return new Response(JSON.stringify({ ok: false, error: "Empty query" }), { status: 400, headers: { ...CORS_HEADERS, "Content-Type": "application/json" } });
+        if (!q) return new Response(JSON.stringify({ ok: false, error: "Empty query" }), { status: 400, headers: { ...CORS_HEADERS, "Content-Type": "application/json", "X-Aegis-Tier": tier } });
         const r = await fetch("https://api.tavily.com/search", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ api_key: tavKey, query: q, search_depth: "basic", max_results: 4, include_answer: true }),
         });
-        if (!r.ok) return new Response(JSON.stringify({ ok: false, error: "Tavily " + r.status }), { status: 502, headers: { ...CORS_HEADERS, "Content-Type": "application/json" } });
+        if (!r.ok) return new Response(JSON.stringify({ ok: false, error: "Tavily " + r.status }), { status: 502, headers: { ...CORS_HEADERS, "Content-Type": "application/json", "X-Aegis-Tier": tier } });
         const d = await r.json();
         const lines = [];
         if (d.answer) lines.push(`[Tavily Özet] ${d.answer}`);
         for (const it of (d.results || []).slice(0, 4)) {
           lines.push(`[${it.title || "Web"}] ${String(it.content || "").slice(0, 260)}`);
         }
-        return new Response(JSON.stringify({ ok: lines.length > 0, agent: "LIVE_RESEARCHER", sources: ["Tavily AI Live"], summary: lines.join("\n") }), {
-          headers: { ...CORS_HEADERS, "Content-Type": "application/json" },
+        return new Response(JSON.stringify({ ok: lines.length > 0, tier, agent: "LIVE_RESEARCHER", sources: ["Tavily AI Live"], summary: lines.join("\n") }), {
+          headers: { ...CORS_HEADERS, "Content-Type": "application/json", "X-Aegis-Tier": tier },
         });
       } catch (e) {
-        return new Response(JSON.stringify({ ok: false, error: String(e?.message || e) }), { status: 400, headers: { ...CORS_HEADERS, "Content-Type": "application/json" } });
+        return new Response(JSON.stringify({ ok: false, error: String(e?.message || e) }), { status: 400, headers: { ...CORS_HEADERS, "Content-Type": "application/json", "X-Aegis-Tier": tier } });
       }
     }
 
-    // AGENT 5: VISION_COPILOT (NVIDIA 120B Vision)
+    // AGENT 5: VISION_COPILOT (NVIDIA 120B Vision — VIP ONLY)
     if (request.method === "POST" && url.pathname === "/v1/vision") {
+      if (!isVip) {
+        return new Response(
+          JSON.stringify({ ok: false, tier: "guest", error: "Bu uzman modül yalnızca yetkili VIP cihazlara açıktır." }),
+          { status: 403, headers: { ...CORS_HEADERS, "Content-Type": "application/json", "X-Aegis-Tier": "guest" } }
+        );
+      }
       try {
         const nvKey = splitKeys(env.NVIDIA_API_KEY)[0] || "";
-        if (!nvKey) return new Response(JSON.stringify({ ok: false, error: "No vision key" }), { status: 503, headers: { ...CORS_HEADERS, "Content-Type": "application/json" } });
+        if (!nvKey) return new Response(JSON.stringify({ ok: false, error: "No vision key" }), { status: 503, headers: { ...CORS_HEADERS, "Content-Type": "application/json", "X-Aegis-Tier": tier } });
         const b = await request.json();
         const dataUrl = String(b?.image_url || "").trim();
         const prompt = String(b?.prompt || "Bu görüntüde ne var? Detaylı Türkçe anlat.").trim();
         const sys = String(b?.system || "Sen A.E.G.I.S. 120B Görüş Uzmanısın. Net, doğru ve doğal Türkçe cevap ver.").trim();
         const r = await fetch("https://integrate.api.nvidia.com/v1/chat/completions", {
           method: "POST",
-          headers: { "Content-Type": "application/json", Authorization: `Bearer ${nvKey}`, "User-Agent": "Mozilla/5.0 (compatible; AEGIS-OS/54)" },
+          headers: { "Content-Type": "application/json", Authorization: `Bearer ${nvKey}`, "User-Agent": "Mozilla/5.0 (compatible; AEGIS-OS/55)" },
           body: JSON.stringify({
             model: "nvidia/nemotron-3.5-super-vl-120b-a12b",
             max_tokens: 2048,
@@ -269,74 +363,99 @@ export default {
             ],
           }),
         });
-        if (!r.ok) return new Response(JSON.stringify({ ok: false, error: "Vision " + r.status }), { status: 502, headers: { ...CORS_HEADERS, "Content-Type": "application/json" } });
+        if (!r.ok) return new Response(JSON.stringify({ ok: false, error: "Vision " + r.status }), { status: 502, headers: { ...CORS_HEADERS, "Content-Type": "application/json", "X-Aegis-Tier": tier } });
         const d = await r.json();
         const txt = cleanModelOutput(d?.choices?.[0]?.message?.content);
-        return new Response(JSON.stringify({ ok: Boolean(txt), agent: "VISION_COPILOT", engine: "nvidia-120b-vision", reply: txt }), {
-          headers: { ...CORS_HEADERS, "Content-Type": "application/json" },
+        return new Response(JSON.stringify({ ok: Boolean(txt), tier, agent: "VISION_COPILOT", engine: "nvidia-120b-vision", reply: txt }), {
+          headers: { ...CORS_HEADERS, "Content-Type": "application/json", "X-Aegis-Tier": tier },
         });
       } catch (e) {
-        return new Response(JSON.stringify({ ok: false, error: String(e?.message || e) }), { status: 400, headers: { ...CORS_HEADERS, "Content-Type": "application/json" } });
+        return new Response(JSON.stringify({ ok: false, error: String(e?.message || e) }), { status: 400, headers: { ...CORS_HEADERS, "Content-Type": "application/json", "X-Aegis-Tier": tier } });
       }
     }
 
-    // AGENT 7: AUDIO_SCRIBE (Groq Whisper Large v3 Turbo with multi-key failover)
+    // AGENT 7: AUDIO_SCRIBE (Groq Whisper Large v3 Turbo with multi-key failover + guest rate limit)
     if (request.method === "POST" && url.pathname === "/v1/audio/transcribe") {
+      if (!isVip && !(await checkGuestRateLimit(request, 5, 60000))) {
+        return new Response(
+          JSON.stringify({ ok: false, tier: "guest", error: "Misafir hız limiti aşıldı (dakikada 5 istek). Lütfen biraz bekleyin." }),
+          { status: 429, headers: { ...CORS_HEADERS, "Content-Type": "application/json", "X-Aegis-Tier": "guest" } }
+        );
+      }
       try {
         const groqKeys = splitKeys(env.GROQ_API_KEY);
-        if (!groqKeys.length) return new Response(JSON.stringify({ ok: false, error: "No audio key" }), { status: 503, headers: { ...CORS_HEADERS, "Content-Type": "application/json" } });
+        if (!groqKeys.length) return new Response(JSON.stringify({ ok: false, error: "No audio key" }), { status: 503, headers: { ...CORS_HEADERS, "Content-Type": "application/json", "X-Aegis-Tier": tier } });
         const form = await request.formData();
         form.set("model", "whisper-large-v3-turbo");
         if (!form.get("language")) form.set("language", "tr");
         for (const groqKey of groqKeys) {
           const r = await fetch("https://api.groq.com/openai/v1/audio/transcriptions", {
             method: "POST",
-            headers: { Authorization: `Bearer ${groqKey}`, "User-Agent": "Mozilla/5.0 (compatible; AEGIS-OS/54)" },
+            headers: { Authorization: `Bearer ${groqKey}`, "User-Agent": "Mozilla/5.0 (compatible; AEGIS-OS/55)" },
             body: form,
           });
-          if (r.ok || r.status < 500 && r.status !== 429) {
+          if (r.ok || (r.status < 500 && r.status !== 429)) {
             const txt = await r.text();
-            return new Response(txt, { status: r.status, headers: { ...CORS_HEADERS, "Content-Type": "application/json" } });
+            return new Response(txt, { status: r.status, headers: { ...CORS_HEADERS, "Content-Type": "application/json", "X-Aegis-Tier": tier } });
           }
         }
-        return new Response(JSON.stringify({ ok: false, error: "All audio keys busy" }), { status: 503, headers: { ...CORS_HEADERS, "Content-Type": "application/json" } });
+        return new Response(JSON.stringify({ ok: false, error: "All audio keys busy" }), { status: 503, headers: { ...CORS_HEADERS, "Content-Type": "application/json", "X-Aegis-Tier": tier } });
       } catch (e) {
-        return new Response(JSON.stringify({ ok: false, error: String(e?.message || e) }), { status: 400, headers: { ...CORS_HEADERS, "Content-Type": "application/json" } });
+        return new Response(JSON.stringify({ ok: false, error: String(e?.message || e) }), { status: 400, headers: { ...CORS_HEADERS, "Content-Type": "application/json", "X-Aegis-Tier": tier } });
       }
     }
 
-    // MULTI-AGENT COUNCIL (/v1/squad: Full Failover Architect + Auditor)
+    // MULTI-AGENT COUNCIL (/v1/squad — VIP ONLY)
     if (request.method === "POST" && url.pathname === "/v1/squad") {
+      if (!isVip) {
+        return new Response(
+          JSON.stringify({ ok: false, tier: "guest", error: "Bu uzman modül yalnızca yetkili VIP cihazlara açıktır." }),
+          { status: 403, headers: { ...CORS_HEADERS, "Content-Type": "application/json", "X-Aegis-Tier": "guest" } }
+        );
+      }
       try {
         const b = await request.json();
         const task = String(b?.task || "").trim();
-        if (!task) return new Response(JSON.stringify({ ok: false, error: "Empty task" }), { status: 400, headers: { ...CORS_HEADERS, "Content-Type": "application/json" } });
+        if (!task) return new Response(JSON.stringify({ ok: false, error: "Empty task" }), { status: 400, headers: { ...CORS_HEADERS, "Content-Type": "application/json", "X-Aegis-Tier": tier } });
 
-        const archRoster = buildAgentRoster("CODE_ARCHITECT", env).slice(0, 6);
-        const auditRoster = buildAgentRoster("VOID_STRIKER", env).slice(0, 6);
+        const ctKeys = splitKeys(env.CANTRUST_API_KEY);
+        const nvKeys = splitKeys(env.NVIDIA_API_KEY);
+        const gqKeys = splitKeys(env.GROQ_API_KEY);
+        const gmKeys = splitKeys(env.GEMINI_API_KEY);
+        const squadArch = [
+          ...(ctKeys[0] ? [{ vault: "sq_opus", name: "claude-opus-5.5#1", url: "https://api.cantrustai.xyz/v1/chat/completions", key: ctKeys[0], model: "anthropic/claude-opus-5.5", timeoutMs: 11000 }] : []),
+          ...(ctKeys[0] ? [{ vault: "sq_sonnet", name: "claude-sonnet-5.5#1", url: "https://api.cantrustai.xyz/v1/chat/completions", key: ctKeys[0], model: "anthropic/claude-sonnet-5.5", timeoutMs: 10000 }] : []),
+          ...(nvKeys[0] ? [{ vault: "sq_mistral", name: "mistral-large-4-1t", url: "https://integrate.api.nvidia.com/v1/chat/completions", key: nvKeys[0], model: "mistralai/mistral-large-4-1t-a52b", timeoutMs: 9000 }] : []),
+          ...(gqKeys[0] ? [{ vault: "sq_gq120", name: "groq-120b#1", url: "https://api.groq.com/openai/v1/chat/completions", key: gqKeys[0], model: "openai/gpt-oss-120b", timeoutMs: 8000 }] : []),
+        ].filter((ag) => !isVaultCooling(ag.vault));
+        const squadAudit = [
+          ...(gqKeys[0] ? [{ vault: "sq_gq27", name: "groq-qwen38-27b#1", url: "https://api.groq.com/openai/v1/chat/completions", key: gqKeys[0], model: "qwen/qwen3.8-27b", timeoutMs: 8000 }] : []),
+          ...(ctKeys[0] ? [{ vault: "sq_dsv4", name: "ct-deepseek-v4-flash#1", url: "https://api.cantrustai.xyz/v1/chat/completions", key: ctKeys[0], model: "deepseek/deepseek-v4-flash", timeoutMs: 8000 }] : []),
+          ...(gmKeys[0] ? [{ vault: "sq_gm", name: "gemini-flash-lite", url: "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions", key: gmKeys[0], model: "gemini-flash-lite-latest", timeoutMs: 8000 }] : []),
+        ].filter((ag) => !isVaultCooling(ag.vault));
 
         let draft = null;
         let archEngine = "";
-        for (const ag of archRoster) {
-          draft = await callAgentOnce({ ...ag, timeoutMs: 8500 }, [
+        for (const ag of squadArch) {
+          draft = await callAgentOnce(ag, [
             { role: "system", content: "Sen A.E.G.I.S. Baş Mimarsın. Görevi eksiksiz, çalışır ve net Türkçe çöz; kod gerekiyorsa tam kod yaz." },
             { role: "user", content: task },
-          ], 0.55, 4096);
+          ], 0.55, 3072);
           if (draft) {
             archEngine = ag.name;
             break;
           }
         }
-        if (!draft) return new Response(JSON.stringify({ ok: false, error: "Architect unavailable" }), { status: 503, headers: { ...CORS_HEADERS, "Content-Type": "application/json" } });
+        if (!draft) return new Response(JSON.stringify({ ok: false, error: "Architect unavailable" }), { status: 503, headers: { ...CORS_HEADERS, "Content-Type": "application/json", "X-Aegis-Tier": tier } });
 
         let finalAns = draft;
         let auditEngine = "none";
-        for (const ag of auditRoster) {
+        for (const ag of squadAudit) {
           if (ag.name === archEngine) continue;
-          const reviewed = await callAgentOnce({ ...ag, timeoutMs: 8500 }, [
+          const reviewed = await callAgentOnce(ag, [
             { role: "system", content: "Sen A.E.G.I.S. Kıdemli Denetçisin. Mimarın taslağındaki tüm bug, eksik veya zayıf noktaları düzeltip KUSURSUZ NİHAİ sürümü tek parça net Türkçe ver." },
             { role: "user", content: `GÖREV:\n${task}\n\nMİMAR TASLAĞI:\n${draft}` },
-          ], 0.35, 6144);
+          ], 0.35, 4096);
           if (reviewed) {
             finalAns = reviewed;
             auditEngine = ag.name;
@@ -345,25 +464,32 @@ export default {
         }
 
         return new Response(
-          JSON.stringify({ ok: true, agent: "SQUAD_COUNCIL", engine: `${archEngine} + ${auditEngine}`, reply: finalAns }),
-          { headers: { ...CORS_HEADERS, "Content-Type": "application/json" } }
+          JSON.stringify({ ok: true, tier, agent: "SQUAD_COUNCIL", engine: `${archEngine} + ${auditEngine}`, reply: finalAns }),
+          { headers: { ...CORS_HEADERS, "Content-Type": "application/json", "X-Aegis-Tier": tier } }
         );
       } catch (e) {
-        return new Response(JSON.stringify({ ok: false, error: String(e?.message || e) }), { status: 400, headers: { ...CORS_HEADERS, "Content-Type": "application/json" } });
+        return new Response(JSON.stringify({ ok: false, error: String(e?.message || e) }), { status: 400, headers: { ...CORS_HEADERS, "Content-Type": "application/json", "X-Aegis-Tier": tier } });
       }
     }
 
-    // AGENTS 1-4: CONFLICT-FREE TASK-BASED CHAT & SSE STREAMING ORCHESTRATOR
+    // AGENTS 1-4: VIP/GUEST DUAL-TIER CHAT & SSE STREAMING ORCHESTRATOR
     if (request.method === "POST") {
+      if (!isVip && !(await checkGuestRateLimit(request, 5, 60000))) {
+        return new Response(
+          JSON.stringify({ ok: false, tier: "guest", error: "Misafir hız limiti aşıldı (dakikada 5 istek). Lütfen biraz bekleyin." }),
+          { status: 429, headers: { ...CORS_HEADERS, "Content-Type": "application/json", "X-Aegis-Tier": "guest" } }
+        );
+      }
       try {
         const body = await request.json();
         const messages = Array.isArray(body?.messages) ? body.messages : [];
         const temp = Number(body?.temperature ?? 0.7);
         const chip = String(body?.chip || request.headers.get("X-Aegis-Chip") || "jarvis").toLowerCase();
         const wantStream = Boolean(body?.stream);
+        const maxTokens = isVip ? 8192 : 1536;
 
         const role = classifyAgentRole(messages, chip);
-        const roster = buildAgentRoster(role, env);
+        const roster = buildAgentRoster(role, env, isVip);
 
         if (wantStream) {
           for (const ag of roster) {
@@ -374,7 +500,7 @@ export default {
                 model: ag.model,
                 messages,
                 temperature: temp,
-                max_tokens: 8192,
+                max_tokens: maxTokens,
                 stream: true,
                 ...(ag.extraBody || {}),
               };
@@ -383,7 +509,7 @@ export default {
                 headers: {
                   "Content-Type": "application/json",
                   Authorization: `Bearer ${ag.key}`,
-                  "User-Agent": "Mozilla/5.0 (compatible; AEGIS-OS/54)",
+                  "User-Agent": "Mozilla/5.0 (compatible; AEGIS-OS/55)",
                   "HTTP-Referer": "https://aegis-os.app",
                   "X-Title": "A.E.G.I.S. OS",
                 },
@@ -406,6 +532,7 @@ export default {
                     "Cache-Control": "no-cache",
                     "X-Aegis-Agent": role,
                     "X-Aegis-Engine": ag.name,
+                    "X-Aegis-Tier": tier,
                   },
                 });
               }
@@ -416,11 +543,12 @@ export default {
         }
 
         for (const ag of roster) {
-          const reply = await callAgentOnce(ag, messages, temp, 8192);
+          const reply = await callAgentOnce(ag, messages, temp, maxTokens);
           if (reply) {
             return new Response(
               JSON.stringify({
                 ok: true,
+                tier,
                 agent: role,
                 engine: ag.name,
                 choices: [{ message: { role: "assistant", content: reply } }],
@@ -431,24 +559,25 @@ export default {
                   "Content-Type": "application/json",
                   "X-Aegis-Agent": role,
                   "X-Aegis-Engine": ag.name,
+                  "X-Aegis-Tier": tier,
                 },
               }
             );
           }
         }
 
-        return new Response(JSON.stringify({ ok: false, error: "All specialist agents busy" }), {
+        return new Response(JSON.stringify({ ok: false, tier, error: "All specialist agents busy" }), {
           status: 503,
-          headers: { ...CORS_HEADERS, "Content-Type": "application/json" },
+          headers: { ...CORS_HEADERS, "Content-Type": "application/json", "X-Aegis-Tier": tier },
         });
       } catch (e) {
         return new Response(JSON.stringify({ ok: false, error: String(e?.message || e) }), {
           status: 400,
-          headers: { ...CORS_HEADERS, "Content-Type": "application/json" },
+          headers: { ...CORS_HEADERS, "Content-Type": "application/json", "X-Aegis-Tier": tier },
         });
       }
     }
 
-    return new Response("Not Found", { status: 404, headers: CORS_HEADERS });
+    return new Response("Not Found", { status: 404, headers: { ...CORS_HEADERS, "X-Aegis-Tier": tier } });
   },
 };
