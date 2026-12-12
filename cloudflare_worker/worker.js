@@ -166,17 +166,9 @@ export default {
         const orKey = String(env.OPENROUTER_API_KEY || "").trim();
         if (wantStream && (nvKey || orKey || groqKey)) {
           const streamCandidates = [];
-          if (nvKey) {
+          if (nvKey && chip !== "ultron") {
             streamCandidates.push(
-              { url: "https://integrate.api.nvidia.com/v1/chat/completions", key: nvKey, model: "deepseek-ai/deepseek-r1" },
               { url: "https://integrate.api.nvidia.com/v1/chat/completions", key: nvKey, model: "nvidia/nemotron-3-ultra-550b-a55b" }
-            );
-          }
-          if (orKey) {
-            streamCandidates.push(
-              { url: "https://openrouter.ai/api/v1/chat/completions", key: orKey, model: "nvidia/nemotron-3-ultra-550b-a55b:free" },
-              { url: "https://openrouter.ai/api/v1/chat/completions", key: orKey, model: "google/gemma-4-31b-it:free" },
-              { url: "https://openrouter.ai/api/v1/chat/completions", key: orKey, model: "meta/muse-ember-1.1:free" }
             );
           }
           if (groqKey) {
@@ -186,6 +178,17 @@ export default {
             for (const m of gModels) {
               streamCandidates.push({ url: "https://api.groq.com/openai/v1/chat/completions", key: groqKey, model: m });
             }
+          }
+          if (nvKey && chip === "ultron") {
+            streamCandidates.push(
+              { url: "https://integrate.api.nvidia.com/v1/chat/completions", key: nvKey, model: "nvidia/nemotron-3-ultra-550b-a55b" }
+            );
+          }
+          if (orKey) {
+            streamCandidates.push(
+              { url: "https://openrouter.ai/api/v1/chat/completions", key: orKey, model: "google/gemma-4-31b-it:free" },
+              { url: "https://openrouter.ai/api/v1/chat/completions", key: orKey, model: "meta/muse-ember-1.1:free" }
+            );
           }
           for (const c of streamCandidates) {
             try {
@@ -215,26 +218,18 @@ export default {
           }
         }
 
-        // Multi-Engine Flagship Cascade (550B Nemotron / DeepSeek-R1 / Gemma-4 31B / Qwen3.8 27B / GPT-OSS 120B):
+        // Multi-Engine 550B Flagship Cascade (NVIDIA 550B Nemotron Ultra #1 -> Groq Qwen3.8 27B / 120B -> OpenRouter Gemma 4 31B / Muse 1M):
         const chain = [];
-        if (nvKey) {
-          chain.push(
-            { name: "aegis-nvidia-deepseek-r1", run: () => callOpenAiCompatible("https://integrate.api.nvidia.com/v1/chat/completions", nvKey, "deepseek-ai/deepseek-r1", messages, temp, 8192) },
-            { name: "aegis-nvidia-550b", run: () => callOpenAiCompatible("https://integrate.api.nvidia.com/v1/chat/completions", nvKey, "nvidia/nemotron-3-ultra-550b-a55b", messages, temp, 8192) }
-          );
-        }
-        if (orKey) {
-          chain.push(
-            { name: "aegis-or-550b", run: () => callOpenAiCompatible("https://openrouter.ai/api/v1/chat/completions", orKey, "nvidia/nemotron-3-ultra-550b-a55b:free", messages, temp, 8192) },
-            { name: "aegis-or-gemma4-31b", run: () => callOpenAiCompatible("https://openrouter.ai/api/v1/chat/completions", orKey, "google/gemma-4-31b-it:free", messages, temp, 8192) },
-            { name: "aegis-or-muse-1m", run: () => callOpenAiCompatible("https://openrouter.ai/api/v1/chat/completions", orKey, "meta/muse-ember-1.1:free", messages, temp, 8192) }
-          );
-        }
         if (chip === "ultron" && groqKey) {
           chain.push({
             name: "aegis-qwen38-27b",
             run: () => callOpenAiCompatible("https://api.groq.com/openai/v1/chat/completions", groqKey, "qwen/qwen3.8-27b", messages, Math.max(0.75, temp), 8192),
           });
+        }
+        if (nvKey) {
+          chain.push(
+            { name: "aegis-nvidia-550b-ultra", run: () => callOpenAiCompatible("https://integrate.api.nvidia.com/v1/chat/completions", nvKey, "nvidia/nemotron-3-ultra-550b-a55b", messages, temp, 8192) }
+          );
         }
         if (groqKey) {
           chain.push({
@@ -251,6 +246,12 @@ export default {
             name: "aegis-20b-turbo",
             run: () => callOpenAiCompatible("https://api.groq.com/openai/v1/chat/completions", groqKey, "openai/gpt-oss-20b", messages, temp, 8192),
           });
+        }
+        if (orKey) {
+          chain.push(
+            { name: "aegis-or-gemma4-31b", run: () => callOpenAiCompatible("https://openrouter.ai/api/v1/chat/completions", orKey, "google/gemma-4-31b-it:free", messages, temp, 8192) },
+            { name: "aegis-or-muse-1m", run: () => callOpenAiCompatible("https://openrouter.ai/api/v1/chat/completions", orKey, "meta/muse-ember-1.1:free", messages, temp, 8192) }
+          );
         }
         if (env.GEMINI_API_KEY) {
           chain.push({
