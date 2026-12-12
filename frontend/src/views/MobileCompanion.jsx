@@ -1,6 +1,6 @@
 // language: JavaScript, file: frontend/src/views/MobileCompanion.jsx, target: React 18 + Android APK v3.1
 // Unified Mobile HUD: Same Gemini Live 300ms Charon/Aoede Voice + Zero Layout Drift (100dvh) + Full PC Screen Control
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import {
   Mic,
   MicOff,
@@ -29,6 +29,7 @@ import {
   SlidersHorizontal,
   X,
   Camera,
+  Paperclip,
 } from "lucide-react";
 import JarvisCoreCanvas from "../components/JarvisCoreCanvas.jsx";
 import LiveVoiceWave from "../components/LiveVoiceWave.jsx";
@@ -93,6 +94,7 @@ export default function MobileCompanion({
   const [input, setInput] = useState("");
   const [volume, setVolume] = useState(50);
   const [toast, setToast] = useState("");
+  const chatFileRef = useRef(null);
   const [installedApps, setInstalledApps] = useState([]);
   const [appSearch, setAppSearch] = useState("");
   const [torchOn, setTorchOn] = useState(false);
@@ -926,14 +928,44 @@ export default function MobileCompanion({
             <div className="hud-panel" style={{ flex: 1, minHeight: 0, padding: 10, display: "flex", flexDirection: "column" }}>
               <CommandFeed messages={messages} chip={chip} />
             </div>
-            <form onSubmit={handleSubmit} style={{ display: "flex", gap: 6, flexShrink: 0 }}>
+            <form onSubmit={handleSubmit} style={{ display: "flex", gap: 6, flexShrink: 0, alignItems: "center" }}>
+              <input
+                ref={chatFileRef}
+                type="file"
+                accept=".txt,.js,.jsx,.ts,.tsx,.py,.html,.css,.json,.md,.cpp,.c,.h,.lua,.xml,.sql"
+                style={{ display: "none" }}
+                onChange={(e) => {
+                  const file = e.target.files?.[0];
+                  e.target.value = "";
+                  if (!file) return;
+                  const reader = new FileReader();
+                  reader.onload = () => {
+                    const txt = String(reader.result || "").slice(0, 10000);
+                    if (!txt.trim()) {
+                      notify("Dosya boş veya okunamadı.");
+                      return;
+                    }
+                    onSendCommand(`Şu dosyayı incele ve sorun/geliştirme varsa düzelt (${file.name}):\n\`\`\`\n${txt}\n\`\`\``, "mobile");
+                  };
+                  reader.readAsText(file);
+                }}
+              />
+              <button
+                type="button"
+                className="hud-btn"
+                style={{ padding: "0 10px", height: 38, flexShrink: 0 }}
+                title="Kod / Dosya Ekle"
+                onClick={() => chatFileRef.current?.click()}
+              >
+                <Paperclip size={14} />
+              </button>
               <input
                 className="hud-input"
                 placeholder="Mesaj veya kod isteği yaz..."
                 value={input}
                 onChange={(e) => setInput(e.target.value)}
               />
-              <button type="submit" className="hud-btn active" style={{ padding: "0 13px" }}>
+              <button type="submit" className="hud-btn active" style={{ padding: "0 13px", height: 38 }}>
                 <Send size={14} />
               </button>
             </form>

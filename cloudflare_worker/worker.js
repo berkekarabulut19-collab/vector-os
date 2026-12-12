@@ -19,14 +19,16 @@ function tripVaultCooldown(vaultId, ms = 90000) {
   vaultCooldownUntil.set(vaultId, Date.now() + ms);
 }
 
-// Per-IP Guest anti-spam rate limiter (5 requests per 60s window, shared via Edge Cache API + memory)
+// Per-IP Guest anti-spam rate limiter (shared via Edge Cache API + memory, scoped per channel)
 const guestRateBuckets = new Map();
-async function checkGuestRateLimit(request, limit = 5, windowMs = 60000) {
+let guestRoundRobinCursor = 0;
+async function checkGuestRateLimit(request, limit = 30, windowMs = 60000, scope = "chat") {
   const ip = String(request.headers.get("CF-Connecting-IP") || request.headers.get("X-Forwarded-For") || "anon").split(",")[0].trim() || "anon";
+  const bucketKey = `${scope}:${ip}`;
   const now = Date.now();
-  let merged = (guestRateBuckets.get(ip) || []).filter((ts) => now - ts < windowMs);
+  let merged = (guestRateBuckets.get(bucketKey) || []).filter((ts) => now - ts < windowMs);
   const origin = new URL(request.url).origin;
-  const cacheUrl = `${origin}/__rl/guest/v2/${encodeURIComponent(ip)}`;
+  const cacheUrl = `${origin}/__rl/guest/v3/${scope}/${encodeURIComponent(ip)}`;
   try {
     const cached = await caches.default.match(cacheUrl);
     if (cached) {
@@ -38,11 +40,11 @@ async function checkGuestRateLimit(request, limit = 5, windowMs = 60000) {
     }
   } catch {}
   if (merged.length >= limit) {
-    guestRateBuckets.set(ip, merged);
+    guestRateBuckets.set(bucketKey, merged);
     return false;
   }
   merged = [...merged, now];
-  guestRateBuckets.set(ip, merged);
+  guestRateBuckets.set(bucketKey, merged);
   if (guestRateBuckets.size > 500) {
     for (const [k, list] of guestRateBuckets.entries()) {
       const fresh = list.filter((ts) => now - ts < windowMs);
@@ -194,7 +196,13 @@ function buildAgentRoster(role, env, isVip = false) {
     pushPool("sb", sbKeys, "samba-gemma-4-31b", SB_URL, "gemma-4-31B-it", 9000);
     pushPool("zai", zaiKeys, "zai-glm-4.7-flash", ZAI_URL, "glm-4.7-flash", 9000, { thinking: { type: "disabled" } });
     pushPool("ct_free", ctKeys, "ct-deepseek-v4-flash", CT_URL, "deepseek/deepseek-v4-flash", 7500);
-    return roster.filter((ag) => !isVaultCooling(ag.vault));
+    const healthy = roster.filter((ag) => !isVaultCooling(ag.vault));
+    const windowSize = Math.min(6, healthy.length);
+    if (windowSize > 1) {
+      const shift = (guestRoundRobinCursor++) % windowSize;
+      return [...healthy.slice(shift, windowSize), ...healthy.slice(0, shift), ...healthy.slice(windowSize)];
+    }
+    return healthy;
   }
 
   // VIP Tier: RIOT's unlocked phone + PC — premium & heavy models prioritized at #1!
@@ -339,7 +347,7 @@ export default {
       return new Response(
         JSON.stringify({
           ok: true,
-          service: "A.E.G.I.S. Super-Brain v12.2 (12-Vault Zero-Burn Chat + VIP/Guest Lock)",
+          service: "A.E.G.I.S. Super-Brain v13 (12-Vault Round-Robin Free Pool + FLUX.1 Studio + VIP Lock)",
           vip_lock_enabled: Boolean(String(env.AEGIS_VIP_KEY || "").trim()),
           caller_tier: tier,
           agents: {
@@ -350,6 +358,7 @@ export default {
             GUEST_FREE_POOL: "ct-claude-haiku-5.5 -> groq-qwen38-27b -> gemini-flash-lite -> or-muse-ember-1.1 (x3) -> rw-gemma4-26b -> bl-qwen3.7-flash -> zai-glm-4.5-flash -> eh-gpt-4o-mini -> samba-gemma-4-31b -> cf-llama-3.3-70b",
             VISION_COPILOT: "nvidia/nemotron-3.5-super-vl-120b-a12b (VIP)",
             LIVE_RESEARCHER: "tavily-ai-search (VIP)",
+            IMAGE_STUDIO: "cf-flux-1-schnell (10k free neurons/day)",
             AUDIO_SCRIBE: "groq/whisper-large-v3-turbo",
           },
           providers: {
@@ -370,6 +379,55 @@ export default {
         }),
         { headers: { ...CORS_HEADERS, "Content-Type": "application/json", "X-Aegis-Tier": tier } }
       );
+    }
+
+    // AGENT 8: FLUX.1 IMAGE & CHARACTER STUDIO (Cloudflare Workers AI, 0 external API key)
+    if (request.method === "POST" && url.pathname === "/v1/image") {
+      if (!isVip && !(await checkGuestRateLimit(request, 4, 600000, "img"))) {
+        return new Response(
+          JSON.stringify({ ok: false, tier: "guest", error: "Misafir görsel üretme limiti doldu (10 dakikada 4 görsel)." }),
+          { status: 429, headers: { ...CORS_HEADERS, "Content-Type": "application/json", "X-Aegis-Tier": "guest" } }
+        );
+      }
+      try {
+        if (!env.AI || typeof env.AI.run !== "function") {
+          return new Response(JSON.stringify({ ok: false, error: "Workers AI binding unavailable" }), {
+            status: 503,
+            headers: { ...CORS_HEADERS, "Content-Type": "application/json", "X-Aegis-Tier": tier },
+          });
+        }
+        const b = await request.json();
+        const prompt = String(b?.prompt || "").trim();
+        if (!prompt) {
+          return new Response(JSON.stringify({ ok: false, error: "Empty prompt" }), {
+            status: 400,
+            headers: { ...CORS_HEADERS, "Content-Type": "application/json", "X-Aegis-Tier": tier },
+          });
+        }
+        const res = await env.AI.run("@cf/black-forest-labs/flux-1-schnell", { prompt });
+        const imgB64 = String(res?.image || "").trim();
+        if (!imgB64) {
+          return new Response(JSON.stringify({ ok: false, error: "FLUX.1 returned empty image" }), {
+            status: 502,
+            headers: { ...CORS_HEADERS, "Content-Type": "application/json", "X-Aegis-Tier": tier },
+          });
+        }
+        return new Response(
+          JSON.stringify({
+            ok: true,
+            tier,
+            agent: "IMAGE_STUDIO",
+            engine: "cf-flux-1-schnell",
+            image: imgB64.startsWith("data:") ? imgB64 : `data:image/jpeg;base64,${imgB64}`,
+          }),
+          { headers: { ...CORS_HEADERS, "Content-Type": "application/json", "X-Aegis-Tier": tier } }
+        );
+      } catch (e) {
+        return new Response(JSON.stringify({ ok: false, error: String(e?.message || e) }), {
+          status: 500,
+          headers: { ...CORS_HEADERS, "Content-Type": "application/json", "X-Aegis-Tier": tier },
+        });
+      }
     }
 
     // AGENT 6: LIVE_RESEARCHER (Tavily AI — VIP ONLY)
@@ -447,9 +505,9 @@ export default {
 
     // AGENT 7: AUDIO_SCRIBE (Groq Whisper Large v3 Turbo with multi-key failover + guest rate limit)
     if (request.method === "POST" && url.pathname === "/v1/audio/transcribe") {
-      if (!isVip && !(await checkGuestRateLimit(request, 20, 60000))) {
+      if (!isVip && !(await checkGuestRateLimit(request, 30, 60000, "audio"))) {
         return new Response(
-          JSON.stringify({ ok: false, tier: "guest", error: "Misafir hız limiti aşıldı (dakikada 20 istek). Lütfen biraz bekleyin." }),
+          JSON.stringify({ ok: false, tier: "guest", error: "Misafir hız limiti aşıldı (dakikada 30 istek). Lütfen biraz bekleyin." }),
           { status: 429, headers: { ...CORS_HEADERS, "Content-Type": "application/json", "X-Aegis-Tier": "guest" } }
         );
       }
@@ -545,9 +603,9 @@ export default {
 
     // AGENTS 1-4: VIP/GUEST DUAL-TIER CHAT & SSE STREAMING ORCHESTRATOR
     if (request.method === "POST") {
-      if (!isVip && !(await checkGuestRateLimit(request, 20, 60000))) {
+      if (!isVip && !(await checkGuestRateLimit(request, 30, 60000, "chat"))) {
         return new Response(
-          JSON.stringify({ ok: false, tier: "guest", error: "Misafir hız limiti aşıldı (dakikada 20 istek). Lütfen biraz bekleyin." }),
+          JSON.stringify({ ok: false, tier: "guest", error: "Misafir hız limiti aşıldı (dakikada 30 istek). Lütfen biraz bekleyin." }),
           { status: 429, headers: { ...CORS_HEADERS, "Content-Type": "application/json", "X-Aegis-Tier": "guest" } }
         );
       }
@@ -557,7 +615,7 @@ export default {
         const temp = Number(body?.temperature ?? 0.7);
         const chip = String(body?.chip || request.headers.get("X-Aegis-Chip") || "jarvis").toLowerCase();
         const wantStream = Boolean(body?.stream);
-        const maxTokens = isVip ? 8192 : 1536;
+        const maxTokens = isVip ? 8192 : 3072;
 
         const role = classifyAgentRole(messages, chip);
         const guardedMessages = enforceTurkishChatLock(messages);

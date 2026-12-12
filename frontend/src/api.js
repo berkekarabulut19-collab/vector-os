@@ -1871,12 +1871,33 @@ export async function sendStandaloneMobileAI(userText, history = [], chipMode = 
     return { reply: formatInChipVoice(activeChip, "Hayalet protokol aktif: tüm sesler sıfırlandı, ekran karartıldı.", "info"), mode: `mobile-macro-${activeChip}` };
   }
 
-  // 0.08 0-API-Key AI Image & Wallpaper Generator (renders directly inside chat!)
-  const mImg = low.match(/^(?:bana\s+)?(?:resim\s*(?:çiz|yap|üret)|görsel\s*(?:çiz|yap|üret)|duvar kağıdı\s*(?:yap|üret)|fotoğraf\s*üret)[:\s]+(.+)$/);
+  // 0.08 Real FLUX.1 AI Image & Character Generator + Pollinations Fallback (renders directly inside chat!)
+  const mImg = low.match(/^(?:bana\s+)?(?:resim|görsel|duvar kağıdı|fotoğraf|karakter|logo)\s*(?:çiz|yap|üret|oluştur|tasarla)[:\s]+(.+)$/);
   if (mImg) {
     const promptTxt = userText.slice(userText.length - mImg[1].length).trim();
+    const styledPrompt = `${promptTxt}, ultra detailed, cinematic lighting, 8k`;
+    try {
+      const ctrl = new AbortController();
+      const tid = setTimeout(() => ctrl.abort(), 20000);
+      const rImg = await fetch(`${getSuperBrainBaseUrl()}/v1/image`, {
+        method: "POST",
+        headers: getSuperBrainHeaders(),
+        signal: ctrl.signal,
+        body: JSON.stringify({ prompt: styledPrompt }),
+      });
+      clearTimeout(tid);
+      if (rImg.ok) {
+        const dImg = await rImg.json();
+        if (dImg?.ok && dImg?.image) {
+          return {
+            reply: `${formatInChipVoice(activeChip, `"${promptTxt}" görselini FLUX.1 motoruyla ürettim, aşağıdan tek tıkla kaydedebilirsin.`, "info")}\n[[IMG:${dImg.image}]]`,
+            mode: `mobile-flux-image-${activeChip}`,
+          };
+        }
+      }
+    } catch {}
     const seed = Math.floor(Math.random() * 999999);
-    const imgUrl = `https://image.pollinations.ai/prompt/${encodeURIComponent(promptTxt + ", ultra detailed, cinematic 8k lighting")}?width=1024&height=1024&nologo=true&seed=${seed}`;
+    const imgUrl = `https://image.pollinations.ai/prompt/${encodeURIComponent(styledPrompt)}?width=1024&height=1024&nologo=true&seed=${seed}`;
     return {
       reply: `${formatInChipVoice(activeChip, `"${promptTxt}" görselini ürettim, aşağıdan tek tıkla kaydedebilirsin.`, "info")}\n[[IMG:${imgUrl}]]`,
       mode: `mobile-image-${activeChip}`,
@@ -2049,9 +2070,9 @@ export async function sendStandaloneMobileAI(userText, history = [], chipMode = 
   } catch {}
 
   const personaSys = buildMobileChipPersona(activeChip, false);
-  const is3dRequest = /(3d model|3d tasarla|3d çiz|3d sahne|3 boyutlu model)/.test(low);
+  const is3dRequest = /(3d model|3d karakter|3d tasarla|3d çiz|3d sahne|3 boyutlu|karakter tasarla|3d oyun)/.test(low);
   const threeDDirective = is3dRequest
-    ? "\n[3D STÜDYO MODU]: Tek dosya, dokunmatikle 360° döndürülebilen, neon ışıklı, eksiksiz bir Three.js (CDN: https://unpkg.com/three@0.160.0/build/three.min.js) HTML sahnesi yaz (```html ... ``` içinde). Sağ üst köşeye çalışan bir '.OBJ İndir' butonu koy. Kullanıcı sohbetten '▶ Çalıştır' diyerek anında 360° inceleyebilsin."
+    ? "\n[3D STÜDYO v2 MODU]: Tek dosya, dokunmatikle 360° döndürülebilen, akıcı nefes alma/süzülme/dönme animasyonlu, neon ışıklı eksiksiz bir Three.js (CDN: https://unpkg.com/three@0.160.0/build/three.min.js) HTML sahnesi yaz (```html ... ``` içinde). Üst/sağ köşeye şık yarı saydam bir araç çubuğu ekle: Materyal değiştir (Neon / Metalik / Cam), Işık Modu değiştir, Animasyon Duraklat/Oynat, '.OBJ İndir' ve '.GLB İndir' (veya glTF/JSON mesh dışa aktar) butonları çalışır olsun. Kullanıcı sohbetten '▶ Çalıştır' diyerek anında 360° inceleyebilsin."
     : "";
   const finalUserPrompt = `${userText}${threeDDirective}${localRag}${deepWebContext}`;
 
@@ -2549,7 +2570,7 @@ export async function fetchStandaloneHoloRoute(destination, origin = "", profile
 }
 
 export const DEFAULT_SUPER_BRAIN_URL = "https://aegis-super-brain.aegis-os-riot.workers.dev";
-export const APP_CLIENT_VERSION = "57.0.0";
+export const APP_CLIENT_VERSION = "58.0.0";
 export const GITHUB_REPO = "berkekarabulut19-collab/vector-os";
 
 export async function checkGitHubUpdate() {
