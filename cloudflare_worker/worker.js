@@ -74,12 +74,44 @@ function cleanModelOutput(raw) {
     .trim();
 }
 
-function isRefusalOrGarbage(txt) {
+function enforceTurkishChatLock(messages) {
+  if (!Array.isArray(messages) || !messages.length) return messages;
+  const lastUser = String([...messages].reverse().find((m) => m?.role === "user")?.content || "");
+  if (/(ingilizce|english|çince|japonca|korece|rusça|almanca|fransızca|translate|çevir)/i.test(lastUser)) {
+    return messages;
+  }
+  const lockRule =
+    "KESİN DİL & SOHBET KURALI: Kullanıcı başka dil istemedikçe %100 akıcı, doğal, zeki Türkçe konuş. Asla İngilizce, Çince, Rusça veya başka dile kayma; yabancı kelime/harf karıştırma. Robotik kalıplar yerine gerçek, sıcak ve keskin sohbet yürüt.";
+  const copy = messages.map((m) => ({ ...m }));
+  const sysIdx = copy.findIndex((m) => m?.role === "system");
+  if (sysIdx >= 0) {
+    copy[sysIdx].content = `${copy[sysIdx].content || ""}\n\n${lockRule}`.trim();
+  } else {
+    copy.unshift({ role: "system", content: lockRule });
+  }
+  return copy;
+}
+
+function isRefusalOrGarbage(txt, lastUser = "") {
   const s = String(txt || "").trim();
   if (s.length < 2) return true;
   const low = s.toLowerCase();
   if (/(yeteneklerim kısıtlı|bir yapay zeka olarak|as an ai|cannot assist|i cannot fulfill|rate limit|too many requests)/.test(low)) {
     return true;
+  }
+  if (!/(çince|japonca|korece|rusça|chinese|japanese|korean|russian|kiril|kanji)/i.test(lastUser)) {
+    if (/[\u4e00-\u9fff\u3040-\u30ff\uac00-\ud7af\u0400-\u04ff]/.test(s)) {
+      return true;
+    }
+  }
+  if (!/(ingilizce|english|translate|çevir|code|kod yaz|html|python|javascript|c\+\+)/i.test(lastUser) && !s.includes("```")) {
+    if (/^(?:sure|certainly|hello|hi there|of course|here is|i'm sorry|as an ai)\b/i.test(s)) {
+      return true;
+    }
+    if (s.length > 35 && !/[çğıöşüÇĞİÖŞÜ]/.test(s)) {
+      const enHits = s.match(/\b(?:the|and|that|with|this|have|from|they|would|there|their|about|which|you can|let me)\b/gi);
+      if (enHits && enHits.length >= 4) return true;
+    }
   }
   return false;
 }
@@ -145,15 +177,16 @@ function buildAgentRoster(role, env, isVip = false) {
   };
 
   if (!isVip) {
-    // Guest Tier: strictly 0-cost free models ONLY (never touches Opus/Sonnet/GPT-6.1/Grok-4.7/NVIDIA)
-    pushPool("gm", gmKeys, "gemini-flash-lite", GM_URL, "gemini-flash-lite-latest", 7500);
-    pushPool("zai", zaiKeys, "zai-glm-4.5-flash", ZAI_URL, "glm-4.5-flash", 8500, { thinking: { type: "disabled" } });
-    pushPool("bl", blKeys, "bl-qwen3.7-flash", BL_URL, "qwen/qwen3.7-flash:free", 8500);
-    pushPool("bl", blKeys, "bl-deepseek-flash", BL_URL, "deepseek/deepseek-flash-free:free", 8500);
+    // Guest Tier: strictly 0-cost free models ONLY (native-grade Turkish first!)
+    pushPool("ct_free", ctKeys, "ct-claude-haiku-5.5", CT_URL, "anthropic/claude-haiku-5.5", 8000);
     pushPool("gq", gqKeys, "groq-qwen38-27b", GQ_URL, "qwen/qwen3.8-27b", 7000);
-    pushPool("zai", zaiKeys, "zai-glm-4.7-flash", ZAI_URL, "glm-4.7-flash", 9000, { thinking: { type: "disabled" } });
-    pushPool("sb", sbKeys, "samba-gemma-4-31b", SB_URL, "gemma-4-31B-it", 9000);
+    pushPool("gm", gmKeys, "gemini-flash-lite", GM_URL, "gemini-flash-lite-latest", 7500);
     pushPool("or", orKeys, "or-muse-ember-1.1", OR_URL, "meta/muse-ember-1.1:free", 9000);
+    pushPool("bl", blKeys, "bl-qwen3.7-flash", BL_URL, "qwen/qwen3.7-flash:free", 8500);
+    pushPool("zai", zaiKeys, "zai-glm-4.5-flash", ZAI_URL, "glm-4.5-flash", 8500, { thinking: { type: "disabled" } });
+    pushPool("bl", blKeys, "bl-deepseek-flash", BL_URL, "deepseek/deepseek-flash-free:free", 8500);
+    pushPool("sb", sbKeys, "samba-gemma-4-31b", SB_URL, "gemma-4-31B-it", 9000);
+    pushPool("zai", zaiKeys, "zai-glm-4.7-flash", ZAI_URL, "glm-4.7-flash", 9000, { thinking: { type: "disabled" } });
     pushPool("ct_free", ctKeys, "ct-deepseek-v4-flash", CT_URL, "deepseek/deepseek-v4-flash", 7500);
     return roster.filter((ag) => !isVaultCooling(ag.vault));
   }
@@ -199,18 +232,18 @@ function buildAgentRoster(role, env, isVip = false) {
     pushPool("or", orKeys, "or-muse-ember-1.1", OR_URL, "meta/muse-ember-1.1:free", 9000);
   } else {
     pushPool("ct_paid", ctKeys, "claude-sonnet-5.5", CT_URL, "anthropic/claude-sonnet-5.5", 8000, null, true);
+    pushPool("ct_free", ctKeys, "ct-claude-haiku-5.5", CT_URL, "anthropic/claude-haiku-5.5", 8000);
     pushPool("ct_paid", ctKeys, "claude-opus-5.5", CT_URL, "anthropic/claude-opus-5.5", 9000, null, true);
     pushPool("ct_paid", ctKeys, "gpt-6.1-sol", CT_URL, "openai/gpt-6.1-sol", 8500, null, true);
     pushPool("gq", gqKeys, "groq-qwen38-27b", GQ_URL, "qwen/qwen3.8-27b", 7000);
-    pushPool("ct_free", ctKeys, "ct-deepseek-v4-flash", CT_URL, "deepseek/deepseek-v4-flash", 7000);
-    pushPool("ct_free", ctKeys, "ct-claude-haiku-5.5", CT_URL, "anthropic/claude-haiku-5.5", 8000);
     pushPool("gm", gmKeys, "gemini-flash-lite", GM_URL, "gemini-flash-lite-latest", 7500);
     pushPool("nv", nvKeys, "nemotron-550b", NV_URL, "nvidia/nemotron-3-ultra-550b-a55b", 9000);
+    pushPool("or", orKeys, "or-muse-ember-1.1", OR_URL, "meta/muse-ember-1.1:free", 9000);
     pushPool("zai", zaiKeys, "zai-glm-4.5-flash", ZAI_URL, "glm-4.5-flash", 8500, { thinking: { type: "disabled" } });
     pushPool("uno", unoKeys, "uno-gemini-3.6-flash", UNO_URL, "gemini-3.6-flash:free", 9000);
     pushPool("sb", sbKeys, "samba-gemma-4-31b", SB_URL, "gemma-4-31B-it", 9000);
-    pushPool("or", orKeys, "or-muse-ember-1.1", OR_URL, "meta/muse-ember-1.1:free", 9000);
     pushPool("bl", blKeys, "bl-qwen3.7-flash", BL_URL, "qwen/qwen3.7-flash:free", 8500);
+    pushPool("ct_free", ctKeys, "ct-deepseek-v4-flash", CT_URL, "deepseek/deepseek-v4-flash", 7000);
   }
   return roster.filter((ag) => !isVaultCooling(ag.vault));
 }
@@ -218,6 +251,7 @@ function buildAgentRoster(role, env, isVip = false) {
 async function callAgentOnce(agent, messages, temperature = 0.7, maxTokens = 8192) {
   const ctrl = new AbortController();
   const tid = setTimeout(() => ctrl.abort(), agent.timeoutMs || 12000);
+  const lastUser = String([...(messages || [])].reverse().find((m) => m?.role === "user")?.content || "");
   try {
     const payload = {
       model: agent.model,
@@ -231,7 +265,7 @@ async function callAgentOnce(agent, messages, temperature = 0.7, maxTokens = 819
       headers: {
         "Content-Type": "application/json",
         Authorization: `Bearer ${agent.key}`,
-        "User-Agent": "Mozilla/5.0 (compatible; AEGIS-OS/55)",
+        "User-Agent": "Mozilla/5.0 (compatible; AEGIS-OS/57)",
         "HTTP-Referer": "https://aegis-os.app",
         "X-Title": "A.E.G.I.S. OS",
       },
@@ -246,7 +280,7 @@ async function callAgentOnce(agent, messages, temperature = 0.7, maxTokens = 819
     }
     const d = await r.json();
     const txt = cleanModelOutput(d?.choices?.[0]?.message?.content);
-    if (!txt || isRefusalOrGarbage(txt)) return null;
+    if (!txt || isRefusalOrGarbage(txt, lastUser)) return null;
     return txt;
   } catch {
     return null;
@@ -257,13 +291,14 @@ async function callAgentOnce(agent, messages, temperature = 0.7, maxTokens = 819
 
 async function callCloudflareWorkersAI(env, messages, temperature = 0.7, maxTokens = 1536) {
   if (!env.AI || typeof env.AI.run !== "function") return null;
+  const lastUser = String([...(messages || [])].reverse().find((m) => m?.role === "user")?.content || "");
   const models = ["@cf/meta/llama-3.3-70b-instruct-fp8-fast", "@cf/meta/llama-3.1-8b-instruct-fast"];
   for (const model of models) {
     try {
       const res = await env.AI.run(model, { messages, temperature, max_tokens: maxTokens });
       const raw = res?.response || res?.choices?.[0]?.message?.content || "";
       const txt = cleanModelOutput(raw);
-      if (txt && !isRefusalOrGarbage(txt)) {
+      if (txt && !isRefusalOrGarbage(txt, lastUser)) {
         return { engine: model.includes("70b") ? "cf-llama-3.3-70b" : "cf-llama-3.1-8b", reply: txt };
       }
     } catch {}
@@ -293,15 +328,15 @@ export default {
       return new Response(
         JSON.stringify({
           ok: true,
-          service: "A.E.G.I.S. Super-Brain v11 (VIP/Guest Dual-Tier Vault)",
+          service: "A.E.G.I.S. Super-Brain v12 (10-Vault Anti-Drift Turkish + VIP/Guest Lock)",
           vip_lock_enabled: Boolean(String(env.AEGIS_VIP_KEY || "").trim()),
           caller_tier: tier,
           agents: {
             CODE_ARCHITECT: "claude-opus-5.5 -> claude-sonnet-5.5 -> gpt-6.1-sol -> mistral-large-4-1t -> nemotron-550b",
             DEEP_ANALYST: "claude-opus-5.5 -> gpt-6.1-sol -> claude-sonnet-5.5 -> nemotron-550b -> step-5-preview",
             VOID_STRIKER: "grok-4.7 -> groq-qwen38-27b -> groq-120b -> ct-claude-haiku-5.5",
-            FAST_CONVERSATIONALIST: "claude-sonnet-5.5 -> claude-opus-5.5 -> gpt-6.1-sol -> groq-qwen38-27b",
-            GUEST_FREE_POOL: "gemini-flash-lite -> zai-glm-4.5-flash -> bl-qwen3.7-flash -> bl-deepseek-flash -> groq-qwen38-27b -> zai-glm-4.7-flash -> samba-gemma-4-31b -> or-muse-ember-1.1 -> ct-deepseek-v4-flash -> cf-llama-3.3-70b",
+            FAST_CONVERSATIONALIST: "claude-sonnet-5.5 -> ct-claude-haiku-5.5 -> claude-opus-5.5 -> gpt-6.1-sol -> groq-qwen38-27b",
+            GUEST_FREE_POOL: "ct-claude-haiku-5.5 -> groq-qwen38-27b -> gemini-flash-lite -> or-muse-ember-1.1 (x3) -> bl-qwen3.7-flash -> zai-glm-4.5-flash -> samba-gemma-4-31b -> cf-llama-3.3-70b",
             VISION_COPILOT: "nvidia/nemotron-3.5-super-vl-120b-a12b (VIP)",
             LIVE_RESEARCHER: "tavily-ai-search (VIP)",
             AUDIO_SCRIBE: "groq/whisper-large-v3-turbo",
@@ -512,8 +547,9 @@ export default {
         const maxTokens = isVip ? 8192 : 1536;
 
         const role = classifyAgentRole(messages, chip);
+        const guardedMessages = enforceTurkishChatLock(messages);
         if (isVip && body?.force_cf_ai === true) {
-          const cfDirect = await callCloudflareWorkersAI(env, messages, temp, maxTokens);
+          const cfDirect = await callCloudflareWorkersAI(env, guardedMessages, temp, maxTokens);
           if (cfDirect) {
             return new Response(
               JSON.stringify({
@@ -544,7 +580,7 @@ export default {
             try {
               const payload = {
                 model: ag.model,
-                messages,
+                messages: guardedMessages,
                 temperature: temp,
                 max_tokens: maxTokens,
                 stream: true,
@@ -589,7 +625,7 @@ export default {
         }
 
         for (const ag of roster) {
-          const reply = await callAgentOnce(ag, messages, temp, maxTokens);
+          const reply = await callAgentOnce(ag, guardedMessages, temp, maxTokens);
           if (reply) {
             return new Response(
               JSON.stringify({
@@ -613,7 +649,7 @@ export default {
         }
 
         // 10th Vault: Cloudflare Workers AI native edge inference (10,000 free neurons/day, zero external API key)
-        const cfFallback = await callCloudflareWorkersAI(env, messages, temp, maxTokens);
+        const cfFallback = await callCloudflareWorkersAI(env, guardedMessages, temp, maxTokens);
         if (cfFallback) {
           return new Response(
             JSON.stringify({
