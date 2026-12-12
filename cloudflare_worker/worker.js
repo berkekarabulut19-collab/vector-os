@@ -255,6 +255,22 @@ async function callAgentOnce(agent, messages, temperature = 0.7, maxTokens = 819
   }
 }
 
+async function callCloudflareWorkersAI(env, messages, temperature = 0.7, maxTokens = 1536) {
+  if (!env.AI || typeof env.AI.run !== "function") return null;
+  const models = ["@cf/meta/llama-3.3-70b-instruct-fp8-fast", "@cf/meta/llama-3.1-8b-instruct-fast"];
+  for (const model of models) {
+    try {
+      const res = await env.AI.run(model, { messages, temperature, max_tokens: maxTokens });
+      const raw = res?.response || res?.choices?.[0]?.message?.content || "";
+      const txt = cleanModelOutput(raw);
+      if (txt && !isRefusalOrGarbage(txt)) {
+        return { engine: model.includes("70b") ? "cf-llama-3.3-70b" : "cf-llama-3.1-8b", reply: txt };
+      }
+    } catch {}
+  }
+  return null;
+}
+
 export default {
   async fetch(request, env) {
     if (request.method === "OPTIONS") {
@@ -285,7 +301,7 @@ export default {
             DEEP_ANALYST: "claude-opus-5.5 -> gpt-6.1-sol -> claude-sonnet-5.5 -> nemotron-550b -> step-5-preview",
             VOID_STRIKER: "grok-4.7 -> groq-qwen38-27b -> groq-120b -> ct-claude-haiku-5.5",
             FAST_CONVERSATIONALIST: "claude-sonnet-5.5 -> claude-opus-5.5 -> gpt-6.1-sol -> groq-qwen38-27b",
-            GUEST_FREE_POOL: "gemini-flash-lite -> zai-glm-4.5-flash -> bl-qwen3.7-flash -> bl-deepseek-flash -> groq-qwen38-27b -> zai-glm-4.7-flash -> samba-gemma-4-31b -> or-muse-ember-1.1 -> ct-deepseek-v4-flash",
+            GUEST_FREE_POOL: "gemini-flash-lite -> zai-glm-4.5-flash -> bl-qwen3.7-flash -> bl-deepseek-flash -> groq-qwen38-27b -> zai-glm-4.7-flash -> samba-gemma-4-31b -> or-muse-ember-1.1 -> ct-deepseek-v4-flash -> cf-llama-3.3-70b",
             VISION_COPILOT: "nvidia/nemotron-3.5-super-vl-120b-a12b (VIP)",
             LIVE_RESEARCHER: "tavily-ai-search (VIP)",
             AUDIO_SCRIBE: "groq/whisper-large-v3-turbo",
@@ -300,6 +316,7 @@ export default {
             sambanova_keys: splitKeys(env.SAMBANOVA_API_KEY).length,
             openrouter_keys: splitKeys(env.OPENROUTER_API_KEY).length,
             bazaarlink_keys: splitKeys(env.BAZAARLINK_API_KEY).length,
+            cloudflare_workers_ai: Boolean(env.AI),
             tavily_search: Boolean(env.TAVILY_API_KEY),
           },
         }),
@@ -495,6 +512,29 @@ export default {
         const maxTokens = isVip ? 8192 : 1536;
 
         const role = classifyAgentRole(messages, chip);
+        if (isVip && body?.force_cf_ai === true) {
+          const cfDirect = await callCloudflareWorkersAI(env, messages, temp, maxTokens);
+          if (cfDirect) {
+            return new Response(
+              JSON.stringify({
+                ok: true,
+                tier,
+                agent: role,
+                engine: cfDirect.engine,
+                choices: [{ message: { role: "assistant", content: cfDirect.reply } }],
+              }),
+              {
+                headers: {
+                  ...CORS_HEADERS,
+                  "Content-Type": "application/json",
+                  "X-Aegis-Agent": role,
+                  "X-Aegis-Engine": cfDirect.engine,
+                  "X-Aegis-Tier": tier,
+                },
+              }
+            );
+          }
+        }
         const roster = buildAgentRoster(role, env, isVip);
 
         if (wantStream) {
@@ -570,6 +610,29 @@ export default {
               }
             );
           }
+        }
+
+        // 10th Vault: Cloudflare Workers AI native edge inference (10,000 free neurons/day, zero external API key)
+        const cfFallback = await callCloudflareWorkersAI(env, messages, temp, maxTokens);
+        if (cfFallback) {
+          return new Response(
+            JSON.stringify({
+              ok: true,
+              tier,
+              agent: role,
+              engine: cfFallback.engine,
+              choices: [{ message: { role: "assistant", content: cfFallback.reply } }],
+            }),
+            {
+              headers: {
+                ...CORS_HEADERS,
+                "Content-Type": "application/json",
+                "X-Aegis-Agent": role,
+                "X-Aegis-Engine": cfFallback.engine,
+                "X-Aegis-Tier": tier,
+              },
+            }
+          );
         }
 
         return new Response(JSON.stringify({ ok: false, tier, error: "All specialist agents busy" }), {
