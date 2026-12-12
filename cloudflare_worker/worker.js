@@ -1,10 +1,6 @@
 // language: JavaScript, file: cloudflare_worker/worker.js, target: Cloudflare Workers (100,000 free req/day)
-// A.E.G.I.S. OS — Zero-API-Key 70B+ Multi-Provider Super-Brain Proxy
-// Keys live ONLY as encrypted Cloudflare Secrets (NEVER inside Android APK!):
-//   npx wrangler secret put GROQ_API_KEY
-//   npx wrangler secret put CEREBRAS_API_KEY
-//   npx wrangler secret put OPENROUTER_API_KEY
-//   npx wrangler secret put GEMINI_API_KEY
+// A.E.G.I.S. OS Super-Brain v6 — Conflict-Free 7-Agent Specialist Orchestrator
+// All API keys live ONLY as encrypted Cloudflare Secrets (NEVER inside APK or Git).
 
 const CORS_HEADERS = {
   "Access-Control-Allow-Origin": "*",
@@ -12,9 +8,15 @@ const CORS_HEADERS = {
   "Access-Control-Allow-Headers": "Content-Type, Authorization, X-Aegis-Chip",
 };
 
+function cleanModelOutput(raw) {
+  return String(raw || "")
+    .replace(/<think>[\s\S]*?<\/think>/gi, "")
+    .trim();
+}
+
 function isRefusalOrGarbage(txt) {
   const s = String(txt || "").trim();
-  if (s.length < 3) return true;
+  if (s.length < 2) return true;
   const low = s.toLowerCase();
   if (/(yeteneklerim kısıtlı|bir yapay zeka olarak|as an ai|cannot assist|i cannot fulfill|rate limit|too many requests)/.test(low)) {
     return true;
@@ -22,28 +24,115 @@ function isRefusalOrGarbage(txt) {
   return false;
 }
 
-function cleanModelOutput(raw) {
-  return String(raw || "")
-    .replace(/<think>[\s\S]*?<\/think>/gi, "")
-    .trim();
+function classifyAgentRole(messages, chip) {
+  const last = String(messages?.[messages.length - 1]?.content || "").toLowerCase();
+  if (chip === "ultron") {
+    if (/(kod yaz|site yap|html|python|javascript|c\+\+|react|oyun yaz|script|bot yaz|bug|hata ayıkla)/.test(last)) {
+      return "CODE_ARCHITECT";
+    }
+    return "VOID_STRIKER";
+  }
+  if (/(kod yaz|site yap|web sitesi|html|css|python|javascript|typescript|c\+\+|java|luau|react|algoritma|mimari|bug|hata ayıkla|script|bot yaz|oyun yaz|fonksiyon|sql)/.test(last)) {
+    return "CODE_ARCHITECT";
+  }
+  if (/(analiz|karşılaştır|planla|strateji|takılma|fps|ping|neden|nasıl çalışır|detaylı|hesapla|matematik|teşhis|araştır)/.test(last) || last.length > 140) {
+    return "DEEP_ANALYST";
+  }
+  return "FAST_CONVERSATIONALIST";
 }
 
-async function callOpenAiCompatible(url, apiKey, model, messages, temperature = 0.7, maxTokens = 8192) {
-  const key = String(apiKey || "").trim();
-  if (!key) return null;
+function buildAgentRoster(role, env) {
+  const nv = String(env.NVIDIA_API_KEY || "").trim();
+  const gq = String(env.GROQ_API_KEY || "").trim();
+  const or = String(env.OPENROUTER_API_KEY || "").trim();
+
+  const NV_URL = "https://integrate.api.nvidia.com/v1/chat/completions";
+  const GQ_URL = "https://api.groq.com/openai/v1/chat/completions";
+  const OR_URL = "https://openrouter.ai/api/v1/chat/completions";
+
+  const roster = [];
+  if (role === "CODE_ARCHITECT") {
+    if (nv) {
+      roster.push(
+        { name: "mistral-large-4-1t", url: NV_URL, key: nv, model: "mistralai/mistral-large-4-1t-a52b", timeoutMs: 8000 },
+        { name: "step-5-preview", url: NV_URL, key: nv, model: "stepfun-ai/step-5-preview", timeoutMs: 8000 },
+        { name: "nemotron-550b", url: NV_URL, key: nv, model: "nvidia/nemotron-3-ultra-550b-a55b", timeoutMs: 10000 }
+      );
+    }
+    if (gq) {
+      roster.push(
+        { name: "groq-120b", url: GQ_URL, key: gq, model: "openai/gpt-oss-120b", timeoutMs: 9000 },
+        { name: "groq-qwen38-27b", url: GQ_URL, key: gq, model: "qwen/qwen3.8-27b", timeoutMs: 9000 }
+      );
+    }
+  } else if (role === "DEEP_ANALYST") {
+    if (nv) {
+      roster.push(
+        { name: "nemotron-550b", url: NV_URL, key: nv, model: "nvidia/nemotron-3-ultra-550b-a55b", timeoutMs: 10000 },
+        { name: "step-5-preview", url: NV_URL, key: nv, model: "stepfun-ai/step-5-preview", timeoutMs: 8000 },
+        { name: "mistral-large-4-1t", url: NV_URL, key: nv, model: "mistralai/mistral-large-4-1t-a52b", timeoutMs: 8000 }
+      );
+    }
+    if (gq) {
+      roster.push(
+        { name: "groq-120b", url: GQ_URL, key: gq, model: "openai/gpt-oss-120b", timeoutMs: 9000 },
+        { name: "groq-qwen38-27b", url: GQ_URL, key: gq, model: "qwen/qwen3.8-27b", timeoutMs: 9000 }
+      );
+    }
+  } else if (role === "VOID_STRIKER") {
+    if (gq) {
+      roster.push(
+        { name: "groq-qwen38-27b", url: GQ_URL, key: gq, model: "qwen/qwen3.8-27b", timeoutMs: 8000 },
+        { name: "groq-120b", url: GQ_URL, key: gq, model: "openai/gpt-oss-120b", timeoutMs: 8000 }
+      );
+    }
+    if (nv) {
+      roster.push(
+        { name: "nemotron-550b", url: NV_URL, key: nv, model: "nvidia/nemotron-3-ultra-550b-a55b", timeoutMs: 10000 },
+        { name: "minimax-m31-flash", url: NV_URL, key: nv, model: "minimaxai/minimax-m3.1-flash", timeoutMs: 8000 }
+      );
+    }
+  } else {
+    // FAST_CONVERSATIONALIST
+    if (nv) {
+      roster.push(
+        { name: "nemotron-550b", url: NV_URL, key: nv, model: "nvidia/nemotron-3-ultra-550b-a55b", timeoutMs: 9000 },
+        { name: "minimax-m31-flash", url: NV_URL, key: nv, model: "minimaxai/minimax-m3.1-flash", timeoutMs: 8000 }
+      );
+    }
+    if (gq) {
+      roster.push(
+        { name: "groq-qwen38-27b", url: GQ_URL, key: gq, model: "qwen/qwen3.8-27b", timeoutMs: 8000 },
+        { name: "groq-120b", url: GQ_URL, key: gq, model: "openai/gpt-oss-120b", timeoutMs: 8000 },
+        { name: "groq-20b-turbo", url: GQ_URL, key: gq, model: "openai/gpt-oss-20b", timeoutMs: 8000 }
+      );
+    }
+  }
+
+  // Universal overflow shield (only used if all primary specialists fail)
+  if (or) {
+    roster.push(
+      { name: "or-muse-1m", url: OR_URL, key: or, model: "meta/muse-ember-1.1:free", timeoutMs: 9000 },
+      { name: "or-gemma4-31b", url: OR_URL, key: or, model: "google/gemma-4-31b-it:free", timeoutMs: 9000 }
+    );
+  }
+  return roster;
+}
+
+async function callAgentOnce(agent, messages, temperature = 0.7, maxTokens = 8192) {
   const ctrl = new AbortController();
-  const tid = setTimeout(() => ctrl.abort(), 16000);
+  const tid = setTimeout(() => ctrl.abort(), agent.timeoutMs || 12000);
   try {
-    const r = await fetch(url, {
+    const r = await fetch(agent.url, {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
-        Authorization: `Bearer ${key}`,
-        "User-Agent": "Mozilla/5.0 (compatible; AEGIS-OS/49)",
+        Authorization: `Bearer ${agent.key}`,
+        "User-Agent": "Mozilla/5.0 (compatible; AEGIS-OS/53)",
         "HTTP-Referer": "https://aegis-os.app",
         "X-Title": "A.E.G.I.S. OS",
       },
-      body: JSON.stringify({ model, messages, temperature, max_tokens: maxTokens }),
+      body: JSON.stringify({ model: agent.model, messages, temperature, max_tokens: maxTokens }),
       signal: ctrl.signal,
     });
     if (!r.ok) return null;
@@ -58,84 +147,40 @@ async function callOpenAiCompatible(url, apiKey, model, messages, temperature = 
   }
 }
 
-async function callGeminiDirect(apiKey, messages, temperature = 0.72) {
-  const key = String(apiKey || "").trim();
-  if (!key) return null;
-  const ctrl = new AbortController();
-  const tid = setTimeout(() => ctrl.abort(), 15000);
-  try {
-    const sys = messages.find((m) => m.role === "system")?.content || "";
-    const contents = messages
-      .filter((m) => m.role !== "system")
-      .map((m) => ({
-        role: m.role === "user" ? "user" : "model",
-        parts: [{ text: String(m.content || "") }],
-      }));
-    const isVertexExpress = key.startsWith("AQ.");
-    const urls = isVertexExpress
-      ? [
-          `https://aiplatform.googleapis.com/v1/publishers/google/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(key)}`,
-          `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(key)}`,
-        ]
-      : [
-          `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(key)}`,
-        ];
-    for (const u of urls) {
-      const r = await fetch(u, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        signal: ctrl.signal,
-        body: JSON.stringify({
-          systemInstruction: sys ? { parts: [{ text: sys }] } : undefined,
-          safetySettings: [
-            { category: "HARM_CATEGORY_HARASSMENT", threshold: "BLOCK_NONE" },
-            { category: "HARM_CATEGORY_HATE_SPEECH", threshold: "BLOCK_NONE" },
-            { category: "HARM_CATEGORY_SEXUALLY_EXPLICIT", threshold: "BLOCK_NONE" },
-            { category: "HARM_CATEGORY_DANGEROUS_CONTENT", threshold: "BLOCK_NONE" },
-          ],
-          contents,
-          generationConfig: { temperature, maxOutputTokens: 8192 },
-        }),
-      });
-      if (!r.ok) continue;
-      const d = await r.json();
-      const txt = d?.candidates?.[0]?.content?.parts?.map((p) => p.text || "").join("").trim();
-      if (txt && !isRefusalOrGarbage(txt)) return txt;
-    }
-    return null;
-  } catch {
-    return null;
-  } finally {
-    clearTimeout(tid);
-  }
-}
-
 export default {
   async fetch(request, env) {
     if (request.method === "OPTIONS") {
       return new Response(null, { status: 204, headers: CORS_HEADERS });
     }
     const url = new URL(request.url);
+
+    // Health & Active Specialist Roster
     if (url.pathname === "/health" || request.method === "GET") {
       return new Response(
         JSON.stringify({
           ok: true,
-          service: "A.E.G.I.S. Super-Brain v5 (NVIDIA 550B/Vision + SambaNova GLM-5.3/Gemma4 + Mistral Codestral + Groq Qwen3.8/Whisper + Tavily Search + OpenRouter)",
+          service: "A.E.G.I.S. Super-Brain v6 (Conflict-Free 7-Agent Specialist Orchestrator)",
+          agents: {
+            CODE_ARCHITECT: "mistral-large-4-1t (1T) -> step-5-preview -> nemotron-550b",
+            DEEP_ANALYST: "nemotron-550b -> step-5-preview -> groq-120b",
+            VOID_STRIKER: "groq-qwen38-27b (0.26s) -> nemotron-550b",
+            FAST_CONVERSATIONALIST: "nemotron-550b -> minimax-m31-flash -> groq-qwen38-27b",
+            VISION_COPILOT: "nvidia/nemotron-3.5-super-vl-120b-a12b",
+            LIVE_RESEARCHER: "tavily-ai-search",
+            AUDIO_SCRIBE: "groq/whisper-large-v3-turbo",
+          },
           providers: {
             nvidia_nim: Boolean(env.NVIDIA_API_KEY),
-            sambanova: Boolean(env.SAMBANOVA_API_KEY),
-            mistral: Boolean(env.MISTRAL_API_KEY),
             groq: Boolean(env.GROQ_API_KEY),
             tavily_search: Boolean(env.TAVILY_API_KEY),
             openrouter: Boolean(env.OPENROUTER_API_KEY),
-            gemini: Boolean(env.GEMINI_API_KEY),
           },
         }),
         { headers: { ...CORS_HEADERS, "Content-Type": "application/json" } }
       );
     }
 
-    // 1. Perplexity-Grade Live Web Search (Tavily AI)
+    // AGENT 6: LIVE_RESEARCHER (Tavily AI)
     if (request.method === "POST" && url.pathname === "/v1/search") {
       try {
         const tavKey = String(env.TAVILY_API_KEY || "").trim();
@@ -155,7 +200,7 @@ export default {
         for (const it of (d.results || []).slice(0, 4)) {
           lines.push(`[${it.title || "Web"}] ${String(it.content || "").slice(0, 260)}`);
         }
-        return new Response(JSON.stringify({ ok: lines.length > 0, sources: ["Tavily AI Live"], summary: lines.join("\n") }), {
+        return new Response(JSON.stringify({ ok: lines.length > 0, agent: "LIVE_RESEARCHER", sources: ["Tavily AI Live"], summary: lines.join("\n") }), {
           headers: { ...CORS_HEADERS, "Content-Type": "application/json" },
         });
       } catch (e) {
@@ -163,7 +208,7 @@ export default {
       }
     }
 
-    // 2. 120B Multimodal Camera/Image Vision (NVIDIA Nemotron 3.5 Super VL 120B)
+    // AGENT 5: VISION_COPILOT (NVIDIA 120B Vision)
     if (request.method === "POST" && url.pathname === "/v1/vision") {
       try {
         const nvKey = String(env.NVIDIA_API_KEY || "").trim();
@@ -174,7 +219,7 @@ export default {
         const sys = String(b?.system || "Sen A.E.G.I.S. 120B Görüş Uzmanısın. Net, doğru ve doğal Türkçe cevap ver.").trim();
         const r = await fetch("https://integrate.api.nvidia.com/v1/chat/completions", {
           method: "POST",
-          headers: { "Content-Type": "application/json", Authorization: `Bearer ${nvKey}`, "User-Agent": "Mozilla/5.0 (compatible; AEGIS-OS/52)" },
+          headers: { "Content-Type": "application/json", Authorization: `Bearer ${nvKey}`, "User-Agent": "Mozilla/5.0 (compatible; AEGIS-OS/53)" },
           body: JSON.stringify({
             model: "nvidia/nemotron-3.5-super-vl-120b-a12b",
             max_tokens: 2048,
@@ -188,7 +233,7 @@ export default {
         if (!r.ok) return new Response(JSON.stringify({ ok: false, error: "Vision " + r.status }), { status: 502, headers: { ...CORS_HEADERS, "Content-Type": "application/json" } });
         const d = await r.json();
         const txt = cleanModelOutput(d?.choices?.[0]?.message?.content);
-        return new Response(JSON.stringify({ ok: Boolean(txt), engine: "nvidia-120b-vision", reply: txt }), {
+        return new Response(JSON.stringify({ ok: Boolean(txt), agent: "VISION_COPILOT", engine: "nvidia-120b-vision", reply: txt }), {
           headers: { ...CORS_HEADERS, "Content-Type": "application/json" },
         });
       } catch (e) {
@@ -196,51 +241,7 @@ export default {
       }
     }
 
-    // 3. 3-Agent Specialist Support Squad (/v1/squad: Architect 550B + Code/Bug Auditor Codestral/Qwen27B + Final Synthesis)
-    if (request.method === "POST" && url.pathname === "/v1/squad") {
-      try {
-        const b = await request.json();
-        const task = String(b?.task || "").trim();
-        if (!task) return new Response(JSON.stringify({ ok: false, error: "Empty task" }), { status: 400, headers: { ...CORS_HEADERS, "Content-Type": "application/json" } });
-        const nvKey = String(env.NVIDIA_API_KEY || "").trim();
-        const snKey = String(env.SAMBANOVA_API_KEY || "").trim();
-        const msKey = String(env.MISTRAL_API_KEY || "").trim();
-        const gqKey = String(env.GROQ_API_KEY || "").trim();
-
-        // Step A: Architect builds initial full solution
-        const archMsgs = [
-          { role: "system", content: "Sen A.E.G.I.S. Baş Mimarsın (550B). Verilen görevi eksiksiz, çalışır ve net Türkçe çöz; kod gerekiyorsa tam kod yaz." },
-          { role: "user", content: task },
-        ];
-        const draft =
-          (nvKey && await callOpenAiCompatible("https://integrate.api.nvidia.com/v1/chat/completions", nvKey, "nvidia/nemotron-3-ultra-550b-a55b", archMsgs, 0.55, 4096)) ||
-          (snKey && await callOpenAiCompatible("https://api.sambanova.ai/v1/chat/completions", snKey, "GLM-5.3", archMsgs, 0.55, 4096)) ||
-          (gqKey && await callOpenAiCompatible("https://api.groq.com/openai/v1/chat/completions", gqKey, "openai/gpt-oss-120b", archMsgs, 0.55, 4096));
-        if (!draft) return new Response(JSON.stringify({ ok: false, error: "Squad architect failed" }), { status: 503, headers: { ...CORS_HEADERS, "Content-Type": "application/json" } });
-
-        // Step B: Auditor checks for bugs, missing edge cases & upgrades it
-        const auditMsgs = [
-          { role: "system", content: "Sen A.E.G.I.S. Kıdemli Denetçisin. Aşağıdaki çözümü incele; eksik, bug veya zayıf yerleri düzeltip KUSURSUZ, eksiksiz NİHAİ sürümü tek parça net Türkçe olarak ver." },
-          { role: "user", content: `GÖREV:\n${task}\n\nMİMAR TASLAĞI:\n${draft}` },
-        ];
-        const finalAns =
-          (msKey && await callOpenAiCompatible("https://api.mistral.ai/v1/chat/completions", msKey, "codestral-latest", auditMsgs, 0.35, 6144)) ||
-          (gqKey && await callOpenAiCompatible("https://api.groq.com/openai/v1/chat/completions", gqKey, "qwen/qwen3.8-27b", auditMsgs, 0.45, 6144)) ||
-          draft;
-
-        return new Response(
-          JSON.stringify({
-            ok: true,
-            engine: "aegis-support-squad-v5",
-            reply: finalAns,
-          }),
-          { headers: { ...CORS_HEADERS, "Content-Type": "application/json" } }
-        );
-      } catch (e) {
-        return new Response(JSON.stringify({ ok: false, error: String(e?.message || e) }), { status: 400, headers: { ...CORS_HEADERS, "Content-Type": "application/json" } });
-      }
-    }
-
+    // AGENT 7: AUDIO_SCRIBE (Groq Whisper Large v3 Turbo)
     if (request.method === "POST" && url.pathname === "/v1/audio/transcribe") {
       try {
         const groqKey = String(env.GROQ_API_KEY || "").trim();
@@ -250,7 +251,7 @@ export default {
         if (!form.get("language")) form.set("language", "tr");
         const r = await fetch("https://api.groq.com/openai/v1/audio/transcriptions", {
           method: "POST",
-          headers: { Authorization: `Bearer ${groqKey}`, "User-Agent": "Mozilla/5.0 (compatible; AEGIS-OS/50)" },
+          headers: { Authorization: `Bearer ${groqKey}`, "User-Agent": "Mozilla/5.0 (compatible; AEGIS-OS/53)" },
           body: form,
         });
         const txt = await r.text();
@@ -260,6 +261,41 @@ export default {
       }
     }
 
+    // MULTI-AGENT COUNCIL (/v1/squad: 550B Architect + Qwen 3.8 27B Auditor — Zero 402 Conflicts!)
+    if (request.method === "POST" && url.pathname === "/v1/squad") {
+      try {
+        const b = await request.json();
+        const task = String(b?.task || "").trim();
+        if (!task) return new Response(JSON.stringify({ ok: false, error: "Empty task" }), { status: 400, headers: { ...CORS_HEADERS, "Content-Type": "application/json" } });
+        const nv = String(env.NVIDIA_API_KEY || "").trim();
+        const gq = String(env.GROQ_API_KEY || "").trim();
+
+        const archAgent = nv
+          ? { url: "https://integrate.api.nvidia.com/v1/chat/completions", key: nv, model: "nvidia/nemotron-3-ultra-550b-a55b", timeoutMs: 14000 }
+          : { url: "https://api.groq.com/openai/v1/chat/completions", key: gq, model: "openai/gpt-oss-120b", timeoutMs: 12000 };
+        const auditAgent = { url: "https://api.groq.com/openai/v1/chat/completions", key: gq, model: "qwen/qwen3.8-27b", timeoutMs: 12000 };
+
+        const draft = await callAgentOnce(archAgent, [
+          { role: "system", content: "Sen A.E.G.I.S. Baş Mimarsın (550B). Görevi eksiksiz, çalışır ve net Türkçe çöz; kod gerekiyorsa tam kod yaz." },
+          { role: "user", content: task },
+        ], 0.55, 4096);
+        if (!draft) return new Response(JSON.stringify({ ok: false, error: "Architect unavailable" }), { status: 503, headers: { ...CORS_HEADERS, "Content-Type": "application/json" } });
+
+        const finalAns = (gq && await callAgentOnce(auditAgent, [
+          { role: "system", content: "Sen A.E.G.I.S. Kıdemli Denetçisin. Mimarın taslağındaki tüm bug, eksik veya zayıf noktaları düzeltip KUSURSUZ NİHAİ sürümü tek parça net Türkçe ver." },
+          { role: "user", content: `GÖREV:\n${task}\n\nMİMAR TASLAĞI:\n${draft}` },
+        ], 0.35, 6144)) || draft;
+
+        return new Response(
+          JSON.stringify({ ok: true, agent: "SQUAD_COUNCIL", engine: "nemotron-550b + qwen38-27b-auditor", reply: finalAns }),
+          { headers: { ...CORS_HEADERS, "Content-Type": "application/json" } }
+        );
+      } catch (e) {
+        return new Response(JSON.stringify({ ok: false, error: String(e?.message || e) }), { status: 400, headers: { ...CORS_HEADERS, "Content-Type": "application/json" } });
+      }
+    }
+
+    // AGENTS 1-4: CONFLICT-FREE TASK-BASED CHAT & SSE STREAMING ORCHESTRATOR
     if (request.method === "POST") {
       try {
         const body = await request.json();
@@ -267,80 +303,25 @@ export default {
         const temp = Number(body?.temperature ?? 0.7);
         const chip = String(body?.chip || request.headers.get("X-Aegis-Chip") || "jarvis").toLowerCase();
         const wantStream = Boolean(body?.stream);
-        const groqKey = String(env.GROQ_API_KEY || "").trim();
 
-        // Detect deep coding/architecture prompts so Kimi K3.1 Pro fires with a strict 4.5s fast-fail (zero hang!)
-        const lastUserMsg = String(messages[messages.length - 1]?.content || "").toLowerCase();
-        const isDeepCode = /(kod yaz|python|javascript|c\+\+|react|html|algoritma|mimari|bug|hata ayıkla|script|bot yaz|oyun yaz|derin analiz)/.test(lastUserMsg);
+        const role = classifyAgentRole(messages, chip);
+        const roster = buildAgentRoster(role, env);
 
-        // Real-Time SSE Streaming Mode (0.35s-0.7s first token -> instant sentence-1 TTS!)
-        const nvKey = String(env.NVIDIA_API_KEY || "").trim();
-        const snKey = String(env.SAMBANOVA_API_KEY || "").trim();
-        const msKey = String(env.MISTRAL_API_KEY || "").trim();
-        const orKey = String(env.OPENROUTER_API_KEY || "").trim();
-        if (wantStream && (nvKey || snKey || msKey || orKey || groqKey)) {
-          const streamCandidates = [];
-          if (nvKey && isDeepCode) {
-            streamCandidates.push(
-              { url: "https://integrate.api.nvidia.com/v1/chat/completions", key: nvKey, model: "mistralai/mistral-large-4-1t-a52b", timeoutMs: 7000 },
-              { url: "https://integrate.api.nvidia.com/v1/chat/completions", key: nvKey, model: "stepfun-ai/step-5-preview", timeoutMs: 7000 }
-            );
-          }
-          if (nvKey && chip !== "ultron") {
-            streamCandidates.push(
-              { url: "https://integrate.api.nvidia.com/v1/chat/completions", key: nvKey, model: "nvidia/nemotron-3-ultra-550b-a55b", timeoutMs: 9000 },
-              { url: "https://integrate.api.nvidia.com/v1/chat/completions", key: nvKey, model: "minimaxai/minimax-m3.1-flash", timeoutMs: 8000 }
-            );
-          }
-          if (msKey && isDeepCode) {
-            streamCandidates.push(
-              { url: "https://api.mistral.ai/v1/chat/completions", key: msKey, model: "codestral-latest", timeoutMs: 9000 }
-            );
-          }
-          if (snKey) {
-            streamCandidates.push(
-              { url: "https://api.sambanova.ai/v1/chat/completions", key: snKey, model: "GLM-5.3", timeoutMs: 9000 },
-              { url: "https://api.sambanova.ai/v1/chat/completions", key: snKey, model: "gemma-4-31B-it", timeoutMs: 9000 }
-            );
-          }
-          if (groqKey) {
-            const gModels = chip === "ultron"
-              ? ["qwen/qwen3.8-27b", "openai/gpt-oss-120b", "openai/gpt-oss-20b"]
-              : ["openai/gpt-oss-120b", "qwen/qwen3.8-27b", "openai/gpt-oss-20b"];
-            for (const m of gModels) {
-              streamCandidates.push({ url: "https://api.groq.com/openai/v1/chat/completions", key: groqKey, model: m, timeoutMs: 9000 });
-            }
-          }
-          if (nvKey && chip === "ultron") {
-            streamCandidates.push(
-              { url: "https://integrate.api.nvidia.com/v1/chat/completions", key: nvKey, model: "nvidia/nemotron-3-ultra-550b-a55b", timeoutMs: 9000 }
-            );
-          }
-          if (msKey) {
-            streamCandidates.push(
-              { url: "https://api.mistral.ai/v1/chat/completions", key: msKey, model: "ministral-14b-latest", timeoutMs: 9000 }
-            );
-          }
-          if (orKey) {
-            streamCandidates.push(
-              { url: "https://openrouter.ai/api/v1/chat/completions", key: orKey, model: "google/gemma-4-31b-it:free", timeoutMs: 9000 },
-              { url: "https://openrouter.ai/api/v1/chat/completions", key: orKey, model: "meta/muse-ember-1.1:free", timeoutMs: 9000 }
-            );
-          }
-          for (const c of streamCandidates) {
+        if (wantStream) {
+          for (const ag of roster) {
             const ctrl = new AbortController();
-            const tid = setTimeout(() => ctrl.abort(), c.timeoutMs || 9000);
+            const tid = setTimeout(() => ctrl.abort(), ag.timeoutMs || 9000);
             try {
-              const r = await fetch(c.url, {
+              const r = await fetch(ag.url, {
                 method: "POST",
                 headers: {
                   "Content-Type": "application/json",
-                  Authorization: `Bearer ${c.key}`,
-                  "User-Agent": "Mozilla/5.0 (compatible; AEGIS-OS/51)",
+                  Authorization: `Bearer ${ag.key}`,
+                  "User-Agent": "Mozilla/5.0 (compatible; AEGIS-OS/53)",
                   "HTTP-Referer": "https://aegis-os.app",
                   "X-Title": "A.E.G.I.S. OS",
                 },
-                body: JSON.stringify({ model: c.model, messages, temperature: temp, max_tokens: 8192, stream: true }),
+                body: JSON.stringify({ model: ag.model, messages, temperature: temp, max_tokens: 8192, stream: true }),
                 signal: ctrl.signal,
               });
               clearTimeout(tid);
@@ -351,7 +332,8 @@ export default {
                     ...CORS_HEADERS,
                     "Content-Type": "text/event-stream; charset=utf-8",
                     "Cache-Control": "no-cache",
-                    "X-Aegis-Engine": c.model,
+                    "X-Aegis-Agent": role,
+                    "X-Aegis-Engine": ag.name,
                   },
                 });
               }
@@ -361,79 +343,29 @@ export default {
           }
         }
 
-        // Multi-Engine 550B Flagship Cascade (NVIDIA 550B Nemotron Ultra #1 -> Groq Qwen3.8 27B / 120B -> OpenRouter Gemma 4 31B / Muse 1M):
-        const chain = [];
-        if (chip === "ultron" && groqKey) {
-          chain.push({
-            name: "aegis-qwen38-27b",
-            run: () => callOpenAiCompatible("https://api.groq.com/openai/v1/chat/completions", groqKey, "qwen/qwen3.8-27b", messages, Math.max(0.75, temp), 8192),
-          });
-        }
-        if (nvKey) {
-          chain.push(
-            { name: "aegis-nvidia-550b-ultra", run: () => callOpenAiCompatible("https://integrate.api.nvidia.com/v1/chat/completions", nvKey, "nvidia/nemotron-3-ultra-550b-a55b", messages, temp, 8192) }
-          );
-        }
-        if (msKey && isDeepCode) {
-          chain.push(
-            { name: "aegis-mistral-codestral", run: () => callOpenAiCompatible("https://api.mistral.ai/v1/chat/completions", msKey, "codestral-latest", messages, temp, 8192) }
-          );
-        }
-        if (snKey) {
-          chain.push(
-            { name: "aegis-sambanova-glm53", run: () => callOpenAiCompatible("https://api.sambanova.ai/v1/chat/completions", snKey, "GLM-5.3", messages, temp, 8192) },
-            { name: "aegis-sambanova-gemma4", run: () => callOpenAiCompatible("https://api.sambanova.ai/v1/chat/completions", snKey, "gemma-4-31B-it", messages, temp, 8192) }
-          );
-        }
-        if (groqKey) {
-          chain.push({
-            name: "aegis-120b-flagship",
-            run: () => callOpenAiCompatible("https://api.groq.com/openai/v1/chat/completions", groqKey, "openai/gpt-oss-120b", messages, temp, 8192),
-          });
-          if (chip !== "ultron") {
-            chain.push({
-              name: "aegis-qwen38-27b",
-              run: () => callOpenAiCompatible("https://api.groq.com/openai/v1/chat/completions", groqKey, "qwen/qwen3.8-27b", messages, temp, 8192),
-            });
-          }
-          chain.push({
-            name: "aegis-20b-turbo",
-            run: () => callOpenAiCompatible("https://api.groq.com/openai/v1/chat/completions", groqKey, "openai/gpt-oss-20b", messages, temp, 8192),
-          });
-        }
-        if (orKey) {
-          chain.push(
-            { name: "aegis-or-gemma4-31b", run: () => callOpenAiCompatible("https://openrouter.ai/api/v1/chat/completions", orKey, "google/gemma-4-31b-it:free", messages, temp, 8192) },
-            { name: "aegis-or-muse-1m", run: () => callOpenAiCompatible("https://openrouter.ai/api/v1/chat/completions", orKey, "meta/muse-ember-1.1:free", messages, temp, 8192) }
-          );
-        }
-        if (env.GEMINI_API_KEY) {
-          chain.push({
-            name: "aegis-flash-pro",
-            run: () => callGeminiDirect(env.GEMINI_API_KEY, messages, temp),
-          });
-        }
-        if (env.CEREBRAS_API_KEY) {
-          chain.push({
-            name: "aegis-70b-hyper",
-            run: () => callOpenAiCompatible("https://api.cerebras.ai/v1/chat/completions", env.CEREBRAS_API_KEY, "llama-3.3-70b", messages, temp, 8192),
-          });
-        }
-
-        for (const p of chain) {
-          const reply = await p.run();
+        for (const ag of roster) {
+          const reply = await callAgentOnce(ag, messages, temp, 8192);
           if (reply) {
             return new Response(
               JSON.stringify({
                 ok: true,
-                engine: p.name,
+                agent: role,
+                engine: ag.name,
                 choices: [{ message: { role: "assistant", content: reply } }],
               }),
-              { headers: { ...CORS_HEADERS, "Content-Type": "application/json" } }
+              {
+                headers: {
+                  ...CORS_HEADERS,
+                  "Content-Type": "application/json",
+                  "X-Aegis-Agent": role,
+                  "X-Aegis-Engine": ag.name,
+                },
+              }
             );
           }
         }
-        return new Response(JSON.stringify({ ok: false, error: "No upstream provider responded" }), {
+
+        return new Response(JSON.stringify({ ok: false, error: "All specialist agents busy" }), {
           status: 503,
           headers: { ...CORS_HEADERS, "Content-Type": "application/json" },
         });
