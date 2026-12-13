@@ -131,7 +131,7 @@ function isRefusalOrGarbage(txt, lastUser = "") {
 
 function classifyAgentRole(messages, chip, isFreeChat = false) {
   const last = String(messages?.[messages.length - 1]?.content || "").toLowerCase();
-  if (/(?:(?<![a-zçğıöşü])(?:opus|sonnet|claude)(?![a-zçğıöşü])|pro çöz|en güçlü model)/.test(last)) {
+  if (/(?:(?<![a-zçğıöşü])(?:opus|sonnet|claude)(?![a-zçğıöşü])|pro çöz|en güçlü model|3d model|3d karakter|3d tasarla|3d çiz|3d sahne|3 boyutlu|karakter tasarla|3d oyun|three\.js)/.test(last)) {
     return "CLAUDE_EXPLICIT";
   }
   const isCodeAsk = /(kod yaz|site yap|web sitesi|(?<![a-zçğıöşü0-9_])(?:html|css|python|javascript|typescript|c\+\+|java|luau|react|bug|script|sql)(?![a-zçğıöşü0-9_])|algoritma|mimari|hata ayıkla|bot yaz|oyun yaz|fonksiyon)/.test(last);
@@ -228,7 +228,8 @@ function buildAgentRoster(role, env, isVip = false) {
   if (!isVip) {
     // Guest Tier: strictly 0-cost free models + isolated Guest NVIDIA 550B/1T/Step-5 (ZERO CanTrust credit burn!)
     pushPool("gq", gqKeys, "groq-120b", GQ_URL, "openai/gpt-oss-120b", 7500);
-    pushPool("gm", gmKeys, "gemini-flash-lite", GM_URL, "gemini-flash-lite-latest", 7500);
+    pushPool("gm", gmKeys, "gemini-3.1-flash-lite", GM_URL, "gemini-3.1-flash-lite", 7500, null, true);
+    pushPool("gm", gmKeys, "gemini-3.6-flash", GM_URL, "gemini-3.6-flash", 8000, null, true);
     pushPool("sb", sbKeys, "samba-gemma-4-31b", SB_URL, "gemma-4-31B-it", 8500);
     pushPool("gq", gqKeys, "groq-qwen38-27b", GQ_URL, "qwen/qwen3.8-27b", 7000);
     pushPool("or", orKeys, "or-nemotron-550b", OR_URL, "nvidia/nemotron-3-ultra-550b-a55b:free", 9500, null, true);
@@ -269,7 +270,8 @@ function buildAgentRoster(role, env, isVip = false) {
     pushPool("gq", gqKeys, "groq-120b", GQ_URL, "openai/gpt-oss-120b", 9500);
     pushPool("or", orKeys, "or-nemotron-550b", OR_URL, "nvidia/nemotron-3-ultra-550b-a55b:free", 11000, null, true);
     pushPool("gq", gqKeys, "groq-qwen38-27b", GQ_URL, "qwen/qwen3.8-27b", 8500);
-    pushPool("gm", gmKeys, "gemini-3-flash", GM_URL, "gemini-3-flash-preview", 9000);
+    pushPool("gm", gmKeys, "gemini-3.6-flash", GM_URL, "gemini-3.6-flash", 9000, null, true);
+    pushPool("gm", gmKeys, "gemini-3.5-flash", GM_URL, "gemini-3.5-flash", 9000, null, true);
     pushPool("sb", sbKeys, "samba-gemma-4-31b", SB_URL, "gemma-4-31B-it", 9000);
     pushPool("nv", nvKeys, "nemotron-550b", NV_URL, "nvidia/nemotron-3-ultra-550b-a55b", 9500);
     pushPool("nv", nvKeys, "mistral-large-4-1t", NV_URL, "mistralai/mistral-large-4-1t-a52b", 8000);
@@ -282,7 +284,8 @@ function buildAgentRoster(role, env, isVip = false) {
   } else if (role === "DEEP_ANALYST") {
     pushPool("gq", gqKeys, "groq-120b", GQ_URL, "openai/gpt-oss-120b", 9500);
     pushPool("or", orKeys, "or-nemotron-550b", OR_URL, "nvidia/nemotron-3-ultra-550b-a55b:free", 11000, null, true);
-    pushPool("gm", gmKeys, "gemini-3-flash", GM_URL, "gemini-3-flash-preview", 9000);
+    pushPool("gm", gmKeys, "gemini-3.6-flash", GM_URL, "gemini-3.6-flash", 9000, null, true);
+    pushPool("gm", gmKeys, "gemini-3.5-flash", GM_URL, "gemini-3.5-flash", 9000, null, true);
     pushPool("sb", sbKeys, "samba-gemma-4-31b", SB_URL, "gemma-4-31B-it", 9000);
     pushPool("gq", gqKeys, "groq-qwen38-27b", GQ_URL, "qwen/qwen3.8-27b", 8500);
     pushPool("nv", nvKeys, "nemotron-550b", NV_URL, "nvidia/nemotron-3-ultra-550b-a55b", 9500);
@@ -306,7 +309,8 @@ function buildAgentRoster(role, env, isVip = false) {
   } else {
     // Casual VIP Chat: strictly 0-credit-burn fluent Turkish vaults first!
     pushPool("gq", gqKeys, "groq-120b", GQ_URL, "openai/gpt-oss-120b", 7500);
-    pushPool("gm", gmKeys, "gemini-flash-lite", GM_URL, "gemini-flash-lite-latest", 7500);
+    pushPool("gm", gmKeys, "gemini-3.1-flash-lite", GM_URL, "gemini-3.1-flash-lite", 7500, null, true);
+    pushPool("gm", gmKeys, "gemini-3.6-flash", GM_URL, "gemini-3.6-flash", 8000, null, true);
     pushPool("sb", sbKeys, "samba-gemma-4-31b", SB_URL, "gemma-4-31B-it", 8500);
     pushPool("gq", gqKeys, "groq-qwen38-27b", GQ_URL, "qwen/qwen3.8-27b", 7000);
     pushPool("or", orKeys, "or-nemotron-550b", OR_URL, "nvidia/nemotron-3-ultra-550b-a55b:free", 9500, null, true);
@@ -495,7 +499,7 @@ export default {
       return new Response(
         JSON.stringify({
           ok: true,
-          version: "v17.3",
+          version: "v17.4",
           tier,
           vip: isVip,
           total_key_slots: totalKeySlots,
@@ -503,10 +507,10 @@ export default {
           guest_rate_limit: "30 istek/dk (sohbet) · 8 görsel/10dk",
           vip_rate_limit: "Sınırsız (VIP kasa kilidi açık)",
           coding_stack: isVip
-            ? "Groq 120B -> 4x OR 550B -> Qwen 27B -> Gemini 3 Flash -> 2x Gemma 4 31B (Opus korumalı)"
-            : "Groq 120B -> Gemini Lite -> 2x Gemma 4 31B -> 4x OR 550B -> Guest 550B -> CF Llama 70B",
+            ? "Groq 120B -> 4x OR 550B -> Qwen 27B -> Gemini 3.6/3.5 Flash -> 2x Gemma 4 31B (3D+Opus VIP)"
+            : "Groq 120B -> Gemini 3.1/3.6 -> 2x Gemma 4 31B -> 4x OR 550B -> Guest 550B -> CF Llama 70B",
           vaults: [
-            { id: "cantrust", name: "CanTrust (Claude/DeepSeek)", keys: ctKeys.length, limit: "3x VIP Korumalı (Sadece 'opus/claude ile' veya Ekip)", tier: "vip" },
+            { id: "cantrust", name: "CanTrust (Claude/DeepSeek)", keys: ctKeys.length, limit: "3x VIP (3D + 'opus/claude ile' + Ekip)", tier: "vip" },
             { id: "openrouter", name: "OpenRouter (550B + Muse)", keys: orKeys.length, limit: `${orKeys.length * 50} ücretsiz istek/gün`, tier: "free" },
             { id: "groq", name: "Groq (Qwen 27B + 120B + Whisper)", keys: gqKeys.length, limit: `~${(gqKeys.length * 14400).toLocaleString("en-US")} istek/gün (0.2s)`, tier: "free" },
             { id: "nvidia_vip", name: "NVIDIA NIM VIP (1T/550B/120B VL)", keys: nvKeys.length, limit: "VIP yüksek kota", tier: "vip" },
@@ -528,17 +532,17 @@ export default {
       return new Response(
         JSON.stringify({
           ok: true,
-          service: "A.E.G.I.S. Super-Brain v17.3 (0-Credit-Burn Lock + OrcaRouter Backup + Fluent Turkish 120B/Gemini/Gemma4)",
+          service: "A.E.G.I.S. Super-Brain v17.4 (3D Opus/Sonnet VIP + Gemini 3.6/3.5 + 0-Credit-Burn Lock + OrcaRouter)",
           vip_lock_enabled: Boolean(String(env.AEGIS_VIP_KEY || "").trim()),
           caller_tier: tier,
           agents: {
-            CLAUDE_EXPLICIT: "3x claude-opus-5.5 -> 3x claude-sonnet-5.5 -> 3x gpt-6.1-sol (Sadece istekle)",
-            CODE_ARCHITECT: "groq-120b -> 4x or-nemotron-550b -> groq-qwen38-27b -> gemini-3-flash -> 2x samba-gemma-4-31b",
-            DEEP_ANALYST: "groq-120b -> 4x or-nemotron-550b -> gemini-3-flash -> 2x samba-gemma-4-31b",
+            CLAUDE_EXPLICIT: "3x claude-opus-5.5 -> 3x claude-sonnet-5.5 -> 3x gpt-6.1-sol (3D + İstekle)",
+            CODE_ARCHITECT: "groq-120b -> 4x or-nemotron-550b -> groq-qwen38-27b -> gemini-3.6-flash -> gemini-3.5-flash -> 2x samba-gemma-4-31b",
+            DEEP_ANALYST: "groq-120b -> 4x or-nemotron-550b -> gemini-3.6-flash -> gemini-3.5-flash -> 2x samba-gemma-4-31b",
             VOID_STRIKER: "groq-120b -> rw-gemma4-26b-darksoul -> groq-qwen38-27b -> gemini-flash-lite",
             FREE_CHAT: "groq-qwen38-27b -> rw-gemma4-26b-darksoul -> rw-gemma4-26b-chimerax -> samba-gemma-4-31b -> groq-120b -> nemotron-550b",
-            FAST_CONVERSATIONALIST: "groq-120b (0.5s) -> gemini-flash-lite -> 2x samba-gemma-4-31b -> groq-qwen38-27b -> 4x or-nemotron-550b",
-            GUEST_FREE_POOL: "groq-120b -> gemini-flash-lite -> 2x samba-gemma-4-31b -> groq-qwen38-27b -> 4x or-nemotron-550b -> guest-nemotron-550b -> cf-llama-3.3-70b",
+            FAST_CONVERSATIONALIST: "groq-120b (0.5s) -> gemini-3.1-flash-lite (0.7s) -> gemini-3.6-flash -> 2x samba-gemma-4-31b -> 4x or-nemotron-550b",
+            GUEST_FREE_POOL: "groq-120b -> gemini-3.1-flash-lite -> gemini-3.6-flash -> 2x samba-gemma-4-31b -> groq-qwen38-27b -> 4x or-nemotron-550b -> cf-llama-3.3-70b",
             VISION_COPILOT: "nvidia/nemotron-3.5-super-vl-120b-a12b (VIP)",
             LIVE_RESEARCHER: "tavily-ai-search (VIP)",
             IMAGE_STUDIO: "cf-flux-1-schnell + cf-lucid-origin + cf-sdxl-base (10k free neurons/day)",
