@@ -256,12 +256,14 @@ class RemoteInputRequest(BaseModel):
     keys: list[str] = []
 
 
+APP_SERVER_VERSION = "61.0.0"
+
 # ── Auth & Health ────────────────────────────────────────────────────────────
 @app.get("/api/version")
 async def version_info() -> dict[str, Any]:
     return {
         "ok": True,
-        "version": "17.4.0",
+        "version": APP_SERVER_VERSION,
         "codename": "VECTOR-APEX-AUTO",
         "desktop": get_current_desktop_name(),
         "pid": os.getpid(),
@@ -313,28 +315,50 @@ async def safe_game_status_endpoint() -> dict[str, Any]:
     return {"ok": True, "safe_game_mode": bool(g), "active_game": g or ""}
 
 
+def _semver_tuple(ver: str) -> tuple[int, int, int]:
+    parts = [int(x) for x in str(ver or "").lstrip("v").split(".") if x.isdigit()]
+    while len(parts) < 3:
+        parts.append(0)
+    return (parts[0], parts[1], parts[2])
+
+
 @app.get("/api/update/check")
 async def update_check_endpoint() -> dict[str, Any]:
     import httpx
     try:
+        headers = {"Accept": "application/vnd.github+json"}
         async with httpx.AsyncClient(timeout=6.0) as client:
-            r = await client.get(
-                "https://api.github.com/repos/berkekarabulut19-collab/vector-os/releases/latest",
-                headers={"Accept": "application/vnd.github+json"},
+            rel_r, tag_r = await asyncio.gather(
+                client.get("https://api.github.com/repos/berkekarabulut19-collab/vector-os/releases/latest", headers=headers),
+                client.get("https://api.github.com/repos/berkekarabulut19-collab/vector-os/tags?per_page=10", headers=headers),
+                return_exceptions=True,
             )
-            if r.status_code == 200:
-                d = r.json()
-                latest = str(d.get("tag_name", "")).lstrip("v")
+            best_ver = ""
+            best_url = "https://github.com/berkekarabulut19-collab/vector-os/releases"
+            if not isinstance(rel_r, Exception) and rel_r.status_code == 200:
+                d = rel_r.json()
+                t = str(d.get("tag_name", "")).lstrip("v").strip()
+                if t:
+                    best_ver = t
+                    best_url = d.get("html_url", best_url)
+            if not isinstance(tag_r, Exception) and tag_r.status_code == 200:
+                tags = tag_r.json()
+                if isinstance(tags, list):
+                    for item in tags:
+                        t = str(item.get("name", "")).lstrip("v").strip()
+                        if t and (not best_ver or _semver_tuple(t) > _semver_tuple(best_ver)):
+                            best_ver = t
+            if best_ver:
                 return {
                     "ok": True,
-                    "current": "17.1.0",
-                    "latest": latest,
-                    "update_available": bool(latest and latest != "17.1.0"),
-                    "url": d.get("html_url", ""),
+                    "current": APP_SERVER_VERSION,
+                    "latest": best_ver,
+                    "update_available": _semver_tuple(best_ver) > _semver_tuple(APP_SERVER_VERSION),
+                    "url": best_url,
                 }
     except Exception:
         pass
-    return {"ok": True, "current": "17.1.0", "latest": "17.1.0", "update_available": False}
+    return {"ok": True, "current": APP_SERVER_VERSION, "latest": APP_SERVER_VERSION, "update_available": False}
 
 
 @app.post("/api/update/apply", dependencies=[Depends(require_auth)])
@@ -342,16 +366,28 @@ async def update_apply_endpoint() -> dict[str, Any]:
     import subprocess
     root = Path(__file__).resolve().parent.parent
     try:
+        r_fetch = await asyncio.to_thread(
+            subprocess.run,
+            ["git", "fetch", "origin", "main"],
+            cwd=str(root),
+            capture_output=True,
+            text=True,
+            timeout=20,
+            creationflags=0x08000000,
+        )
+        if r_fetch.returncode != 0:
+            return {"ok": False, "error": (r_fetch.stderr or r_fetch.stdout or "git fetch failed").strip()[:300]}
         r = await asyncio.to_thread(
             subprocess.run,
-            ["git", "pull", "--ff-only"],
+            ["git", "pull", "--rebase", "--autostash", "origin", "main"],
             cwd=str(root),
             capture_output=True,
             text=True,
             timeout=30,
             creationflags=0x08000000,
         )
-        return {"ok": r.returncode == 0, "output": (r.stdout or r.stderr or "").strip()[:300]}
+        out = (r.stdout or r.stderr or "").strip()[:300]
+        return {"ok": r.returncode == 0, "output": out, "error": "" if r.returncode == 0 else out, "restarted": False}
     except Exception as exc:
         return {"ok": False, "error": str(exc)}
 

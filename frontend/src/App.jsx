@@ -16,6 +16,7 @@ import {
   isEmbeddedLocalOrigin,
   isImageGenerationRequest,
   isNativeAndroid,
+  isUniversalSuperFeature,
   loginWithPin,
   runStandaloneMobileClash,
   saveWakeConfig,
@@ -596,16 +597,68 @@ export default function App() {
         return;
       }
 
-      // Universal Natural-Turkish FLUX.1 Image Generator (works both PC-online & offline!)
+      // Universal Natural-Turkish FLUX.1 Image Generator (works both PC-online & offline + speaks in Voice mode!)
       if (isImageGenerationRequest(text)) {
         setAiState("thinking");
         try {
           const imgRes = await tryGenerateFluxImage(text, chip);
           if (imgRes?.reply) {
             setMessages((prev) => [...prev, { role: "assistant", text: imgRes.reply, mode: imgRes.mode }]);
-            setAiState("idle");
+            const spokenTxt = imgRes.reply.replace(/\[\[IMG:[\s\S]*?\]\]/g, "").trim();
+            const onDone = () => {
+              setAiState("idle");
+              if (handsFreeRef.current) setTimeout(() => voice.startSingleListen(), 380);
+            };
+            if (spokenTxt) speakBrowserLocal(spokenTxt, () => setAiState("speaking"), onDone, chip);
+            else onDone();
             return;
           }
+        } catch {}
+        setAiState("idle");
+      }
+
+      // Universal Super Features (3D Studio v2, Squad, Game Lag Doctor, Code/Site) even when PC is ONLINE!
+      if (pcOnline && isUniversalSuperFeature(text)) {
+        setAiState("thinking");
+        let streamIdx = -1;
+        let earlySpoke = false;
+        try {
+          const res = await sendStandaloneMobileAI(text, messagesRef.current, chip, (partial) => {
+            setMessages((prev) => {
+              if (streamIdx === -1) {
+                streamIdx = prev.length;
+                return [...prev, { role: "assistant", text: partial, mode: `mobile-stream-${chip}` }];
+              }
+              const next = prev.slice();
+              if (next[streamIdx]) next[streamIdx] = { ...next[streamIdx], text: partial };
+              return next;
+            });
+            if (!earlySpoke && partial.length >= 32 && !partial.includes("```")) {
+              const mSent = partial.match(/^([^.!?]{24,220}[.!?])\s/);
+              if (mSent) {
+                earlySpoke = true;
+                speakBrowserLocal(mSent[1], () => setAiState("speaking"), () => {}, chip);
+              }
+            }
+          });
+          setMessages((prev) => {
+            if (streamIdx !== -1 && prev[streamIdx]) {
+              const next = prev.slice();
+              next[streamIdx] = { role: "assistant", text: res.reply, mode: res.mode };
+              return next;
+            }
+            return [...prev, { role: "assistant", text: res.reply, mode: res.mode }];
+          });
+          const onDone = () => {
+            setAiState("idle");
+            if (handsFreeRef.current) setTimeout(() => voice.startSingleListen(), 360);
+          };
+          const speakable = res.reply.includes("```")
+            ? "Kod ve sahneyi hazırladım kral, ekranda görebilirsin."
+            : res.reply.replace(/\[\[(?:IMG|DIAG):[\s\S]*?\]\]/g, "").trim();
+          if (!earlySpoke && speakable) speakBrowserLocal(speakable, () => setAiState("speaking"), onDone, chip);
+          else setTimeout(onDone, 900);
+          return;
         } catch {}
         setAiState("idle");
       }
@@ -952,7 +1005,7 @@ export default function App() {
         setAiState("idle");
       }
     },
-    [handleWakeFromMobile, includeScreen, mode, pcOnline]
+    [chip, handleWakeFromMobile, includeScreen, mode, pcOnline]
   );
 
   const voice = useJarvisVoice({
@@ -1298,9 +1351,14 @@ export default function App() {
                   const r = await apiFetch("/api/update/apply", { method: "POST" });
                   if (r?.ok) {
                     setUpdateInfo(null);
-                    setMessages((prev) => [...prev, { role: "assistant", text: "PC sürümü GitHub'dan güncellendi! Yeniden başlatınca yeni sürüm aktif olur.", mode: "update" }]);
+                    setMessages((prev) => [...prev, { role: "assistant", text: `PC sürümü güncellendi (${r.output || "OK"}). Sayfa yenileniyor...`, mode: "update" }]);
+                    setTimeout(() => window.location.reload(), 1200);
+                  } else {
+                    setMessages((prev) => [...prev, { role: "assistant", text: `PC güncelleme hatası: ${r?.error || r?.output || "Bilinmeyen hata"}`, mode: "error" }]);
                   }
-                } catch {}
+                } catch (e) {
+                  setMessages((prev) => [...prev, { role: "assistant", text: `PC güncelleme başarısız: ${e?.message || e}`, mode: "error" }]);
+                }
               }}
             >
               PC'yi Güncelle

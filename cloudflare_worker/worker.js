@@ -94,7 +94,7 @@ function enforceTurkishChatLock(messages) {
     return copy;
   }
   const lockRule =
-    "KESİN DİL & ANLAMA KURALI: Kullanıcı başka dil istemedikçe %100 akıcı, doğal, zeki Türkçe konuş; asla İngilizce, Çince, Rusça veya başka dile kayma. Kullanıcının yazım hatalarını, günlük konuşma/kısaltmalarını (knk, bida, napıyon, noldu, bişey, filan vb.) ve sesli dikte (STT) kaynaklı harf/kelime kaymalarını bağlamdan DOĞRU anla; kelimeye takılıp 'anlayamadım' deme, gerçek niyeti kavrayıp doğrudan net ve samimi cevap ver.";
+    "KESİN DİL & DOĞAL SOHBET KURALI: Kullanıcı başka dil istemedikçe %100 akıcı, doğal, zeki Türkçe konuş; asla İngilizce, Çince, Rusça veya başka dile kayma. Kullanıcının yazım hatalarını, günlük kısaltmalarını (knk, bida, napıyon, noldu, bişey, filan vb.) ve sesli dikte (STT) kaymalarını bağlamdan DOĞRU anla. Normal sohbette ASLA uzun madde listeleri, ders verme veya 'Size nasıl yardımcı olabilirim / Başka ne istersiniz?' gibi robotik kapanışlar yazma — 1-3 kısa, samimi, zeki cümleyle doğrudan sohbet et. Yalnızca kod, 3D veya detaylı analiz istendiğinde tam ve kapsamlı yaz.";
   const sysIdx = copy.findIndex((m) => m?.role === "system");
   if (sysIdx >= 0) {
     copy[sysIdx].content = `${copy[sysIdx].content || ""}\n\n${lockRule}`.trim();
@@ -265,9 +265,9 @@ function buildAgentRoster(role, env, isVip = false) {
     pushPool("ct_free", ctKeys, "ct-deepseek-v4-flash", CT_URL, "deepseek/deepseek-v4-flash", 7000);
     pushPool("ct_paid", ctKeys, "grok-4.7", CT_URL, "x-ai/grok-4.7", 8500, null, true);
   } else {
-    // Casual VIP Chat: strictly 0-credit-burn natural Turkish vaults first (preserves Opus/Sonnet/GPT-6.1 for coding & analysis!)
-    pushPool("ct_free", ctKeys, "ct-claude-haiku-5.5", CT_URL, "anthropic/claude-haiku-5.5", 8000);
+    // Casual VIP Chat: strictly 0-credit-burn ultra-fast natural Turkish vaults first!
     pushPool("gq", gqKeys, "groq-qwen38-27b", GQ_URL, "qwen/qwen3.8-27b", 7000);
+    pushPool("ct_free", ctKeys, "ct-claude-haiku-5.5", CT_URL, "anthropic/claude-haiku-5.5", 8000);
     pushPool("gm", gmKeys, "gemini-flash-lite", GM_URL, "gemini-flash-lite-latest", 7500);
     pushPool("gq", gqKeys, "groq-120b", GQ_URL, "openai/gpt-oss-120b", 7500);
     pushPool("or", orKeys, "or-muse-ember-1.1", OR_URL, "meta/muse-ember-1.1:free", 9000);
@@ -362,14 +362,14 @@ export default {
       return new Response(
         JSON.stringify({
           ok: true,
-          service: "A.E.G.I.S. Super-Brain v14.1 (13-Vault + Smart Turkish NLU Lock + FLUX.1)",
+          service: "A.E.G.I.S. Super-Brain v14.2 (13-Vault Ultra-Fast Natural Turkish + FLUX.1)",
           vip_lock_enabled: Boolean(String(env.AEGIS_VIP_KEY || "").trim()),
           caller_tier: tier,
           agents: {
             CODE_ARCHITECT: "claude-opus-5.5 -> claude-sonnet-5.5 -> gpt-6.1-sol -> mistral-large-4-1t -> nemotron-550b",
             DEEP_ANALYST: "claude-opus-5.5 -> gpt-6.1-sol -> claude-sonnet-5.5 -> nemotron-550b -> step-5-preview",
             VOID_STRIKER: "groq-qwen38-27b -> ct-claude-haiku-5.5 -> groq-120b -> gemini-flash-lite",
-            FAST_CONVERSATIONALIST: "ct-claude-haiku-5.5 (0-kredi) -> groq-qwen38-27b -> gemini-flash-lite -> groq-120b -> or-muse-ember-1.1 (x3)",
+            FAST_CONVERSATIONALIST: "groq-qwen38-27b (0.2s) -> ct-claude-haiku-5.5 (0-kredi) -> gemini-flash-lite -> groq-120b -> or-muse-ember-1.1 (x3)",
             GUEST_FREE_POOL: "ct-claude-haiku-5.5 -> guest-nemotron-550b -> groq-qwen38-27b -> gemini-flash-lite -> eh-gpt-4.1 (x3) -> guest-mistral-1t -> or-muse-ember-1.1 (x3) -> rw-gemma4-26b -> bl-qwen3.7-flash -> guest-step-5 -> cf-llama-3.3-70b",
             VISION_COPILOT: "nvidia/nemotron-3.5-super-vl-120b-a12b (VIP)",
             LIVE_RESEARCHER: "tavily-ai-search (VIP)",

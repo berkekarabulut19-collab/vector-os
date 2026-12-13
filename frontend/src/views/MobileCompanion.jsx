@@ -95,6 +95,7 @@ export default function MobileCompanion({
   const [volume, setVolume] = useState(50);
   const [toast, setToast] = useState("");
   const chatFileRef = useRef(null);
+  const lastSeenMsgCountRef = useRef(messages.length);
   const [installedApps, setInstalledApps] = useState([]);
   const [appSearch, setAppSearch] = useState("");
   const [torchOn, setTorchOn] = useState(false);
@@ -117,6 +118,19 @@ export default function MobileCompanion({
     }, 20000);
     return () => clearInterval(id);
   }, []);
+
+  useEffect(() => {
+    if (messages.length > lastSeenMsgCountRef.current) {
+      const last = messages[messages.length - 1];
+      if (last?.role === "assistant" && tab === "voice") {
+        const txt = String(last.text || "");
+        if (txt.includes("```") || txt.includes("[[IMG:") || txt.includes("[[DIAG:") || txt.length > 180) {
+          setTab("chat");
+        }
+      }
+    }
+    lastSeenMsgCountRef.current = messages.length;
+  }, [messages, tab]);
 
   useEffect(() => subscribeLocalAiStatus(setLocalAi), []);
   useEffect(() => subscribeLocalVoiceStatus(setLocalVoice), []);
