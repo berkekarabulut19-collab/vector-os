@@ -175,6 +175,9 @@ function buildAgentRoster(role, env, isVip = false) {
   const ehKeys = splitKeys(env.ELECTRONHUB_API_KEY);
   const ocKeys = splitKeys(env.OPENCODE_API_KEY);
   const orcaKeys = splitKeys(env.ORCAROUTER_API_KEY);
+  const agnesKeys = splitKeys(env.AGNES_API_KEY);
+  const nagaKeys = splitKeys(env.NAGA_API_KEY);
+  const bf16Keys = splitKeys(env.BF16_API_KEY);
 
   const CT_URL = "https://api.cantrustai.xyz/v1/chat/completions";
   const UNO_URL = "https://api.unorouter.com/v1/chat/completions";
@@ -189,6 +192,9 @@ function buildAgentRoster(role, env, isVip = false) {
   const EH_URL = "https://api.electronhub.ai/v1/chat/completions";
   const OC_URL = "https://opencode.ai/zen/v1/chat/completions";
   const ORCA_URL = "https://api.orcarouter.ai/v1/chat/completions";
+  const AGNES_URL = "https://apihub.agnes-ai.com/v1/chat/completions";
+  const NAGA_URL = "https://api.naga.ac/v1/chat/completions";
+  const BF16_URL = "https://api.bf16.ai/v1/chat/completions";
 
   const roster = [];
   const pushPool = (prefix, keys, name, url, model, timeoutMs, extraBody = null, perModelCooldown = false) => {
@@ -218,6 +224,12 @@ function buildAgentRoster(role, env, isVip = false) {
     pushPool("or", orKeys, "or-muse-ember-1.1", OR_URL, "meta/muse-ember-1.1:free", 9000, null, true);
     pushPool("zai", zaiKeys, "zai-glm-4.5-flash", ZAI_URL, "glm-4.5-flash", 8500, { thinking: { type: "disabled" } });
     pushPool("bl", blKeys, "bl-qwen3.7-flash", BL_URL, "qwen/qwen3.7-flash:free", 8500);
+    pushPool("agnes", agnesKeys, "agnes-3.0-flash", AGNES_URL, "agnes-3.0-flash", 8500);
+    pushPool("naga", nagaKeys, "naga-nemotron-lightning", NAGA_URL, "nvidia/nemotron-3.5-lightning:free", 9000, null, true);
+    pushPool("naga", nagaKeys, "naga-muse-ember", NAGA_URL, "meta/muse-ember-1.1:free", 9000, null, true);
+    if (isVip) {
+      pushPool("bf16", bf16Keys, "bf16-qwen4-uncensored", BF16_URL, "qwen/qwen4-35b-a3b-uncensored", 9000, null, true);
+    }
     pushPool("orca", orcaKeys, "orca-hy4-preview", ORCA_URL, "tencent/hy4-preview-free", 8500, null, true);
     pushPool("orca", orcaKeys, "orca-deepseek-v4.1", ORCA_URL, "deepseek/deepseek-v4.1-flash-free", 8500, null, true);
     pushPool("orca", orcaKeys, "orca-glm-5.3", ORCA_URL, "z-ai/glm-5.3-flash-free", 8500, null, true);
@@ -243,6 +255,10 @@ function buildAgentRoster(role, env, isVip = false) {
     pushPool("nv_guest", guestNvKeys, "guest-step-5", NV_URL, "stepfun-ai/step-5-preview", 9000);
     pushPool("bl", blKeys, "bl-deepseek-flash", BL_URL, "deepseek/deepseek-flash-free:free", 8500);
     pushPool("zai", zaiKeys, "zai-glm-4.7-flash", ZAI_URL, "glm-4.7-flash", 9000, { thinking: { type: "disabled" } });
+    pushPool("agnes", agnesKeys, "agnes-3.0-flash", AGNES_URL, "agnes-3.0-flash", 8500);
+    pushPool("naga", nagaKeys, "naga-nemotron-lightning", NAGA_URL, "nvidia/nemotron-3.5-lightning:free", 9000, null, true);
+    pushPool("naga", nagaKeys, "naga-nemotron-super-vl", NAGA_URL, "nvidia/nemotron-3.5-super-vl:free", 9500, null, true);
+    pushPool("naga", nagaKeys, "naga-muse-ember", NAGA_URL, "meta/muse-ember-1.1:free", 9000, null, true);
     pushPool("orca", orcaKeys, "orca-hy4-preview", ORCA_URL, "tencent/hy4-preview-free", 8500, null, true);
     pushPool("orca", orcaKeys, "orca-deepseek-v4.1", ORCA_URL, "deepseek/deepseek-v4.1-flash-free", 8500, null, true);
     pushPool("orca", orcaKeys, "orca-glm-5.3", ORCA_URL, "z-ai/glm-5.3-flash-free", 8500, null, true);
@@ -278,6 +294,11 @@ function buildAgentRoster(role, env, isVip = false) {
     pushPool("eh", ehKeys, "eh-gpt-4.1", EH_URL, "gpt-4.1", 7500);
     pushPool("zai", zaiKeys, "zai-glm-4.7-flash", ZAI_URL, "glm-4.7-flash", 9000, { thinking: { type: "disabled" } });
     pushPool("or", orKeys, "or-muse-ember-1.1", OR_URL, "meta/muse-ember-1.1:free", 9000, null, true);
+    pushPool("agnes", agnesKeys, "agnes-3.0-flash", AGNES_URL, "agnes-3.0-flash", 8500);
+    pushPool("naga", nagaKeys, "naga-nemotron-super-vl", NAGA_URL, "nvidia/nemotron-3.5-super-vl:free", 9500, null, true);
+    pushPool("naga", nagaKeys, "naga-nemotron-lightning", NAGA_URL, "nvidia/nemotron-3.5-lightning:free", 9000, null, true);
+    pushPool("bf16", bf16Keys, "bf16-auto-coding", BF16_URL, "bf16/auto:coding", 9500, null, true);
+    pushPool("bf16", bf16Keys, "bf16-qwen4-uncensored", BF16_URL, "qwen/qwen4-35b-a3b-uncensored", 9000, null, true);
     pushPool("orca", orcaKeys, "orca-hy4-preview", ORCA_URL, "tencent/hy4-preview-free", 8500, null, true);
     pushPool("orca", orcaKeys, "orca-deepseek-v4.1", ORCA_URL, "deepseek/deepseek-v4.1-flash-free", 8500, null, true);
     pushPool("orca", orcaKeys, "orca-glm-5.3", ORCA_URL, "z-ai/glm-5.3-flash-free", 8500, null, true);
@@ -293,6 +314,10 @@ function buildAgentRoster(role, env, isVip = false) {
     pushPool("eh", ehKeys, "eh-gpt-4.1", EH_URL, "gpt-4.1", 7500);
     pushPool("uno", unoKeys, "uno-gemini-3.6-flash", UNO_URL, "gemini-3.6-flash:free", 10000);
     pushPool("zai", zaiKeys, "zai-glm-4.7-flash", ZAI_URL, "glm-4.7-flash", 9000, { thinking: { type: "disabled" } });
+    pushPool("agnes", agnesKeys, "agnes-3.0-flash", AGNES_URL, "agnes-3.0-flash", 8500);
+    pushPool("naga", nagaKeys, "naga-nemotron-super-vl", NAGA_URL, "nvidia/nemotron-3.5-super-vl:free", 9500, null, true);
+    pushPool("naga", nagaKeys, "naga-nemotron-lightning", NAGA_URL, "nvidia/nemotron-3.5-lightning:free", 9000, null, true);
+    pushPool("bf16", bf16Keys, "bf16-auto-reasoning", BF16_URL, "bf16/auto:reasoning", 9500, null, true);
     pushPool("orca", orcaKeys, "orca-hy4-preview", ORCA_URL, "tencent/hy4-preview-free", 8500, null, true);
     pushPool("orca", orcaKeys, "orca-deepseek-v4.1", ORCA_URL, "deepseek/deepseek-v4.1-flash-free", 8500, null, true);
     pushPool("orca", orcaKeys, "orca-glm-5.3", ORCA_URL, "z-ai/glm-5.3-flash-free", 8500, null, true);
@@ -306,6 +331,9 @@ function buildAgentRoster(role, env, isVip = false) {
     pushPool("eh", ehKeys, "eh-gpt-4o", EH_URL, "gpt-4o", 8500);
     pushPool("zai", zaiKeys, "zai-glm-4.7-flash", ZAI_URL, "glm-4.7-flash", 8500, { thinking: { type: "disabled" } });
     pushPool("nv", nvKeys, "nemotron-550b", NV_URL, "nvidia/nemotron-3-ultra-550b-a55b", 9000);
+    pushPool("agnes", agnesKeys, "agnes-3.0-flash", AGNES_URL, "agnes-3.0-flash", 8500);
+    pushPool("naga", nagaKeys, "naga-nemotron-lightning", NAGA_URL, "nvidia/nemotron-3.5-lightning:free", 9000, null, true);
+    pushPool("bf16", bf16Keys, "bf16-qwen4-uncensored", BF16_URL, "qwen/qwen4-35b-a3b-uncensored", 9000, null, true);
   } else {
     // Casual VIP Chat: strictly 0-credit-burn fluent Turkish vaults first!
     pushPool("gq", gqKeys, "groq-120b", GQ_URL, "openai/gpt-oss-120b", 7500);
@@ -320,6 +348,9 @@ function buildAgentRoster(role, env, isVip = false) {
     pushPool("zai", zaiKeys, "zai-glm-4.5-flash", ZAI_URL, "glm-4.5-flash", 8500, { thinking: { type: "disabled" } });
     pushPool("uno", unoKeys, "uno-gemini-3.6-flash", UNO_URL, "gemini-3.6-flash:free", 9000);
     pushPool("nv", nvKeys, "nemotron-550b", NV_URL, "nvidia/nemotron-3-ultra-550b-a55b", 9000);
+    pushPool("agnes", agnesKeys, "agnes-3.0-flash", AGNES_URL, "agnes-3.0-flash", 8500);
+    pushPool("naga", nagaKeys, "naga-nemotron-lightning", NAGA_URL, "nvidia/nemotron-3.5-lightning:free", 9000, null, true);
+    pushPool("naga", nagaKeys, "naga-muse-ember", NAGA_URL, "meta/muse-ember-1.1:free", 9000, null, true);
     pushPool("orca", orcaKeys, "orca-hy4-preview", ORCA_URL, "tencent/hy4-preview-free", 8500, null, true);
     pushPool("orca", orcaKeys, "orca-deepseek-v4.1", ORCA_URL, "deepseek/deepseek-v4.1-flash-free", 8500, null, true);
     pushPool("orca", orcaKeys, "orca-glm-5.3", ORCA_URL, "z-ai/glm-5.3-flash-free", 8500, null, true);
@@ -487,6 +518,9 @@ export default {
       const blKeys = splitKeys(env.BAZAARLINK_API_KEY);
       const ocKeys = splitKeys(env.OPENCODE_API_KEY);
       const orcaKeys = splitKeys(env.ORCAROUTER_API_KEY);
+      const agnesKeys = splitKeys(env.AGNES_API_KEY);
+      const nagaKeys = splitKeys(env.NAGA_API_KEY);
+      const bf16Keys = splitKeys(env.BF16_API_KEY);
       const now = Date.now();
       const coolingVaults = [];
       for (const [vid, until] of vaultCooldownUntil.entries()) {
@@ -495,11 +529,12 @@ export default {
       const extraKeys = gmKeys.length + zaiKeys.length + sbKeys.length + unoKeys.length + blKeys.length;
       const totalKeySlots =
         ctKeys.length + gqKeys.length + nvKeys.length + guestNvKeys.length + orKeys.length +
-        ehKeys.length + rwKeys.length + extraKeys + orcaKeys.length + ocKeys.length + (env.AI ? 1 : 0) + (env.TAVILY_API_KEY ? 1 : 0);
+        ehKeys.length + rwKeys.length + extraKeys + orcaKeys.length + ocKeys.length +
+        agnesKeys.length + nagaKeys.length + bf16Keys.length + (env.AI ? 1 : 0) + (env.TAVILY_API_KEY ? 1 : 0);
       return new Response(
         JSON.stringify({
           ok: true,
-          version: "v17.4",
+          version: "v17.5",
           tier,
           vip: isVip,
           total_key_slots: totalKeySlots,
@@ -507,8 +542,8 @@ export default {
           guest_rate_limit: "30 istek/dk (sohbet) · 8 görsel/10dk",
           vip_rate_limit: "Sınırsız (VIP kasa kilidi açık)",
           coding_stack: isVip
-            ? "Groq 120B -> 4x OR 550B -> Qwen 27B -> Gemini 3.6/3.5 Flash -> 2x Gemma 4 31B (3D+Opus VIP)"
-            : "Groq 120B -> Gemini 3.1/3.6 -> 2x Gemma 4 31B -> 4x OR 550B -> Guest 550B -> CF Llama 70B",
+            ? "Groq 120B -> 4x OR 550B -> Qwen 27B -> Gemini 3.6/3.5 Flash -> 2x Gemma 4 31B -> Agnes/Naga/BF16"
+            : "Groq 120B -> Gemini 3.1/3.6 -> 2x Gemma 4 31B -> 4x OR 550B -> Agnes/Naga -> CF Llama 70B",
           vaults: [
             { id: "cantrust", name: "CanTrust (Claude/DeepSeek)", keys: ctKeys.length, limit: "3x VIP (3D + 'opus/claude ile' + Ekip)", tier: "vip" },
             { id: "openrouter", name: "OpenRouter (550B + Muse)", keys: orKeys.length, limit: `${orKeys.length * 50} ücretsiz istek/gün`, tier: "free" },
@@ -518,6 +553,9 @@ export default {
             { id: "electronhub", name: "ElectronHub (GPT-4.1/4o + FLUX Görsel)", keys: ehKeys.length, limit: `${ehKeys.length} anahtar rotasyon`, tier: "free" },
             { id: "routeway", name: "Routeway (Gemma 4 26B)", keys: rwKeys.length, limit: `${rwKeys.length * 200} istek/gün`, tier: "free" },
             { id: "cf_ai", name: "Cloudflare Workers AI (FLUX.1 + SDXL + Llama 70B)", keys: env.AI ? 1 : 0, limit: "10.000 nöron/gün (FLUX.1 + SDXL + Llama 70B)", tier: "free" },
+            { id: "agnes", name: "Agnes AI (Agnes 3.0 Flash + Görsel 2.5)", keys: agnesKeys.length, limit: "$0 ücretsiz sohbet + görsel üretimi", tier: "free" },
+            { id: "naga", name: "NagaAI (Nemotron 3.5 + Muse :free)", keys: nagaKeys.length, limit: "$0 ücretsiz havuz", tier: "free" },
+            { id: "bf16", name: "BF16.ai (Uncensored 1M Yedek)", keys: bf16Keys.length, limit: "VIP yedek ($0.20 hediye kredi)", tier: "vip" },
             { id: "extra", name: "Gemini + Z.AI + SambaNova + Uno + Bazaar", keys: extraKeys, limit: "5 ek ücretsiz yedek kasa", tier: "free" },
             { id: "orcarouter", name: "OrcaRouter (HY4 / DSv4.1 / GLM 5.3)", keys: orcaKeys.length, limit: "Ücretsiz dinamik yedek", tier: "free" },
             { id: "opencode", name: "OpenCode Zen (Standby)", keys: ocKeys.length, limit: "Yedek (şu an 429 kotası)", tier: "standby" },
@@ -532,20 +570,20 @@ export default {
       return new Response(
         JSON.stringify({
           ok: true,
-          service: "A.E.G.I.S. Super-Brain v17.4 (3D Opus/Sonnet VIP + Gemini 3.6/3.5 + 0-Credit-Burn Lock + OrcaRouter)",
+          service: "A.E.G.I.S. Super-Brain v17.5 (Agnes AI + NagaAI + BF16 VIP + 3D Opus/Sonnet)",
           vip_lock_enabled: Boolean(String(env.AEGIS_VIP_KEY || "").trim()),
           caller_tier: tier,
           agents: {
             CLAUDE_EXPLICIT: "3x claude-opus-5.5 -> 3x claude-sonnet-5.5 -> 3x gpt-6.1-sol (3D + İstekle)",
-            CODE_ARCHITECT: "groq-120b -> 4x or-nemotron-550b -> groq-qwen38-27b -> gemini-3.6-flash -> gemini-3.5-flash -> 2x samba-gemma-4-31b",
-            DEEP_ANALYST: "groq-120b -> 4x or-nemotron-550b -> gemini-3.6-flash -> gemini-3.5-flash -> 2x samba-gemma-4-31b",
-            VOID_STRIKER: "groq-120b -> rw-gemma4-26b-darksoul -> groq-qwen38-27b -> gemini-flash-lite",
-            FREE_CHAT: "groq-qwen38-27b -> rw-gemma4-26b-darksoul -> rw-gemma4-26b-chimerax -> samba-gemma-4-31b -> groq-120b -> nemotron-550b",
-            FAST_CONVERSATIONALIST: "groq-120b (0.5s) -> gemini-3.1-flash-lite (0.7s) -> gemini-3.6-flash -> 2x samba-gemma-4-31b -> 4x or-nemotron-550b",
-            GUEST_FREE_POOL: "groq-120b -> gemini-3.1-flash-lite -> gemini-3.6-flash -> 2x samba-gemma-4-31b -> groq-qwen38-27b -> 4x or-nemotron-550b -> cf-llama-3.3-70b",
+            CODE_ARCHITECT: "groq-120b -> 4x or-nemotron-550b -> groq-qwen38-27b -> gemini-3.6/3.5 -> agnes/naga -> bf16-coding (VIP)",
+            DEEP_ANALYST: "groq-120b -> 4x or-nemotron-550b -> gemini-3.6/3.5 -> agnes/naga -> bf16-reasoning (VIP)",
+            VOID_STRIKER: "groq-120b -> rw-gemma4-26b-darksoul -> groq-qwen38-27b -> agnes/naga -> bf16-qwen4",
+            FREE_CHAT: "groq-qwen38-27b -> rw-gemma4-26b -> samba-gemma-4-31b -> agnes-3.0 -> naga -> bf16 (VIP)",
+            FAST_CONVERSATIONALIST: "groq-120b (0.5s) -> gemini-3.1-flash-lite (0.7s) -> gemini-3.6 -> 2x samba -> agnes -> naga",
+            GUEST_FREE_POOL: "groq-120b -> gemini-3.1/3.6 -> 2x samba -> 4x or-nemotron-550b -> agnes -> naga -> cf-llama-70b",
             VISION_COPILOT: "nvidia/nemotron-3.5-super-vl-120b-a12b (VIP)",
             LIVE_RESEARCHER: "tavily-ai-search (VIP)",
-            IMAGE_STUDIO: "cf-flux-1-schnell + cf-lucid-origin + cf-sdxl-base (10k free neurons/day)",
+            IMAGE_STUDIO: "cf-flux-1-schnell + cf-lucid-origin + agnes-image-2.5-flash + cf-sdxl-base",
             AUDIO_SCRIBE: "groq/whisper-large-v3-turbo",
           },
           providers: {
@@ -563,6 +601,9 @@ export default {
             electronhub_keys: splitKeys(env.ELECTRONHUB_API_KEY).length,
             orcarouter_keys: splitKeys(env.ORCAROUTER_API_KEY).length,
             opencode_keys: splitKeys(env.OPENCODE_API_KEY).length,
+            agnes_keys: splitKeys(env.AGNES_API_KEY).length,
+            naga_keys: splitKeys(env.NAGA_API_KEY).length,
+            bf16_keys: splitKeys(env.BF16_API_KEY).length,
             sync_kv: Boolean(env.SYNC_KV),
             cloudflare_workers_ai: Boolean(env.AI),
             tavily_search: Boolean(env.TAVILY_API_KEY),
@@ -674,12 +715,52 @@ export default {
           }
         };
 
+        const tryAgnesImage = async () => {
+          const agnesKeys = splitKeys(env.AGNES_API_KEY);
+          if (!agnesKeys.length) {
+            tried.push("agnes-img:no_key");
+            return null;
+          }
+          const ctrl = new AbortController();
+          const tid = setTimeout(() => ctrl.abort(), 15000);
+          try {
+            const res = await fetch("https://apihub.agnes-ai.com/v1/images/generations", {
+              method: "POST",
+              headers: {
+                "Content-Type": "application/json",
+                Authorization: `Bearer ${agnesKeys[0]}`,
+              },
+              body: JSON.stringify({ model: "agnes-image-2.5-flash", prompt, n: 1, size: "1024x1024" }),
+              signal: ctrl.signal,
+            });
+            clearTimeout(tid);
+            if (!res.ok) {
+              tried.push("agnes-img:" + res.status);
+              return null;
+            }
+            const d = await res.json();
+            const item = d?.data?.[0];
+            const urlVal = String(item?.url || "").trim();
+            const b64Val = String(item?.b64_json || "").trim();
+            if (urlVal) return { engine: "agnes-image-2.5-flash", image: urlVal };
+            if (b64Val) return { engine: "agnes-image-2.5-flash", image: b64Val.startsWith("data:") ? b64Val : `data:image/png;base64,${b64Val}` };
+            tried.push("agnes-img:empty");
+            return null;
+          } catch (e) {
+            clearTimeout(tid);
+            tried.push("agnes-img:" + String(e?.message || e).slice(0, 60));
+            return null;
+          }
+        };
+
         const chain =
-          enginePref === "lucid"
-            ? [tryCfLucid, tryCfFlux, tryCfSdxl]
+          enginePref === "agnes"
+            ? [tryAgnesImage, tryCfFlux, tryCfLucid, tryCfSdxl]
+            : enginePref === "lucid"
+            ? [tryCfLucid, tryCfFlux, tryAgnesImage, tryCfSdxl]
             : enginePref === "sdxl"
-            ? [tryCfSdxl, tryCfFlux, tryCfLucid]
-            : [tryCfFlux, tryCfLucid, tryCfSdxl];
+            ? [tryCfSdxl, tryCfFlux, tryCfLucid, tryAgnesImage]
+            : [tryCfFlux, tryCfLucid, tryAgnesImage, tryCfSdxl];
 
         for (const fn of chain) {
           const hit = await fn();
@@ -690,7 +771,7 @@ export default {
             );
           }
         }
-        return new Response(JSON.stringify({ ok: false, error: "All 3 free image engines busy", engines_tried: tried }), {
+        return new Response(JSON.stringify({ ok: false, error: "All 4 free image engines busy", engines_tried: tried }), {
           status: 502,
           headers: { ...CORS_HEADERS, "Content-Type": "application/json", "X-Aegis-Tier": tier },
         });
