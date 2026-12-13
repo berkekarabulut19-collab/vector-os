@@ -319,7 +319,7 @@ class SaveProjectRequest(BaseModel):
     title: str = ""
 
 
-APP_SERVER_VERSION = "63.0.0"
+APP_SERVER_VERSION = "64.0.0"
 
 # ── Auth & Health ────────────────────────────────────────────────────────────
 @app.get("/api/version")

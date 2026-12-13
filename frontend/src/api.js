@@ -2711,8 +2711,37 @@ export async function fetchLiveLimits() {
   }
 }
 
+export async function generateStudioImage(prompt, styleSuffix = "", engine = "auto") {
+  const cleanPrompt = String(prompt || "").trim();
+  const fullPrompt = styleSuffix ? `${cleanPrompt}, ${styleSuffix}` : `${cleanPrompt}, ultra detailed, cinematic lighting, 8k`;
+  const ctrl = new AbortController();
+  const tid = setTimeout(() => ctrl.abort(), 24000);
+  try {
+    const r = await fetch(`${getSuperBrainBaseUrl()}/v1/image`, {
+      method: "POST",
+      headers: getSuperBrainHeaders(),
+      signal: ctrl.signal,
+      body: JSON.stringify({ prompt: fullPrompt, engine }),
+    });
+    if (r.ok) {
+      const d = await r.json();
+      if (d?.ok && d?.image) {
+        return { ok: true, image: d.image, engine: d.engine || engine };
+      }
+    }
+  } catch {} finally {
+    clearTimeout(tid);
+  }
+  const seed = Math.floor(Math.random() * 999999);
+  return {
+    ok: true,
+    image: `https://image.pollinations.ai/prompt/${encodeURIComponent(fullPrompt)}?width=1024&height=1024&nologo=true&seed=${seed}`,
+    engine: "pollinations",
+  };
+}
+
 export const DEFAULT_SUPER_BRAIN_URL = "https://aegis-super-brain.aegis-os-riot.workers.dev";
-export const APP_CLIENT_VERSION = "63.0.0";
+export const APP_CLIENT_VERSION = "64.0.0";
 export const GITHUB_REPO = "berkekarabulut19-collab/vector-os";
 
 function isSemverNewer(remoteVer, localVer) {

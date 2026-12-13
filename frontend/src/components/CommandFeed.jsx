@@ -246,7 +246,7 @@ function MessageBody({ text, onRunHtml, pcOnline = false }) {
   );
 }
 
-export default function CommandFeed({ messages = [], chip = "jarvis", pcOnline = false }) {
+const CommandFeed = React.memo(function CommandFeed({ messages = [], chip = "jarvis", pcOnline = false }) {
   const chipLabel = chip === "ultron" ? "V.O.I.D." : chip === "friday" ? "N.O.V.A." : "V.E.C.T.O.R.";
   const endRef = useRef(null);
   const [sandboxHtml, setSandboxHtml] = useState("");
@@ -392,4 +392,6 @@ export default function CommandFeed({ messages = [], chip = "jarvis", pcOnline =
       )}
     </div>
   );
-}
+});
+
+export default CommandFeed;

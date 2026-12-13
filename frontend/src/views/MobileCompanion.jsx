@@ -104,6 +104,7 @@ export default function MobileCompanion({
   const chatFileRef = useRef(null);
   const [freeChat, setFreeChat] = useState(() => isFreeChatMode());
   const [analyzingFile, setAnalyzingFile] = useState(false);
+  const [studioMode, setStudioMode] = useState("code");
   const lastSeenMsgCountRef = useRef(messages.length);
   const [installedApps, setInstalledApps] = useState([]);
   const [appSearch, setAppSearch] = useState("");
@@ -495,14 +496,14 @@ export default function MobileCompanion({
 
             {/* Clean 4-Pill Luxury Quick Actions Strip */}
             <div style={{ display: "grid", gridTemplateColumns: "repeat(4, minmax(0, 1fr))", gap: 6, width: "100%", flexShrink: 0 }}>
-              <button type="button" className="hud-btn" style={{ padding: "8px 4px", fontSize: 10, borderRadius: 16 }} onClick={() => { buzz(); onOpenCameraVisor?.(); }}>
-                📷 120B
+              <button type="button" className="hud-btn" style={{ padding: "8px 4px", fontSize: 10, borderRadius: 16 }} onClick={() => { buzz(); setStudioMode("image"); setTab("studio"); }}>
+                🎨 Görsel
               </button>
-              <button type="button" className="hud-btn" style={{ padding: "8px 4px", fontSize: 10, borderRadius: 16 }} onClick={() => { buzz(); setTab("studio"); }}>
+              <button type="button" className="hud-btn" style={{ padding: "8px 4px", fontSize: 10, borderRadius: 16 }} onClick={() => { buzz(); setStudioMode("code"); setTab("studio"); }}>
                 💻 Stüdyo
               </button>
-              <button type="button" className="hud-btn" style={{ padding: "8px 4px", fontSize: 10, borderRadius: 16 }} onClick={() => { buzz(); setTab("chat"); setInput("ekip çöz: "); }}>
-                🛡️ Ekip
+              <button type="button" className="hud-btn" style={{ padding: "8px 4px", fontSize: 10, borderRadius: 16 }} onClick={() => { buzz(); onOpenCameraVisor?.(); }}>
+                📷 120B
               </button>
               <button type="button" className="hud-btn" style={{ padding: "8px 4px", fontSize: 10, borderRadius: 16 }} onClick={() => { buzz(); setTab("chat"); onSendCommand?.("oyunda takılma var çöz", "mobile"); }}>
                 ⚡ Oyun
@@ -775,13 +776,23 @@ export default function MobileCompanion({
                         onClick={() => {
                           buzz();
                           setDrawerOpen(false);
-                          if (window.AndroidJarvis?.forceOtaSync) {
-                            notify("OTA güncellemesi kontrol ediliyor...");
-                            window.AndroidJarvis.forceOtaSync();
-                          } else window.location.reload();
+                          setStudioMode("image");
+                          setTab("studio");
                         }}
                       >
-                        <span>🔄</span><span>OTA Yenile</span>
+                        <span>🎨</span><span>Görsel Stüdyo</span>
+                      </button>
+                      <button
+                        type="button"
+                        className="hud-btn"
+                        style={{ padding: "10px 6px", fontSize: 10, flexDirection: "column", gap: 4, borderRadius: 14 }}
+                        onClick={() => {
+                          buzz();
+                          setDrawerOpen(false);
+                          setTab("apps");
+                        }}
+                      >
+                        <span>📊</span><span>Limit &amp; Kasa</span>
                       </button>
                       <button
                         type="button"
@@ -1123,8 +1134,10 @@ export default function MobileCompanion({
           <MobileCodeStudio
             messages={messages}
             pcOnline={pcOnline}
+            initialMode={studioMode}
             onNotify={notify}
             onOpenChat={() => setTab("chat")}
+            onAppendMessages={onAppendMessages}
             onSendPrompt={async (studioPrompt) => {
               await onSendCommand?.(studioPrompt, "mobile");
             }}

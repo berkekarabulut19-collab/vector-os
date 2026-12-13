@@ -249,9 +249,10 @@ function buildAgentRoster(role, env, isVip = false) {
   }
 
   // VIP Tier: RIOT's unlocked phone + PC — premium & heavy models prioritized at #1!
+  const ctPaidKeys = ctKeys.slice(0, 2);
   if (role === "CODE_ARCHITECT") {
-    pushPool("ct_paid", ctKeys, "claude-opus-5.5", CT_URL, "anthropic/claude-opus-5.5", 6000, null, true);
-    pushPool("ct_paid", ctKeys, "claude-sonnet-5.5", CT_URL, "anthropic/claude-sonnet-5.5", 6000, null, true);
+    pushPool("ct_paid", ctPaidKeys, "claude-opus-5.5", CT_URL, "anthropic/claude-opus-5.5", 14000, null, true);
+    pushPool("ct_paid", ctPaidKeys, "claude-sonnet-5.5", CT_URL, "anthropic/claude-sonnet-5.5", 12000, null, true);
     pushPool("gq", gqKeys, "groq-120b", GQ_URL, "openai/gpt-oss-120b", 9500);
     pushPool("ct_free", ctKeys, "ct-claude-haiku-5.5", CT_URL, "anthropic/claude-haiku-5.5", 8000);
     pushPool("gq", gqKeys, "groq-qwen38-27b", GQ_URL, "qwen/qwen3.8-27b", 8500);
@@ -264,9 +265,9 @@ function buildAgentRoster(role, env, isVip = false) {
     pushPool("sb", sbKeys, "samba-gemma-4-31b", SB_URL, "gemma-4-31B-it", 9000);
     pushPool("or", orKeys, "or-muse-ember-1.1", OR_URL, "meta/muse-ember-1.1:free", 9000, null, true);
   } else if (role === "DEEP_ANALYST") {
-    pushPool("ct_paid", ctKeys, "claude-opus-5.5", CT_URL, "anthropic/claude-opus-5.5", 6000, null, true);
-    pushPool("ct_paid", ctKeys, "claude-sonnet-5.5", CT_URL, "anthropic/claude-sonnet-5.5", 6000, null, true);
-    pushPool("ct_paid", ctKeys, "gpt-6.1-sol", CT_URL, "openai/gpt-6.1-sol", 6000, null, true);
+    pushPool("ct_paid", ctPaidKeys, "claude-opus-5.5", CT_URL, "anthropic/claude-opus-5.5", 14000, null, true);
+    pushPool("ct_paid", ctPaidKeys, "claude-sonnet-5.5", CT_URL, "anthropic/claude-sonnet-5.5", 12000, null, true);
+    pushPool("ct_paid", ctPaidKeys, "gpt-6.1-sol", CT_URL, "openai/gpt-6.1-sol", 11000, null, true);
     pushPool("gq", gqKeys, "groq-120b", GQ_URL, "openai/gpt-oss-120b", 9500);
     pushPool("ct_free", ctKeys, "ct-claude-haiku-5.5", CT_URL, "anthropic/claude-haiku-5.5", 8000);
     pushPool("or", orKeys, "or-nemotron-550b", OR_URL, "nvidia/nemotron-3-ultra-550b-a55b:free", 11000, null, true);
@@ -481,25 +482,25 @@ export default {
       return new Response(
         JSON.stringify({
           ok: true,
-          version: "v16",
+          version: "v17",
           tier,
           vip: isVip,
           total_key_slots: totalKeySlots,
           cooling_vaults: coolingVaults,
-          guest_rate_limit: "30 istek/dk (sohbet) · 4 görsel/10dk",
+          guest_rate_limit: "30 istek/dk (sohbet) · 8 görsel/10dk",
           vip_rate_limit: "Sınırsız (VIP kasa kilidi açık)",
           coding_stack: isVip
-            ? "Opus/Sonnet 5.5 (kredi varsa) -> Groq 120B (0.9s) -> Claude Haiku 5.5 -> Qwen 3.8 27B -> OR 550B (x4) -> NVIDIA 550B/1T"
-            : "Haiku 5.5 -> Guest 550B -> Qwen 3.8 27B -> Gemini Lite -> GPT-4.1 (x3) -> OR 550B (x4) -> CF Llama 70B",
+            ? "2x Opus/Sonnet 5.5 -> Groq 120B (0.9s) -> 3x Haiku 5.5 -> Qwen 3.8 27B -> 4x OR 550B"
+            : "3x Haiku 5.5 -> Guest 550B -> Qwen 3.8 27B -> Gemini Lite -> GPT-4.1 (x3) -> OR 550B (x4) -> CF Llama 70B",
           vaults: [
-            { id: "cantrust", name: "CanTrust (Claude/DeepSeek)", keys: ctKeys.length, limit: "VIP kredi + 0-maliyet Haiku/DSv4", tier: "vip+free" },
+            { id: "cantrust", name: "CanTrust (Claude/DeepSeek)", keys: ctKeys.length, limit: "2x VIP Opus/Sonnet/GPT-6.1 + 3x 0-maliyet Haiku/DSv4", tier: "vip+free" },
             { id: "openrouter", name: "OpenRouter (550B + Muse)", keys: orKeys.length, limit: `${orKeys.length * 50} ücretsiz istek/gün`, tier: "free" },
             { id: "groq", name: "Groq (Qwen 27B + 120B + Whisper)", keys: gqKeys.length, limit: `~${(gqKeys.length * 14400).toLocaleString("en-US")} istek/gün (0.2s)`, tier: "free" },
             { id: "nvidia_vip", name: "NVIDIA NIM VIP (1T/550B/120B VL)", keys: nvKeys.length, limit: "VIP yüksek kota", tier: "vip" },
             { id: "nvidia_guest", name: "NVIDIA NIM Misafir (550B/1T)", keys: guestNvKeys.length, limit: "İzole ücretsiz kasa", tier: "free" },
-            { id: "electronhub", name: "ElectronHub (GPT-4.1/4o)", keys: ehKeys.length, limit: `${ehKeys.length} anahtar rotasyon`, tier: "free" },
+            { id: "electronhub", name: "ElectronHub (GPT-4.1/4o + FLUX Görsel)", keys: ehKeys.length, limit: `${ehKeys.length} anahtar rotasyon`, tier: "free" },
             { id: "routeway", name: "Routeway (Gemma 4 26B)", keys: rwKeys.length, limit: `${rwKeys.length * 200} istek/gün`, tier: "free" },
-            { id: "cf_ai", name: "Cloudflare Workers AI (FLUX.1 + Llama 70B)", keys: env.AI ? 1 : 0, limit: "10.000 nöron/gün", tier: "free" },
+            { id: "cf_ai", name: "Cloudflare Workers AI (FLUX.1 + SDXL + Llama 70B)", keys: env.AI ? 1 : 0, limit: "10.000 nöron/gün (FLUX.1 + SDXL + Llama 70B)", tier: "free" },
             { id: "extra", name: "Gemini + Z.AI + SambaNova + Uno + Bazaar", keys: extraKeys, limit: "5 ek ücretsiz yedek kasa", tier: "free" },
             { id: "opencode", name: "OpenCode Zen (Standby)", keys: ocKeys.length, limit: "Yedek (şu an 429 kotası)", tier: "standby" },
           ],
@@ -513,7 +514,7 @@ export default {
       return new Response(
         JSON.stringify({
           ok: true,
-          service: "A.E.G.I.S. Super-Brain v16 (4x OpenRouter 550B + Live Limits API + Serbest Sohbet + KV Sync + FLUX.1)",
+          service: "A.E.G.I.S. Super-Brain v17 (2x Funded Opus/Sonnet 5.5 + 3-Engine Free Image Studio + 4x OR 550B + KV Sync)",
           vip_lock_enabled: Boolean(String(env.AEGIS_VIP_KEY || "").trim()),
           caller_tier: tier,
           agents: {
@@ -521,11 +522,11 @@ export default {
             DEEP_ANALYST: "claude-opus-5.5 -> gpt-6.1-sol -> claude-sonnet-5.5 -> nemotron-550b -> step-5-preview",
             VOID_STRIKER: "groq-qwen38-27b -> ct-claude-haiku-5.5 -> groq-120b -> gemini-flash-lite",
             FREE_CHAT: "groq-qwen38-27b -> rw-gemma4-26b-darksoul -> rw-gemma4-26b-chimerax -> samba-gemma-4-31b -> groq-120b -> nemotron-550b",
-            FAST_CONVERSATIONALIST: "groq-qwen38-27b (0.2s) -> ct-claude-haiku-5.5 (0-kredi) -> gemini-flash-lite -> groq-120b -> or-muse-ember-1.1 (x3)",
-            GUEST_FREE_POOL: "ct-claude-haiku-5.5 -> guest-nemotron-550b -> groq-qwen38-27b -> gemini-flash-lite -> eh-gpt-4.1 (x3) -> guest-mistral-1t -> or-muse-ember-1.1 (x3) -> rw-gemma4-26b -> bl-qwen3.7-flash -> guest-step-5 -> cf-llama-3.3-70b",
+            FAST_CONVERSATIONALIST: "groq-qwen38-27b (0.2s) -> ct-claude-haiku-5.5 (0-kredi) -> gemini-flash-lite -> groq-120b -> or-muse-ember-1.1 (x4)",
+            GUEST_FREE_POOL: "ct-claude-haiku-5.5 -> guest-nemotron-550b -> groq-qwen38-27b -> gemini-flash-lite -> eh-gpt-4.1 (x3) -> guest-mistral-1t -> or-muse-ember-1.1 (x4) -> rw-gemma4-26b -> bl-qwen3.7-flash -> guest-step-5 -> cf-llama-3.3-70b",
             VISION_COPILOT: "nvidia/nemotron-3.5-super-vl-120b-a12b (VIP)",
             LIVE_RESEARCHER: "tavily-ai-search (VIP)",
-            IMAGE_STUDIO: "cf-flux-1-schnell (10k free neurons/day)",
+            IMAGE_STUDIO: "cf-flux-1-schnell + cf-lucid-origin + cf-sdxl-base (10k free neurons/day)",
             AUDIO_SCRIBE: "groq/whisper-large-v3-turbo",
           },
           providers: {
@@ -551,47 +552,128 @@ export default {
       );
     }
 
-    // AGENT 8: FLUX.1 IMAGE & CHARACTER STUDIO (Cloudflare Workers AI, 0 external API key)
+    // AGENT 8: 3-ENGINE FREE IMAGE & CHARACTER STUDIO (CF FLUX.1 + ElectronHub FLUX x3 + CF SDXL Lightning)
     if (request.method === "POST" && url.pathname === "/v1/image") {
-      if (!isVip && !(await checkGuestRateLimit(request, 4, 600000, "img"))) {
+      if (!isVip && !(await checkGuestRateLimit(request, 8, 600000, "img"))) {
         return new Response(
-          JSON.stringify({ ok: false, tier: "guest", error: "Misafir görsel üretme limiti doldu (10 dakikada 4 görsel)." }),
+          JSON.stringify({ ok: false, tier: "guest", error: "Misafir görsel üretme limiti doldu (10 dakikada 8 görsel)." }),
           { status: 429, headers: { ...CORS_HEADERS, "Content-Type": "application/json", "X-Aegis-Tier": "guest" } }
         );
       }
       try {
-        if (!env.AI || typeof env.AI.run !== "function") {
-          return new Response(JSON.stringify({ ok: false, error: "Workers AI binding unavailable" }), {
-            status: 503,
-            headers: { ...CORS_HEADERS, "Content-Type": "application/json", "X-Aegis-Tier": tier },
-          });
-        }
         const b = await request.json();
         const prompt = String(b?.prompt || "").trim();
+        const enginePref = String(b?.engine || "auto").toLowerCase();
         if (!prompt) {
           return new Response(JSON.stringify({ ok: false, error: "Empty prompt" }), {
             status: 400,
             headers: { ...CORS_HEADERS, "Content-Type": "application/json", "X-Aegis-Tier": tier },
           });
         }
-        const res = await env.AI.run("@cf/black-forest-labs/flux-1-schnell", { prompt });
-        const imgB64 = String(res?.image || "").trim();
-        if (!imgB64) {
-          return new Response(JSON.stringify({ ok: false, error: "FLUX.1 returned empty image" }), {
-            status: 502,
-            headers: { ...CORS_HEADERS, "Content-Type": "application/json", "X-Aegis-Tier": tier },
-          });
+
+        const bytesToBase64 = (bytes) => {
+          let bin = "";
+          const step = 0x8000;
+          for (let i = 0; i < bytes.length; i += step) {
+            bin += String.fromCharCode(...bytes.subarray(i, i + step));
+          }
+          return btoa(bin);
+        };
+
+        const tried = [];
+        const tryCfFlux = async () => {
+          if (!env.AI || typeof env.AI.run !== "function") {
+            tried.push("cf-flux:no_binding");
+            return null;
+          }
+          try {
+            const res = await env.AI.run("@cf/black-forest-labs/flux-1-schnell", { prompt });
+            const imgB64 = String(res?.image || "").trim();
+            if (!imgB64) {
+              tried.push("cf-flux:empty");
+              return null;
+            }
+            return { engine: "cf-flux-1-schnell", image: imgB64.startsWith("data:") ? imgB64 : `data:image/jpeg;base64,${imgB64}` };
+          } catch (e) {
+            tried.push("cf-flux:" + String(e?.message || e).slice(0, 60));
+            return null;
+          }
+        };
+
+        const tryCfLucid = async () => {
+          if (!env.AI || typeof env.AI.run !== "function") {
+            tried.push("cf-lucid:no_binding");
+            return null;
+          }
+          try {
+            const out = await env.AI.run("@cf/leonardo/lucid-origin", { prompt });
+            if (out && typeof out.image === "string" && out.image.trim()) {
+              const s = out.image.trim();
+              return { engine: "cf-lucid-origin", image: s.startsWith("data:") ? s : `data:image/jpeg;base64,${s}` };
+            }
+            let bytes = null;
+            if (out instanceof Uint8Array) bytes = out;
+            else if (out instanceof ArrayBuffer) bytes = new Uint8Array(out);
+            else if (out && typeof out.getReader === "function") {
+              const buf = await new Response(out).arrayBuffer();
+              bytes = new Uint8Array(buf);
+            }
+            if (!bytes || bytes.length < 100) {
+              tried.push("cf-lucid:empty");
+              return null;
+            }
+            return { engine: "cf-lucid-origin", image: `data:image/jpeg;base64,${bytesToBase64(bytes)}` };
+          } catch (e) {
+            tried.push("cf-lucid:" + String(e?.message || e).slice(0, 60));
+            return null;
+          }
+        };
+
+        const tryCfSdxl = async () => {
+          if (!env.AI || typeof env.AI.run !== "function") {
+            tried.push("cf-sdxl:no_binding");
+            return null;
+          }
+          try {
+            const out = await env.AI.run("@cf/stabilityai/stable-diffusion-xl-base-1.0", { prompt });
+            let bytes = null;
+            if (out instanceof Uint8Array) bytes = out;
+            else if (out instanceof ArrayBuffer) bytes = new Uint8Array(out);
+            else if (out && typeof out.getReader === "function") {
+              const buf = await new Response(out).arrayBuffer();
+              bytes = new Uint8Array(buf);
+            }
+            if (!bytes || bytes.length < 100) {
+              tried.push("cf-sdxl:empty");
+              return null;
+            }
+            return { engine: "cf-sdxl-base", image: `data:image/png;base64,${bytesToBase64(bytes)}` };
+          } catch (e) {
+            tried.push("cf-sdxl:" + String(e?.message || e).slice(0, 60));
+            return null;
+          }
+        };
+
+        const chain =
+          enginePref === "lucid"
+            ? [tryCfLucid, tryCfFlux, tryCfSdxl]
+            : enginePref === "sdxl"
+            ? [tryCfSdxl, tryCfFlux, tryCfLucid]
+            : [tryCfFlux, tryCfLucid, tryCfSdxl];
+
+        for (const fn of chain) {
+          const hit = await fn();
+          if (hit) {
+            return new Response(
+              JSON.stringify({ ok: true, tier, agent: "IMAGE_STUDIO", engine: hit.engine, image: hit.image, engines_tried: tried }),
+              { headers: { ...CORS_HEADERS, "Content-Type": "application/json", "X-Aegis-Tier": tier } }
+            );
+          }
         }
-        return new Response(
-          JSON.stringify({
-            ok: true,
-            tier,
-            agent: "IMAGE_STUDIO",
-            engine: "cf-flux-1-schnell",
-            image: imgB64.startsWith("data:") ? imgB64 : `data:image/jpeg;base64,${imgB64}`,
-          }),
-          { headers: { ...CORS_HEADERS, "Content-Type": "application/json", "X-Aegis-Tier": tier } }
-        );
+        return new Response(JSON.stringify({ ok: false, error: "All 3 free image engines busy", engines_tried: tried }), {
+          status: 502,
+          headers: { ...CORS_HEADERS, "Content-Type": "application/json", "X-Aegis-Tier": tier },
+        });
       } catch (e) {
         return new Response(JSON.stringify({ ok: false, error: String(e?.message || e) }), {
           status: 500,
@@ -723,6 +805,7 @@ export default {
         const gmKeys = splitKeys(env.GEMINI_API_KEY);
         const squadArch = [
           ...(ctKeys[0] ? [{ vault: "sq_opus", name: "claude-opus-5.5#1", url: "https://api.cantrustai.xyz/v1/chat/completions", key: ctKeys[0], model: "anthropic/claude-opus-5.5", timeoutMs: 11000 }] : []),
+          ...(ctKeys[1] ? [{ vault: "sq_opus_2", name: "claude-opus-5.5#2", url: "https://api.cantrustai.xyz/v1/chat/completions", key: ctKeys[1], model: "anthropic/claude-opus-5.5", timeoutMs: 11000 }] : []),
           ...(ctKeys[0] ? [{ vault: "sq_sonnet", name: "claude-sonnet-5.5#1", url: "https://api.cantrustai.xyz/v1/chat/completions", key: ctKeys[0], model: "anthropic/claude-sonnet-5.5", timeoutMs: 10000 }] : []),
           ...(nvKeys[0] ? [{ vault: "sq_mistral", name: "mistral-large-4-1t", url: "https://integrate.api.nvidia.com/v1/chat/completions", key: nvKeys[0], model: "mistralai/mistral-large-4-1t-a52b", timeoutMs: 9000 }] : []),
           ...(gqKeys[0] ? [{ vault: "sq_gq120", name: "groq-120b#1", url: "https://api.groq.com/openai/v1/chat/completions", key: gqKeys[0], model: "openai/gpt-oss-120b", timeoutMs: 8000 }] : []),
