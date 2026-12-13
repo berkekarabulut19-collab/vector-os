@@ -2,12 +2,14 @@
 import React, { Suspense, lazy, useCallback, useEffect, useRef, useState } from "react";
 import { ShieldCheck } from "lucide-react";
 import {
+  addMobileMemory,
   apiFetch,
   bootstrapNativeDefaults,
   checkGitHubUpdate,
   executeClientAction,
   fireDirectMobileWake,
   getApiUrl,
+  getMobileMemories,
   getServerBase,
   getStoredToken,
   getWakeConfig,
@@ -17,6 +19,7 @@ import {
   isImageGenerationRequest,
   isNativeAndroid,
   isUniversalSuperFeature,
+  isVipActive,
   loginWithPin,
   runStandaloneMobileClash,
   saveWakeConfig,
@@ -25,6 +28,8 @@ import {
   setServerBase,
   setStoredToken,
   speakBrowserLocal,
+  syncCloudStatePull,
+  syncCloudStatePush,
   tryGenerateFluxImage,
   tryLocalPhoneAction,
   voicePlayer,
@@ -287,12 +292,77 @@ export default function App() {
 
   const wsRef = useRef(null);
   const messagesRef = useRef(messages);
+  const syncPullDoneRef = useRef(false);
   useEffect(() => {
     messagesRef.current = messages;
     try {
       localStorage.setItem("vector_chat_history_v1", JSON.stringify(messages.slice(-80)));
     } catch {}
   }, [messages]);
+
+  // VIP Cloud Sync: Pull latest Phone <-> PC state on boot
+  useEffect(() => {
+    if (!isVipActive()) return;
+    let cancelled = false;
+    syncCloudStatePull()
+      .then((res) => {
+        syncPullDoneRef.current = true;
+        if (cancelled || !res?.ok || !res?.data) return;
+        const d = res.data;
+        const localTs = Number(localStorage.getItem("aegis_sync_ts") || 0);
+        if (Array.isArray(d.memories)) {
+          for (const mem of d.memories) {
+            if (mem) addMobileMemory(mem);
+          }
+        }
+        if (Array.isArray(d.notes) && d.notes.length > 0) {
+          try {
+            const cur = JSON.parse(localStorage.getItem("vector_mobile_notes_v1") || "[]");
+            const curTexts = new Set(cur.map((x) => x.text));
+            const merged = [...cur];
+            for (const n of d.notes) {
+              if (n?.text && !curTexts.has(n.text)) merged.push(n);
+            }
+            localStorage.setItem("vector_mobile_notes_v1", JSON.stringify(merged.slice(0, 30)));
+          } catch {}
+        }
+        if (Array.isArray(d.messages) && d.messages.length > 0 && Number(d.updated_at || 0) > localTs) {
+          setMessages((prev) => (prev.length <= 1 || d.messages.length >= prev.length ? d.messages : prev));
+          localStorage.setItem("aegis_sync_ts", String(d.updated_at));
+        }
+      })
+      .catch(() => {
+        syncPullDoneRef.current = true;
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  // VIP Cloud Sync: Debounced push when conversation is idle
+  useEffect(() => {
+    if (!isVipActive() || aiState !== "idle" || messages.length <= 1) return;
+    const tid = setTimeout(() => {
+      let notes = [];
+      try {
+        notes = JSON.parse(localStorage.getItem("vector_mobile_notes_v1") || "[]");
+      } catch {}
+      const ts = Date.now();
+      syncCloudStatePush({
+        messages: messages.slice(-30),
+        memories: getMobileMemories(),
+        notes,
+        updated_at: ts,
+      }).then((r) => {
+        if (r?.ok && r?.updated_at) {
+          try {
+            localStorage.setItem("aegis_sync_ts", String(r.updated_at));
+          } catch {}
+        }
+      });
+    }, 2500);
+    return () => clearTimeout(tid);
+  }, [messages, aiState]);
 
   useEffect(() => {
     const handler = (e) => {
@@ -538,6 +608,13 @@ export default function App() {
             msg.type === "chip_clash_end"
           ) {
             handleClashEvent(msg);
+          } else if (msg.type === "auto_game_boost" && msg.text) {
+            showFocusCard("auto_game_boost", { ok: true, game: msg.game, actions: msg.actions, summary: msg.text });
+            setMessages((prev) => {
+              const last = prev[prev.length - 1];
+              if (last?.text === msg.text) return prev;
+              return [...prev, { role: "assistant", text: msg.text, mode: "auto-game-boost" }];
+            });
           } else if (msg.type === "open_browser" && msg.url) openInAppBrowser(msg.url);
           else if (msg.type === "reminder_alert") {
             setMessages((prev) => [...prev, { role: "assistant", text: msg.text, mode: "alarm" }]);
@@ -1222,6 +1299,7 @@ export default function App() {
             if (geminiLive.connected && geminiLive.sendLiveText(txt)) return;
             handleSendCommand(txt, src || "mobile");
           }}
+          onAppendMessages={(items) => setMessages((prev) => [...prev, ...items])}
           onWakePc={handleWakeFromMobile}
           onCheckOnline={checkPcHealth}
           onOpenSettings={() => setSettingsOpen(true)}

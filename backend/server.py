@@ -3,8 +3,12 @@ from __future__ import annotations
 
 import asyncio
 import base64
+import datetime
 import json
 import os
+import re
+import subprocess
+import time
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any
@@ -95,13 +99,66 @@ tunnel = TunnelManager(port=int(cfg_boot.get("port", 8765)))
 _telemetry_task: asyncio.Task[None] | None = None
 
 
+def _run_silent_safe_game_boost(game_name: str) -> list[str]:
+    """Zero-intrusion OS boost (power plan + DNS flush only, never opens game process handles)."""
+    actions: list[str] = []
+    try:
+        subprocess.run(
+            ["powercfg", "/setactive", "8c5e7fda-e8bf-4a96-9a85-a6e23a8c635c"],
+            timeout=4,
+            check=False,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            creationflags=0x08000000,
+        )
+        actions.append("Yüksek Performans güç planı")
+    except Exception:
+        pass
+    try:
+        subprocess.run(
+            ["ipconfig", "/flushdns"],
+            timeout=4,
+            check=False,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            creationflags=0x08000000,
+        )
+        actions.append("DNS önbelleği temizlendi")
+    except Exception:
+        pass
+    return actions
+
+
 async def _telemetry_loop() -> None:
+    last_game_check = 0.0
+    last_boosted_game = ""
+    last_boost_ts = 0.0
     while True:
         try:
             has_clients = bool(hub.clients)
             if has_clients:
                 stats = get_system_telemetry()
                 await hub.broadcast({"type": "telemetry", "data": stats})
+            now = time.monotonic()
+            if now - last_game_check >= 10.0:
+                last_game_check = now
+                if load_config().get("auto_game_boost", True):
+                    active_g = await asyncio.to_thread(detect_active_game)
+                    if active_g:
+                        if active_g != last_boosted_game or (now - last_boost_ts > 1800.0):
+                            acts = await asyncio.to_thread(_run_silent_safe_game_boost, active_g)
+                            last_boosted_game = active_g
+                            last_boost_ts = now
+                            await hub.broadcast(
+                                {
+                                    "type": "auto_game_boost",
+                                    "game": active_g,
+                                    "actions": acts,
+                                    "text": f"⚡ {active_g} algılandı — Sessiz FPS Boost uygulandı ({', '.join(acts)}).",
+                                }
+                            )
+                    else:
+                        last_boosted_game = ""
             due = pop_due_reminders()
             for rem in due:
                 text = f"Hatırlatıcı kral: {rem['message']}"
@@ -256,7 +313,13 @@ class RemoteInputRequest(BaseModel):
     keys: list[str] = []
 
 
-APP_SERVER_VERSION = "61.0.0"
+class SaveProjectRequest(BaseModel):
+    lang: str = "html"
+    code: str
+    title: str = ""
+
+
+APP_SERVER_VERSION = "62.0.0"
 
 # ── Auth & Health ────────────────────────────────────────────────────────────
 @app.get("/api/version")
@@ -313,6 +376,59 @@ async def native_live_sleep_endpoint(payload: dict[str, Any]) -> dict[str, Any]:
 async def safe_game_status_endpoint() -> dict[str, Any]:
     g = await asyncio.to_thread(detect_active_game)
     return {"ok": True, "safe_game_mode": bool(g), "active_game": g or ""}
+
+
+_PROJECT_EXT_MAP: dict[str, str] = {
+    "html": "index.html",
+    "htm": "index.html",
+    "svg": "index.html",
+    "py": "main.py",
+    "python": "main.py",
+    "js": "main.js",
+    "javascript": "main.js",
+    "jsx": "App.jsx",
+    "ts": "main.ts",
+    "css": "style.css",
+    "json": "data.json",
+    "cpp": "main.cpp",
+    "c": "main.c",
+    "lua": "script.lua",
+    "luau": "script.lua",
+    "sql": "query.sql",
+    "sh": "script.sh",
+    "bash": "script.sh",
+}
+
+
+@app.post("/api/project/save-and-open", dependencies=[Depends(require_auth)])
+async def save_and_open_project_endpoint(req: SaveProjectRequest) -> dict[str, Any]:
+    code = str(req.code or "")
+    if not code.strip():
+        raise HTTPException(status_code=400, detail="Boş kod kaydedilemez.")
+    lang = str(req.lang or "html").strip().lower()
+    filename = _PROJECT_EXT_MAP.get(lang, "code.txt")
+    raw_slug = re.sub(r"[^a-zA-Z0-9_-]+", "_", str(req.title or lang or "aegis").strip()).strip("_") or "aegis"
+    timestamp = datetime.datetime.now().strftime("%Y%m%d_%H%M%S")
+    project_dir = Path.home() / "Desktop" / "AEGIS_Projects" / f"{raw_slug[:32]}_{timestamp}"
+    project_dir.mkdir(parents=True, exist_ok=True)
+    target_file = project_dir / filename
+    target_file.write_text(code, encoding="utf-8")
+    opened = False
+    if not os.environ.get("AEGIS_NO_OPEN"):
+        try:
+            open_target = str(target_file) if filename.endswith((".html", ".htm")) else str(project_dir)
+            os.startfile(open_target)
+            opened = True
+        except Exception:
+            opened = False
+    await hub.broadcast({"type": "project_saved", "path": str(target_file), "lang": lang})
+    return {
+        "ok": True,
+        "path": str(target_file),
+        "folder": str(project_dir),
+        "filename": filename,
+        "opened": opened,
+    }
 
 
 def _semver_tuple(ver: str) -> tuple[int, int, int]:

@@ -30,6 +30,7 @@ import {
   X,
   Camera,
   Paperclip,
+  Flame,
 } from "lucide-react";
 import JarvisCoreCanvas from "../components/JarvisCoreCanvas.jsx";
 import LiveVoiceWave from "../components/LiveVoiceWave.jsx";
@@ -41,14 +42,17 @@ import MobileSuperHub from "../components/MobileSuperHub.jsx";
 import {
   APP_CLIENT_VERSION,
   addMobileMemory,
+  analyzeCameraFrameWithGemini,
   apiFetch,
   executeDirectTool,
   fireDirectMobileWake,
   getMobileMemories,
   getWakeConfig,
+  isFreeChatMode,
   isNativeAndroid,
   isVipActive,
   removeMobileMemory,
+  setFreeChatMode,
   voicePlayer,
 } from "../api.js";
 import {
@@ -85,6 +89,7 @@ export default function MobileCompanion({
   handsFree = false,
   setHandsFree,
   onSendCommand,
+  onAppendMessages,
   onWakePc,
   onCheckOnline,
   onOpenSettings,
@@ -95,6 +100,8 @@ export default function MobileCompanion({
   const [volume, setVolume] = useState(50);
   const [toast, setToast] = useState("");
   const chatFileRef = useRef(null);
+  const [freeChat, setFreeChat] = useState(() => isFreeChatMode());
+  const [analyzingFile, setAnalyzingFile] = useState(false);
   const lastSeenMsgCountRef = useRef(messages.length);
   const [installedApps, setInstalledApps] = useState([]);
   const [appSearch, setAppSearch] = useState("");
@@ -583,7 +590,7 @@ export default function MobileCompanion({
                 >
                   <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
                     <span className="mono" style={{ fontSize: 11.5, fontWeight: 800, color: "var(--cyan)", letterSpacing: "0.16em" }}>
-                      {customChipNames[chip] || (chip === "ultron" ? "V.O.I.D." : chip === "friday" ? "N.O.V.A." : "V.E.C.T.O.R.")} · v45.0
+                      {customChipNames[chip] || (chip === "ultron" ? "V.O.I.D." : chip === "friday" ? "N.O.V.A." : "V.E.C.T.O.R.")} · v{APP_CLIENT_VERSION}
                     </span>
                     <button className="hud-btn" style={{ padding: "5px 8px", borderRadius: 999 }} onClick={() => setDrawerOpen(false)}>
                       <X size={13} />
@@ -939,19 +946,142 @@ export default function MobileCompanion({
         {/* TAB 2: CHAT & CODE FEED */}
         {tab === "chat" && (
           <div style={{ flex: 1, minHeight: 0, display: "flex", flexDirection: "column", gap: 8 }}>
+            <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 6, flexShrink: 0 }}>
+              <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+                <button
+                  type="button"
+                  className={`hud-btn ${freeChat ? "ultron" : ""}`}
+                  style={{ padding: "4px 10px", fontSize: 10, borderRadius: 999, display: "inline-flex", alignItems: "center", gap: 4 }}
+                  onClick={() => {
+                    buzz();
+                    const next = !freeChat;
+                    setFreeChat(next);
+                    setFreeChatMode(next);
+                    notify(next ? "🔥 Serbest Sohbet AÇIK (Açık kaynak, sıfır filtre)" : "Standart Akıllı Mod aktif");
+                  }}
+                >
+                  <Flame size={11} /> {freeChat ? "Serbest ON" : "Serbest"}
+                </button>
+                <button
+                  type="button"
+                  className="hud-btn"
+                  style={{ padding: "4px 9px", fontSize: 10, borderRadius: 999 }}
+                  onClick={() => {
+                    buzz();
+                    setInput("sunum yap: ");
+                  }}
+                >
+                  📊 Sunum
+                </button>
+              </div>
+              {analyzingFile && (
+                <span className="hud-badge ok" style={{ fontSize: 9.5, padding: "3px 8px", borderRadius: 999 }}>
+                  📷 120B Vision inceliyor...
+                </span>
+              )}
+            </div>
             <div className="hud-panel" style={{ flex: 1, minHeight: 0, padding: 10, display: "flex", flexDirection: "column" }}>
-              <CommandFeed messages={messages} chip={chip} />
+              <CommandFeed messages={messages} chip={chip} pcOnline={pcOnline} />
             </div>
             <form onSubmit={handleSubmit} style={{ display: "flex", gap: 6, flexShrink: 0, alignItems: "center" }}>
               <input
                 ref={chatFileRef}
                 type="file"
-                accept=".txt,.js,.jsx,.ts,.tsx,.py,.html,.css,.json,.md,.cpp,.c,.h,.lua,.xml,.sql"
+                accept="image/*,.pdf,.txt,.js,.jsx,.ts,.tsx,.py,.html,.css,.json,.md,.cpp,.c,.h,.lua,.xml,.sql"
                 style={{ display: "none" }}
-                onChange={(e) => {
+                onChange={async (e) => {
                   const file = e.target.files?.[0];
                   e.target.value = "";
                   if (!file) return;
+                  const fname = String(file.name || "");
+                  const isImage = file.type.startsWith("image/") || /\.(png|jpe?g|webp|gif|bmp)$/i.test(fname);
+                  const isPdf = file.type === "application/pdf" || /\.pdf$/i.test(fname);
+
+                  if (isImage) {
+                    setAnalyzingFile(true);
+                    notify("📷 120B Vision görseli inceliyor...");
+                    try {
+                      const rawUrl = await new Promise((resolve, reject) => {
+                        const r = new FileReader();
+                        r.onload = () => resolve(String(r.result || ""));
+                        r.onerror = () => reject(new Error("read error"));
+                        r.readAsDataURL(file);
+                      });
+                      const jpegUrl = await new Promise((resolve) => {
+                        const img = new Image();
+                        img.onload = () => {
+                          const maxDim = 1024;
+                          let w = img.width || 800;
+                          let h = img.height || 600;
+                          if (w > maxDim || h > maxDim) {
+                            const ratio = Math.min(maxDim / w, maxDim / h);
+                            w = Math.round(w * ratio);
+                            h = Math.round(h * ratio);
+                          }
+                          const cvs = document.createElement("canvas");
+                          cvs.width = w;
+                          cvs.height = h;
+                          const ctx = cvs.getContext("2d");
+                          ctx.drawImage(img, 0, 0, w, h);
+                          resolve(cvs.toDataURL("image/jpeg", 0.82));
+                        };
+                        img.onerror = () => resolve(rawUrl);
+                        img.src = rawUrl;
+                      });
+                      const res = await analyzeCameraFrameWithGemini(
+                        jpegUrl,
+                        "Bu görseli veya ekran görüntüsünü detaylı incele. İçinde hata, kod, soru veya metin varsa net Türkçe çözümünü ver.",
+                        chip
+                      );
+                      const items = [
+                        { role: "user", text: `📎 ${fname}\n[[IMG:${jpegUrl}]]` },
+                        { role: "assistant", text: res?.reply || "Görsel incelenemedi.", mode: "chat-vision" },
+                      ];
+                      if (typeof onAppendMessages === "function") {
+                        onAppendMessages(items);
+                      } else {
+                        onSendCommand(`Görseli inceledin: ${res?.reply || ""}`, "mobile");
+                      }
+                    } catch {
+                      notify("Görsel okunamadı.");
+                    } finally {
+                      setAnalyzingFile(false);
+                    }
+                    return;
+                  }
+
+                  if (isPdf) {
+                    try {
+                      const buf = await file.arrayBuffer();
+                      const latin = new TextDecoder("latin1").decode(new Uint8Array(buf));
+                      const chunks = [];
+                      const rx = /\(([^()]{2,500})\)/g;
+                      let m;
+                      while ((m = rx.exec(latin)) !== null && chunks.join(" ").length < 8500) {
+                        const clean = m[1]
+                          .replace(/\\n/g, " ")
+                          .replace(/\\r/g, " ")
+                          .replace(/\\t/g, " ")
+                          .replace(/\\([()\\])/g, "$1")
+                          .replace(/[^\x20-\x7EçğıöşüÇĞİÖŞÜ]/g, " ")
+                          .replace(/\s+/g, " ")
+                          .trim();
+                        if (clean.length >= 3 && /[a-zA-ZçğıöşüÇĞİÖŞÜ]/.test(clean)) {
+                          chunks.push(clean);
+                        }
+                      }
+                      const extracted = chunks.join(" ").slice(0, 9000).trim();
+                      if (extracted.length >= 40) {
+                        onSendCommand(`Şu PDF belgesini incele, özetle ve kritik noktalarını çıkar (${fname}):\n\n${extracted}`, "mobile");
+                      } else {
+                        notify("Bu PDF taranmış görüntü içeriyor; ekran görüntüsü alıp 📎 ile gönderirsen 120B Vision okuyabilir.");
+                      }
+                    } catch {
+                      notify("PDF dosyası okunamadı.");
+                    }
+                    return;
+                  }
+
                   const reader = new FileReader();
                   reader.onload = () => {
                     const txt = String(reader.result || "").slice(0, 10000);
@@ -959,7 +1089,7 @@ export default function MobileCompanion({
                       notify("Dosya boş veya okunamadı.");
                       return;
                     }
-                    onSendCommand(`Şu dosyayı incele ve sorun/geliştirme varsa düzelt (${file.name}):\n\`\`\`\n${txt}\n\`\`\``, "mobile");
+                    onSendCommand(`Şu dosyayı incele ve sorun/geliştirme varsa düzelt (${fname}):\n\`\`\`\n${txt}\n\`\`\``, "mobile");
                   };
                   reader.readAsText(file);
                 }}
@@ -968,7 +1098,7 @@ export default function MobileCompanion({
                 type="button"
                 className="hud-btn"
                 style={{ padding: "0 10px", height: 38, flexShrink: 0 }}
-                title="Kod / Dosya Ekle"
+                title="Görsel, PDF veya Kod Ekle"
                 onClick={() => chatFileRef.current?.click()}
               >
                 <Paperclip size={14} />

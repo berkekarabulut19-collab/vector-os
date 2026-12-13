@@ -1,6 +1,7 @@
 // language: JavaScript, file: frontend/src/components/CommandFeed.jsx, target: React 18
 import React, { useEffect, useRef, useState } from "react";
-import { Bot, User, Wrench, CheckCircle2, AlertTriangle, Copy, Check, Download, Play, X } from "lucide-react";
+import { Bot, User, Wrench, CheckCircle2, AlertTriangle, Copy, Check, Download, Play, X, Monitor } from "lucide-react";
+import { getStoredToken, saveAndOpenProjectOnPc } from "../api.js";
 
 function downloadCodeSnippet(lang, code) {
   const extMap = { python: "py", py: "py", javascript: "js", js: "js", jsx: "jsx", ts: "ts", html: "html", css: "css", cpp: "cpp", c: "c", java: "java", json: "json", lua: "lua", luau: "luau", sql: "sql", bash: "sh", sh: "sh" };
@@ -64,8 +65,11 @@ function DiagnosticCard({ rawJson }) {
   );
 }
 
-function MessageBody({ text, onRunHtml }) {
+function MessageBody({ text, onRunHtml, pcOnline = false }) {
   const [copiedIdx, setCopiedIdx] = useState(-1);
+  const [pcSavedIdx, setPcSavedIdx] = useState(-1);
+  const [pcSaveErrIdx, setPcSaveErrIdx] = useState(-1);
+  const canSendToPc = pcOnline || Boolean(getStoredToken());
   const parts = String(text || "").split(/(```[\s\S]*?```|\[\[IMG:[^\]]+\]\]|\[\[DIAG:\{[\s\S]*?\}\]\])/g);
 
   return (
@@ -139,6 +143,42 @@ function MessageBody({ text, onRunHtml }) {
                       Çalıştır
                     </button>
                   )}
+                  {canSendToPc && (
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        try {
+                          const res = await saveAndOpenProjectOnPc(lang, code);
+                          if (res?.ok) {
+                            setPcSavedIdx(i);
+                            setTimeout(() => setPcSavedIdx(-1), 2200);
+                          } else {
+                            setPcSaveErrIdx(i);
+                            setTimeout(() => setPcSaveErrIdx(-1), 2200);
+                          }
+                        } catch {
+                          setPcSaveErrIdx(i);
+                          setTimeout(() => setPcSaveErrIdx(-1), 2200);
+                        }
+                      }}
+                      style={{
+                        background: "rgba(56, 189, 248, 0.14)",
+                        border: "1px solid rgba(56, 189, 248, 0.45)",
+                        borderRadius: 999,
+                        padding: "2px 8px",
+                        color: pcSavedIdx === i ? "#10ffb0" : pcSaveErrIdx === i ? "#fb7185" : "#38bdf8",
+                        cursor: "pointer",
+                        display: "flex",
+                        alignItems: "center",
+                        gap: 3,
+                        fontSize: 10,
+                        fontWeight: 700,
+                      }}
+                    >
+                      <Monitor size={10} />
+                      {pcSavedIdx === i ? "PC'de Açıldı ✓" : pcSaveErrIdx === i ? "PC Kapalı" : "PC'de Aç"}
+                    </button>
+                  )}
                   <button
                     type="button"
                     onClick={() => downloadCodeSnippet(lang, code)}
@@ -206,7 +246,7 @@ function MessageBody({ text, onRunHtml }) {
   );
 }
 
-export default function CommandFeed({ messages = [], chip = "jarvis" }) {
+export default function CommandFeed({ messages = [], chip = "jarvis", pcOnline = false }) {
   const chipLabel = chip === "ultron" ? "V.O.I.D." : chip === "friday" ? "N.O.V.A." : "V.E.C.T.O.R.";
   const endRef = useRef(null);
   const [sandboxHtml, setSandboxHtml] = useState("");
@@ -265,7 +305,7 @@ export default function CommandFeed({ messages = [], chip = "jarvis" }) {
                 <span>{isUser ? "RIOT" : chipLabel}</span>
               </div>
 
-              <MessageBody text={m.text} onRunHtml={(code) => setSandboxHtml(code)} />
+              <MessageBody text={m.text} pcOnline={pcOnline} onRunHtml={(code) => setSandboxHtml(code)} />
 
               {Array.isArray(m.tools) && m.tools.length > 0 && (
                 <div style={{ marginTop: 8, display: "flex", flexDirection: "column", gap: 5 }}>

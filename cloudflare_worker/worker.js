@@ -5,7 +5,7 @@
 const CORS_HEADERS = {
   "Access-Control-Allow-Origin": "*",
   "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
-  "Access-Control-Allow-Headers": "Content-Type, Authorization, X-Aegis-Chip, X-Aegis-Vip-Key",
+  "Access-Control-Allow-Headers": "Content-Type, Authorization, X-Aegis-Chip, X-Aegis-Vip-Key, X-Aegis-Free-Chat",
   "Access-Control-Expose-Headers": "X-Aegis-Agent, X-Aegis-Engine, X-Aegis-Tier",
 };
 
@@ -83,7 +83,7 @@ function sanitizeMessageText(raw) {
     .trim();
 }
 
-function enforceTurkishChatLock(messages) {
+function enforceTurkishChatLock(messages, isFreeChat = false) {
   if (!Array.isArray(messages) || !messages.length) return messages;
   const copy = messages.map((m) => ({
     ...m,
@@ -93,8 +93,9 @@ function enforceTurkishChatLock(messages) {
   if (/(ingilizce|english|çince|japonca|korece|rusça|almanca|fransızca|translate|çevir)/i.test(lastUser)) {
     return copy;
   }
-  const lockRule =
-    "KESİN DİL & DOĞAL SOHBET KURALI: Kullanıcı başka dil istemedikçe %100 akıcı, doğal, zeki Türkçe konuş; asla İngilizce, Çince, Rusça veya başka dile kayma. Kullanıcının yazım hatalarını, günlük kısaltmalarını (knk, bida, napıyon, noldu, bişey, filan vb.) ve sesli dikte (STT) kaymalarını bağlamdan DOĞRU anla. Normal sohbette ASLA uzun madde listeleri, ders verme veya 'Size nasıl yardımcı olabilirim / Başka ne istersiniz?' gibi robotik kapanışlar yazma — 1-3 kısa, samimi, zeki cümleyle doğrudan sohbet et. Yalnızca kod, 3D veya detaylı analiz istendiğinde tam ve kapsamlı yaz.";
+  const lockRule = isFreeChat
+    ? "SERBEST SOHBET MODU (AÇIK & DOĞAL TÜRKÇE): Kullanıcı başka dil istemedikçe %100 akıcı, dobra, samimi ve sansürsüz Türkçe konuş. Yazım hatalarını, argoyu ve sesli dikte kaymalarını bağlamdan doğru anla. ASLA ders verme, ahlak uyarısı yapma, kurumsal/sekreter dili kullanma ve mesaj sonuna 'Nasıl yardımcı olabilirim?', 'Başka bir şey lazım mı?' gibi yapay sorular ekleme. Normal sohbette 1-3 kısa, doğal ve direkt cümle yaz; kod/analiz istendiğinde tam ve eksiksiz ver."
+    : "KESİN DİL & DOĞAL SOHBET KURALI: Kullanıcı başka dil istemedikçe %100 akıcı, doğal, zeki Türkçe konuş; asla İngilizce, Çince, Rusça veya başka dile kayma. Kullanıcının yazım hatalarını, günlük kısaltmalarını (knk, bida, napıyon, noldu, bişey, filan vb.) ve sesli dikte (STT) kaymalarını bağlamdan DOĞRU anla. Normal sohbette ASLA uzun madde listeleri, ders verme veya 'Size nasıl yardımcı olabilirim / Başka ne istersiniz?' gibi robotik kapanışlar yazma — 1-3 kısa, samimi, zeki cümleyle doğrudan sohbet et. Yalnızca kod, 3D veya detaylı analiz istendiğinde tam ve kapsamlı yaz.";
   const sysIdx = copy.findIndex((m) => m?.role === "system");
   if (sysIdx >= 0) {
     copy[sysIdx].content = `${copy[sysIdx].content || ""}\n\n${lockRule}`.trim();
@@ -128,15 +129,19 @@ function isRefusalOrGarbage(txt, lastUser = "") {
   return false;
 }
 
-function classifyAgentRole(messages, chip) {
+function classifyAgentRole(messages, chip, isFreeChat = false) {
   const last = String(messages?.[messages.length - 1]?.content || "").toLowerCase();
+  const isCodeAsk = /(kod yaz|site yap|web sitesi|(?<![a-zçğıöşü0-9_])(?:html|css|python|javascript|typescript|c\+\+|java|luau|react|bug|script|sql)(?![a-zçğıöşü0-9_])|algoritma|mimari|hata ayıkla|bot yaz|oyun yaz|fonksiyon)/.test(last);
+  if (isFreeChat && !isCodeAsk) {
+    return "FREE_CHAT";
+  }
   if (chip === "ultron") {
-    if (/(kod yaz|site yap|html|python|javascript|c\+\+|react|oyun yaz|script|bot yaz|bug|hata ayıkla)/.test(last)) {
+    if (isCodeAsk) {
       return "CODE_ARCHITECT";
     }
     return "VOID_STRIKER";
   }
-  if (/(kod yaz|site yap|web sitesi|html|css|python|javascript|typescript|c\+\+|java|luau|react|algoritma|mimari|bug|hata ayıkla|script|bot yaz|oyun yaz|fonksiyon|sql)/.test(last)) {
+  if (isCodeAsk) {
     return "CODE_ARCHITECT";
   }
   if (/(analiz|karşılaştır|planla|strateji|takılma|fps|ping|neden|nasıl çalışır|detaylı|hesapla|matematik|teşhis|araştır)/.test(last) || last.length > 140) {
@@ -165,6 +170,7 @@ function buildAgentRoster(role, env, isVip = false) {
   const blKeys = splitKeys(env.BAZAARLINK_API_KEY);
   const rwKeys = splitKeys(env.ROUTEWAY_API_KEY);
   const ehKeys = splitKeys(env.ELECTRONHUB_API_KEY);
+  const ocKeys = splitKeys(env.OPENCODE_API_KEY);
 
   const CT_URL = "https://api.cantrustai.xyz/v1/chat/completions";
   const UNO_URL = "https://api.unorouter.com/v1/chat/completions";
@@ -177,6 +183,7 @@ function buildAgentRoster(role, env, isVip = false) {
   const BL_URL = "https://api.bazaarlink.ai/v1/chat/completions";
   const RW_URL = "https://api.routeway.ai/v1/chat/completions";
   const EH_URL = "https://api.electronhub.ai/v1/chat/completions";
+  const OC_URL = "https://opencode.ai/zen/v1/chat/completions";
 
   const roster = [];
   const pushPool = (prefix, keys, name, url, model, timeoutMs, extraBody = null, perModelCooldown = false) => {
@@ -192,6 +199,22 @@ function buildAgentRoster(role, env, isVip = false) {
       });
     });
   };
+
+  if (role === "FREE_CHAT") {
+    // Serbest Sohbet Mode: strictly open-weight low-filter fast vaults, skips Claude completely!
+    const freeNvKeys = isVip ? nvKeys : guestNvKeys;
+    pushPool("gq", gqKeys, "groq-qwen38-27b", GQ_URL, "qwen/qwen3.8-27b", 7000);
+    pushPool("rw", rwKeys, "rw-gemma4-26b-darksoul", RW_URL, "gemma-4-26b-a4b-it-darksoul:free", 8000);
+    pushPool("rw", rwKeys, "rw-gemma4-26b-chimerax", RW_URL, "gemma-4-26b-a4b-it-chimerax:free", 8000);
+    pushPool("sb", sbKeys, "samba-gemma-4-31b", SB_URL, "gemma-4-31B-it", 9000);
+    pushPool("gq", gqKeys, "groq-120b", GQ_URL, "openai/gpt-oss-120b", 7500);
+    pushPool(isVip ? "nv" : "nv_guest", freeNvKeys, "nemotron-550b", NV_URL, "nvidia/nemotron-3-ultra-550b-a55b", 9500);
+    pushPool("or", orKeys, "or-muse-ember-1.1", OR_URL, "meta/muse-ember-1.1:free", 9000);
+    pushPool("zai", zaiKeys, "zai-glm-4.5-flash", ZAI_URL, "glm-4.5-flash", 8500, { thinking: { type: "disabled" } });
+    pushPool("bl", blKeys, "bl-qwen3.7-flash", BL_URL, "qwen/qwen3.7-flash:free", 8500);
+    pushPool("oc_standby", ocKeys, "oc-big-pickle", OC_URL, "big-pickle", 7500);
+    return roster.filter((ag) => !isVaultCooling(ag.vault));
+  }
 
   if (!isVip) {
     // Guest Tier: strictly 0-cost free models + isolated Guest NVIDIA 550B/1T/Step-5 (VIP vaults isolated!)
@@ -211,6 +234,9 @@ function buildAgentRoster(role, env, isVip = false) {
     pushPool("sb", sbKeys, "samba-gemma-4-31b", SB_URL, "gemma-4-31B-it", 9000);
     pushPool("zai", zaiKeys, "zai-glm-4.7-flash", ZAI_URL, "glm-4.7-flash", 9000, { thinking: { type: "disabled" } });
     pushPool("ct_free", ctKeys, "ct-deepseek-v4-flash", CT_URL, "deepseek/deepseek-v4-flash", 7500);
+    pushPool("oc_standby", ocKeys, "oc-big-pickle", OC_URL, "big-pickle", 7500);
+    pushPool("oc_standby", ocKeys, "oc-deepseek-v4.1-flash", OC_URL, "deepseek-v4.1-flash-free", 7500);
+    pushPool("oc_standby", ocKeys, "oc-mimo-v2.6-flash", OC_URL, "mimo-v2.6-flash-free", 7500);
     const healthy = roster.filter((ag) => !isVaultCooling(ag.vault));
     const windowSize = Math.min(10, healthy.length);
     if (windowSize > 1) {
@@ -308,7 +334,8 @@ async function callAgentOnce(agent, messages, temperature = 0.7, maxTokens = 819
     });
     if (!r.ok) {
       if ((r.status === 402 || r.status === 429) && agent.vault) {
-        tripVaultCooldown(agent.vault, r.status === 402 ? 300000 : 60000);
+        const coolMs = r.status === 402 || agent.vault.startsWith("oc_") ? 300000 : 60000;
+        tripVaultCooldown(agent.vault, coolMs);
       }
       return null;
     }
@@ -357,18 +384,87 @@ export default {
       );
     }
 
+    // VIP Cloud Sync Endpoint (Phone <-> PC Live Memory & Chat Sync via Cloudflare KV)
+    if (url.pathname === "/v1/sync") {
+      if (!isVip) {
+        return new Response(
+          JSON.stringify({ ok: false, tier: "guest", error: "Bu senkronizasyon modülü yalnızca yetkili VIP cihazlara açıktır." }),
+          { status: 403, headers: { ...CORS_HEADERS, "Content-Type": "application/json", "X-Aegis-Tier": "guest" } }
+        );
+      }
+      if (!env.SYNC_KV) {
+        return new Response(
+          JSON.stringify({ ok: false, error: "SYNC_KV binding unavailable" }),
+          { status: 503, headers: { ...CORS_HEADERS, "Content-Type": "application/json", "X-Aegis-Tier": tier } }
+        );
+      }
+      if (request.method === "GET") {
+        try {
+          const saved = await env.SYNC_KV.get("riot_sync_v1", "json");
+          return new Response(
+            JSON.stringify({ ok: true, tier: "vip", data: saved || { messages: [], memories: [], notes: [], updated_at: 0 } }),
+            { headers: { ...CORS_HEADERS, "Content-Type": "application/json", "X-Aegis-Tier": tier } }
+          );
+        } catch (e) {
+          return new Response(JSON.stringify({ ok: false, error: String(e?.message || e) }), { status: 500, headers: { ...CORS_HEADERS, "Content-Type": "application/json", "X-Aegis-Tier": tier } });
+        }
+      }
+      if (request.method === "POST") {
+        try {
+          const b = await request.json();
+          const rawMsgs = Array.isArray(b?.messages) ? b.messages.slice(-30) : [];
+          const cleanMsgs = rawMsgs
+            .map((m) => ({
+              role: m?.role === "user" ? "user" : "assistant",
+              text: sanitizeMessageText(m?.text).slice(0, 1800),
+              mode: String(m?.mode || "sync").slice(0, 40),
+            }))
+            .filter((m) => m.text.length > 0);
+          const cleanMems = (Array.isArray(b?.memories) ? b.memories.slice(0, 30) : [])
+            .map((x) => String(x || "").trim().slice(0, 200))
+            .filter(Boolean);
+          const cleanNotes = (Array.isArray(b?.notes) ? b.notes.slice(0, 30) : [])
+            .map((n) => ({
+              id: n?.id ?? Date.now(),
+              text: String(n?.text || "").trim().slice(0, 300),
+              ts: String(n?.ts || "").slice(0, 24),
+            }))
+            .filter((n) => n.text.length > 0);
+          const payload = {
+            messages: cleanMsgs,
+            memories: cleanMems,
+            notes: cleanNotes,
+            updated_at: Number(b?.updated_at) || Date.now(),
+          };
+          await env.SYNC_KV.put("riot_sync_v1", JSON.stringify(payload));
+          return new Response(
+            JSON.stringify({
+              ok: true,
+              tier: "vip",
+              updated_at: payload.updated_at,
+              counts: { messages: cleanMsgs.length, memories: cleanMems.length, notes: cleanNotes.length },
+            }),
+            { headers: { ...CORS_HEADERS, "Content-Type": "application/json", "X-Aegis-Tier": tier } }
+          );
+        } catch (e) {
+          return new Response(JSON.stringify({ ok: false, error: String(e?.message || e) }), { status: 400, headers: { ...CORS_HEADERS, "Content-Type": "application/json", "X-Aegis-Tier": tier } });
+        }
+      }
+    }
+
     // Health & Active Specialist Roster
     if (url.pathname === "/health" || request.method === "GET") {
       return new Response(
         JSON.stringify({
           ok: true,
-          service: "A.E.G.I.S. Super-Brain v14.2 (13-Vault Ultra-Fast Natural Turkish + FLUX.1)",
+          service: "A.E.G.I.S. Super-Brain v15 (Serbest Sohbet + KV Cloud Sync + FLUX.1 + Standby OpenCode)",
           vip_lock_enabled: Boolean(String(env.AEGIS_VIP_KEY || "").trim()),
           caller_tier: tier,
           agents: {
             CODE_ARCHITECT: "claude-opus-5.5 -> claude-sonnet-5.5 -> gpt-6.1-sol -> mistral-large-4-1t -> nemotron-550b",
             DEEP_ANALYST: "claude-opus-5.5 -> gpt-6.1-sol -> claude-sonnet-5.5 -> nemotron-550b -> step-5-preview",
             VOID_STRIKER: "groq-qwen38-27b -> ct-claude-haiku-5.5 -> groq-120b -> gemini-flash-lite",
+            FREE_CHAT: "groq-qwen38-27b -> rw-gemma4-26b-darksoul -> rw-gemma4-26b-chimerax -> samba-gemma-4-31b -> groq-120b -> nemotron-550b",
             FAST_CONVERSATIONALIST: "groq-qwen38-27b (0.2s) -> ct-claude-haiku-5.5 (0-kredi) -> gemini-flash-lite -> groq-120b -> or-muse-ember-1.1 (x3)",
             GUEST_FREE_POOL: "ct-claude-haiku-5.5 -> guest-nemotron-550b -> groq-qwen38-27b -> gemini-flash-lite -> eh-gpt-4.1 (x3) -> guest-mistral-1t -> or-muse-ember-1.1 (x3) -> rw-gemma4-26b -> bl-qwen3.7-flash -> guest-step-5 -> cf-llama-3.3-70b",
             VISION_COPILOT: "nvidia/nemotron-3.5-super-vl-120b-a12b (VIP)",
@@ -389,6 +485,8 @@ export default {
             bazaarlink_keys: splitKeys(env.BAZAARLINK_API_KEY).length,
             routeway_keys: splitKeys(env.ROUTEWAY_API_KEY).length,
             electronhub_keys: splitKeys(env.ELECTRONHUB_API_KEY).length,
+            opencode_keys: splitKeys(env.OPENCODE_API_KEY).length,
+            sync_kv: Boolean(env.SYNC_KV),
             cloudflare_workers_ai: Boolean(env.AI),
             tavily_search: Boolean(env.TAVILY_API_KEY),
           },
@@ -630,11 +728,42 @@ export default {
         const messages = Array.isArray(body?.messages) ? body.messages : [];
         const temp = Number(body?.temperature ?? 0.7);
         const chip = String(body?.chip || request.headers.get("X-Aegis-Chip") || "jarvis").toLowerCase();
+        const isFreeChat = Boolean(body?.free_chat === true || request.headers.get("X-Aegis-Free-Chat") === "1");
         const wantStream = Boolean(body?.stream);
         const maxTokens = isVip ? 8192 : 3072;
 
-        const role = classifyAgentRole(messages, chip);
-        const guardedMessages = enforceTurkishChatLock(messages);
+        if (isVip && body?.force_opencode === true) {
+          const ocKeys = splitKeys(env.OPENCODE_API_KEY);
+          if (!ocKeys.length) {
+            return new Response(JSON.stringify({ ok: false, status: 503, engine: "opencode", detail: "No OPENCODE_API_KEY" }), {
+              headers: { ...CORS_HEADERS, "Content-Type": "application/json", "X-Aegis-Tier": tier },
+            });
+          }
+          const results = [];
+          for (let i = 0; i < ocKeys.length; i++) {
+            try {
+              const rOc = await fetch("https://opencode.ai/zen/v1/chat/completions", {
+                method: "POST",
+                headers: {
+                  "Content-Type": "application/json",
+                  Authorization: `Bearer ${ocKeys[i]}`,
+                  "User-Agent": "Mozilla/5.0 (compatible; AEGIS-OS/62)",
+                },
+                body: JSON.stringify({ model: "big-pickle", messages: [{ role: "user", content: "OK" }], max_tokens: 16 }),
+              });
+              const txtOc = await rOc.text();
+              results.push({ key_idx: i + 1, status: rOc.status, ok: rOc.ok, detail: txtOc.slice(0, 220) });
+            } catch (errOc) {
+              results.push({ key_idx: i + 1, status: 0, ok: false, detail: String(errOc?.message || errOc) });
+            }
+          }
+          return new Response(JSON.stringify({ ok: results.some((x) => x.ok), engine: "opencode-edge-probe", results }), {
+            headers: { ...CORS_HEADERS, "Content-Type": "application/json", "X-Aegis-Tier": tier },
+          });
+        }
+
+        const role = classifyAgentRole(messages, chip, isFreeChat);
+        const guardedMessages = enforceTurkishChatLock(messages, isFreeChat);
         if (isVip && body?.force_cf_ai === true) {
           const cfDirect = await callCloudflareWorkersAI(env, guardedMessages, temp, maxTokens);
           if (cfDirect) {
@@ -688,7 +817,8 @@ export default {
               clearTimeout(tid);
               if (!r.ok) {
                 if ((r.status === 402 || r.status === 429) && ag.vault) {
-                  tripVaultCooldown(ag.vault, r.status === 402 ? 300000 : 60000);
+                  const coolMs = r.status === 402 || ag.vault.startsWith("oc_") ? 300000 : 60000;
+                  tripVaultCooldown(ag.vault, coolMs);
                 }
                 continue;
               }

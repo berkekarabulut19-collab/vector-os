@@ -6,6 +6,22 @@ const TOKEN_KEY = "jarvis_auth_token";
 const WAKE_CFG_KEY = "jarvis_mobile_wake_cfg";
 const SERVER_BASE_KEY = "jarvis_pc_server_base";
 const VIP_KEY_STORAGE = "aegis_vip_key";
+const FREE_CHAT_KEY = "aegis_free_chat_mode";
+
+export function isFreeChatMode() {
+  try {
+    return localStorage.getItem(FREE_CHAT_KEY) === "1";
+  } catch {
+    return false;
+  }
+}
+
+export function setFreeChatMode(enabled) {
+  try {
+    if (enabled) localStorage.setItem(FREE_CHAT_KEY, "1");
+    else localStorage.removeItem(FREE_CHAT_KEY);
+  } catch {}
+}
 
 export function getVipKey() {
   try {
@@ -92,6 +108,7 @@ function getSuperBrainHeaders(extra = {}) {
   return {
     "Content-Type": "application/json",
     ...(vk ? { "X-Aegis-Vip-Key": vk } : {}),
+    ...(isFreeChatMode() ? { "X-Aegis-Free-Chat": "1" } : {}),
     ...extra,
   };
 }
@@ -1765,7 +1782,8 @@ export function isUniversalSuperFeature(userText) {
     /(3d model|3d karakter|3d tasarla|3d çiz|3d sahne|3 boyutlu|karakter tasarla|3d oyun)/.test(low) ||
     /^(?:ekip(?:le)?|destek ekibi|konsey(?:le)?|3 ajan(?:la)?)\s*(?:çöz|yap|incele|hazırla|yaz)?[:\s]+/.test(low) ||
     /(oyunda takılma|oyun kasıyor|fps düş|kasma var|takılma var|ping yüksek|oyun hızlandır|lag var|telefon ısınıyor|pc kasıyor|bilgisayar kasıyor)/.test(low) ||
-    /(site yap|web sitesi|kod yaz|oyun yap|script yaz)/.test(low)
+    /(site yap|web sitesi|kod yaz|oyun yap|script yaz)/.test(low) ||
+    /(sunum yap|sunum hazırla|slayt yap|slayt hazırla|rapor hazırla|pdf rapor|sunum oluştur)/.test(low)
   );
 }
 
@@ -2128,7 +2146,11 @@ export async function sendStandaloneMobileAI(userText, history = [], chipMode = 
   const threeDDirective = is3dRequest
     ? "\n[3D STÜDYO v2 MODU]: Tek dosya, dokunmatikle 360° döndürülebilen, akıcı nefes alma/süzülme/dönme animasyonlu, neon ışıklı eksiksiz bir Three.js (CDN: https://unpkg.com/three@0.160.0/build/three.min.js) HTML sahnesi yaz (```html ... ``` içinde). Üst/sağ köşeye şık yarı saydam bir araç çubuğu ekle: Materyal değiştir (Neon / Metalik / Cam), Işık Modu değiştir, Animasyon Duraklat/Oynat, '.OBJ İndir' ve '.GLB İndir' (veya glTF/JSON mesh dışa aktar) butonları çalışır olsun. Kullanıcı sohbetten '▶ Çalıştır' diyerek anında 360° inceleyebilsin."
     : "";
-  const finalUserPrompt = `${userText}${threeDDirective}${localRag}${deepWebContext}`;
+  const isDeckOrReport = /(sunum yap|sunum hazırla|slayt yap|slayt hazırla|rapor hazırla|pdf rapor|sunum oluştur)/.test(low);
+  const deckDirective = isDeckOrReport
+    ? "\n[SUNUM & RAPOR STÜDYO MODU]: Tek dosya, modern koyu cam (glassmorphism) temalı, klavye ok tuşları ve dokunmatik İleri/Geri butonlarıyla gezilebilen en az 6 slaytlık interaktif bir HTML sunum/rapor (```html ... ``` içinde) üret. Üst barda slayt sayacı, ilerleme çubuğu ve çalışan '📄 PDF / Yazdır' (window.print() + @media print temiz sayfa kuralı) butonu mutlaka olsun. Kullanıcı sohbetten '▶ Çalıştır' veya 'PC'de Aç' ile anında sunabilsin."
+    : "";
+  const finalUserPrompt = `${userText}${threeDDirective}${deckDirective}${localRag}${deepWebContext}`;
 
   // 3.9 ZERO-API-KEY ON-DEVICE HERETIC 4B GGUF / LOCAL ENGINE (Used automatically when OFFLINE OR when user enables 'Yerel Öncelik' for 100% uncensored local mode!)
   const offlineNow = typeof navigator !== "undefined" && navigator.onLine === false;
@@ -2264,7 +2286,7 @@ export async function sendStandaloneMobileAI(userText, history = [], chipMode = 
     endpoints.unshift({
       url: superBrainUrl.replace(/\/+$/, "") + "/v1/chat/completions",
       headers: getSuperBrainHeaders({ "X-Aegis-Chip": activeChip }),
-      body: { model: "aegis-120b", chip: activeChip, messages, temperature: sharpTemp },
+      body: { model: "aegis-120b", chip: activeChip, free_chat: isFreeChatMode(), messages, temperature: sharpTemp },
       mode: `aegis-superbrain-${activeChip}`,
     });
   }
@@ -2625,8 +2647,54 @@ export async function fetchStandaloneHoloRoute(destination, origin = "", profile
   }
 }
 
+export async function saveAndOpenProjectOnPc(lang, code, title = "") {
+  return apiFetch("/api/project/save-and-open", {
+    method: "POST",
+    body: JSON.stringify({ lang, code, title }),
+  });
+}
+
+export async function syncCloudStatePull() {
+  if (!isVipActive()) return { ok: false };
+  const ctrl = new AbortController();
+  const tid = setTimeout(() => ctrl.abort(), 6000);
+  try {
+    const r = await fetch(`${getSuperBrainBaseUrl()}/v1/sync`, {
+      method: "GET",
+      headers: getSuperBrainHeaders(),
+      signal: ctrl.signal,
+    });
+    if (!r.ok) return { ok: false };
+    return await r.json();
+  } catch {
+    return { ok: false };
+  } finally {
+    clearTimeout(tid);
+  }
+}
+
+export async function syncCloudStatePush({ messages = [], memories = [], notes = [], updated_at = Date.now() } = {}) {
+  if (!isVipActive()) return { ok: false };
+  const ctrl = new AbortController();
+  const tid = setTimeout(() => ctrl.abort(), 6000);
+  try {
+    const r = await fetch(`${getSuperBrainBaseUrl()}/v1/sync`, {
+      method: "POST",
+      headers: getSuperBrainHeaders(),
+      signal: ctrl.signal,
+      body: JSON.stringify({ messages, memories, notes, updated_at }),
+    });
+    if (!r.ok) return { ok: false };
+    return await r.json();
+  } catch {
+    return { ok: false };
+  } finally {
+    clearTimeout(tid);
+  }
+}
+
 export const DEFAULT_SUPER_BRAIN_URL = "https://aegis-super-brain.aegis-os-riot.workers.dev";
-export const APP_CLIENT_VERSION = "61.0.0";
+export const APP_CLIENT_VERSION = "62.0.0";
 export const GITHUB_REPO = "berkekarabulut19-collab/vector-os";
 
 function isSemverNewer(remoteVer, localVer) {

@@ -858,7 +858,7 @@ export default function DesktopHUD({
                 </button>
               </div>
             </div>
-            <CommandFeed messages={messages} />
+            <CommandFeed messages={messages} pcOnline={true} />
           </aside>
         )}
 
