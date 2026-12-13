@@ -174,6 +174,7 @@ function buildAgentRoster(role, env, isVip = false) {
   const rwKeys = splitKeys(env.ROUTEWAY_API_KEY);
   const ehKeys = splitKeys(env.ELECTRONHUB_API_KEY);
   const ocKeys = splitKeys(env.OPENCODE_API_KEY);
+  const orcaKeys = splitKeys(env.ORCAROUTER_API_KEY);
 
   const CT_URL = "https://api.cantrustai.xyz/v1/chat/completions";
   const UNO_URL = "https://api.unorouter.com/v1/chat/completions";
@@ -187,6 +188,7 @@ function buildAgentRoster(role, env, isVip = false) {
   const RW_URL = "https://api.routeway.ai/v1/chat/completions";
   const EH_URL = "https://api.electronhub.ai/v1/chat/completions";
   const OC_URL = "https://opencode.ai/zen/v1/chat/completions";
+  const ORCA_URL = "https://api.orcarouter.ai/v1/chat/completions";
 
   const roster = [];
   const pushPool = (prefix, keys, name, url, model, timeoutMs, extraBody = null, perModelCooldown = false) => {
@@ -216,6 +218,9 @@ function buildAgentRoster(role, env, isVip = false) {
     pushPool("or", orKeys, "or-muse-ember-1.1", OR_URL, "meta/muse-ember-1.1:free", 9000, null, true);
     pushPool("zai", zaiKeys, "zai-glm-4.5-flash", ZAI_URL, "glm-4.5-flash", 8500, { thinking: { type: "disabled" } });
     pushPool("bl", blKeys, "bl-qwen3.7-flash", BL_URL, "qwen/qwen3.7-flash:free", 8500);
+    pushPool("orca", orcaKeys, "orca-hy4-preview", ORCA_URL, "tencent/hy4-preview-free", 8500, null, true);
+    pushPool("orca", orcaKeys, "orca-deepseek-v4.1", ORCA_URL, "deepseek/deepseek-v4.1-flash-free", 8500, null, true);
+    pushPool("orca", orcaKeys, "orca-glm-5.3", ORCA_URL, "z-ai/glm-5.3-flash-free", 8500, null, true);
     pushPool("oc_standby", ocKeys, "oc-big-pickle", OC_URL, "big-pickle", 7500);
     return roster.filter((ag) => !isVaultCooling(ag.vault));
   }
@@ -237,6 +242,9 @@ function buildAgentRoster(role, env, isVip = false) {
     pushPool("nv_guest", guestNvKeys, "guest-step-5", NV_URL, "stepfun-ai/step-5-preview", 9000);
     pushPool("bl", blKeys, "bl-deepseek-flash", BL_URL, "deepseek/deepseek-flash-free:free", 8500);
     pushPool("zai", zaiKeys, "zai-glm-4.7-flash", ZAI_URL, "glm-4.7-flash", 9000, { thinking: { type: "disabled" } });
+    pushPool("orca", orcaKeys, "orca-hy4-preview", ORCA_URL, "tencent/hy4-preview-free", 8500, null, true);
+    pushPool("orca", orcaKeys, "orca-deepseek-v4.1", ORCA_URL, "deepseek/deepseek-v4.1-flash-free", 8500, null, true);
+    pushPool("orca", orcaKeys, "orca-glm-5.3", ORCA_URL, "z-ai/glm-5.3-flash-free", 8500, null, true);
     pushPool("oc_standby", ocKeys, "oc-big-pickle", OC_URL, "big-pickle", 7500);
     pushPool("oc_standby", ocKeys, "oc-deepseek-v4.1-flash", OC_URL, "deepseek-v4.1-flash-free", 7500);
     pushPool("oc_standby", ocKeys, "oc-mimo-v2.6-flash", OC_URL, "mimo-v2.6-flash-free", 7500);
@@ -268,6 +276,9 @@ function buildAgentRoster(role, env, isVip = false) {
     pushPool("eh", ehKeys, "eh-gpt-4.1", EH_URL, "gpt-4.1", 7500);
     pushPool("zai", zaiKeys, "zai-glm-4.7-flash", ZAI_URL, "glm-4.7-flash", 9000, { thinking: { type: "disabled" } });
     pushPool("or", orKeys, "or-muse-ember-1.1", OR_URL, "meta/muse-ember-1.1:free", 9000, null, true);
+    pushPool("orca", orcaKeys, "orca-hy4-preview", ORCA_URL, "tencent/hy4-preview-free", 8500, null, true);
+    pushPool("orca", orcaKeys, "orca-deepseek-v4.1", ORCA_URL, "deepseek/deepseek-v4.1-flash-free", 8500, null, true);
+    pushPool("orca", orcaKeys, "orca-glm-5.3", ORCA_URL, "z-ai/glm-5.3-flash-free", 8500, null, true);
   } else if (role === "DEEP_ANALYST") {
     pushPool("gq", gqKeys, "groq-120b", GQ_URL, "openai/gpt-oss-120b", 9500);
     pushPool("or", orKeys, "or-nemotron-550b", OR_URL, "nvidia/nemotron-3-ultra-550b-a55b:free", 11000, null, true);
@@ -279,6 +290,9 @@ function buildAgentRoster(role, env, isVip = false) {
     pushPool("eh", ehKeys, "eh-gpt-4.1", EH_URL, "gpt-4.1", 7500);
     pushPool("uno", unoKeys, "uno-gemini-3.6-flash", UNO_URL, "gemini-3.6-flash:free", 10000);
     pushPool("zai", zaiKeys, "zai-glm-4.7-flash", ZAI_URL, "glm-4.7-flash", 9000, { thinking: { type: "disabled" } });
+    pushPool("orca", orcaKeys, "orca-hy4-preview", ORCA_URL, "tencent/hy4-preview-free", 8500, null, true);
+    pushPool("orca", orcaKeys, "orca-deepseek-v4.1", ORCA_URL, "deepseek/deepseek-v4.1-flash-free", 8500, null, true);
+    pushPool("orca", orcaKeys, "orca-glm-5.3", ORCA_URL, "z-ai/glm-5.3-flash-free", 8500, null, true);
   } else if (role === "VOID_STRIKER") {
     pushPool("gq", gqKeys, "groq-120b", GQ_URL, "openai/gpt-oss-120b", 7500);
     pushPool("rw", rwKeys, "rw-gemma4-26b", RW_URL, "gemma-4-26b-a4b-it-darksoul:free", 8000);
@@ -302,6 +316,9 @@ function buildAgentRoster(role, env, isVip = false) {
     pushPool("zai", zaiKeys, "zai-glm-4.5-flash", ZAI_URL, "glm-4.5-flash", 8500, { thinking: { type: "disabled" } });
     pushPool("uno", unoKeys, "uno-gemini-3.6-flash", UNO_URL, "gemini-3.6-flash:free", 9000);
     pushPool("nv", nvKeys, "nemotron-550b", NV_URL, "nvidia/nemotron-3-ultra-550b-a55b", 9000);
+    pushPool("orca", orcaKeys, "orca-hy4-preview", ORCA_URL, "tencent/hy4-preview-free", 8500, null, true);
+    pushPool("orca", orcaKeys, "orca-deepseek-v4.1", ORCA_URL, "deepseek/deepseek-v4.1-flash-free", 8500, null, true);
+    pushPool("orca", orcaKeys, "orca-glm-5.3", ORCA_URL, "z-ai/glm-5.3-flash-free", 8500, null, true);
   }
   return roster.filter((ag) => !isVaultCooling(ag.vault));
 }
@@ -465,6 +482,7 @@ export default {
       const unoKeys = splitKeys(env.UNOROUTER_API_KEY);
       const blKeys = splitKeys(env.BAZAARLINK_API_KEY);
       const ocKeys = splitKeys(env.OPENCODE_API_KEY);
+      const orcaKeys = splitKeys(env.ORCAROUTER_API_KEY);
       const now = Date.now();
       const coolingVaults = [];
       for (const [vid, until] of vaultCooldownUntil.entries()) {
@@ -473,11 +491,11 @@ export default {
       const extraKeys = gmKeys.length + zaiKeys.length + sbKeys.length + unoKeys.length + blKeys.length;
       const totalKeySlots =
         ctKeys.length + gqKeys.length + nvKeys.length + guestNvKeys.length + orKeys.length +
-        ehKeys.length + rwKeys.length + extraKeys + ocKeys.length + (env.AI ? 1 : 0) + (env.TAVILY_API_KEY ? 1 : 0);
+        ehKeys.length + rwKeys.length + extraKeys + orcaKeys.length + ocKeys.length + (env.AI ? 1 : 0) + (env.TAVILY_API_KEY ? 1 : 0);
       return new Response(
         JSON.stringify({
           ok: true,
-          version: "v17.2",
+          version: "v17.3",
           tier,
           vip: isVip,
           total_key_slots: totalKeySlots,
@@ -497,6 +515,7 @@ export default {
             { id: "routeway", name: "Routeway (Gemma 4 26B)", keys: rwKeys.length, limit: `${rwKeys.length * 200} istek/gün`, tier: "free" },
             { id: "cf_ai", name: "Cloudflare Workers AI (FLUX.1 + SDXL + Llama 70B)", keys: env.AI ? 1 : 0, limit: "10.000 nöron/gün (FLUX.1 + SDXL + Llama 70B)", tier: "free" },
             { id: "extra", name: "Gemini + Z.AI + SambaNova + Uno + Bazaar", keys: extraKeys, limit: "5 ek ücretsiz yedek kasa", tier: "free" },
+            { id: "orcarouter", name: "OrcaRouter (HY4 / DSv4.1 / GLM 5.3)", keys: orcaKeys.length, limit: "Ücretsiz dinamik yedek", tier: "free" },
             { id: "opencode", name: "OpenCode Zen (Standby)", keys: ocKeys.length, limit: "Yedek (şu an 429 kotası)", tier: "standby" },
           ],
         }),
@@ -509,7 +528,7 @@ export default {
       return new Response(
         JSON.stringify({
           ok: true,
-          service: "A.E.G.I.S. Super-Brain v17.2 (0-Credit-Burn Lock + Fluent Turkish 120B/Gemini/Gemma4 + On-Demand Opus)",
+          service: "A.E.G.I.S. Super-Brain v17.3 (0-Credit-Burn Lock + OrcaRouter Backup + Fluent Turkish 120B/Gemini/Gemma4)",
           vip_lock_enabled: Boolean(String(env.AEGIS_VIP_KEY || "").trim()),
           caller_tier: tier,
           agents: {
@@ -538,6 +557,7 @@ export default {
             bazaarlink_keys: splitKeys(env.BAZAARLINK_API_KEY).length,
             routeway_keys: splitKeys(env.ROUTEWAY_API_KEY).length,
             electronhub_keys: splitKeys(env.ELECTRONHUB_API_KEY).length,
+            orcarouter_keys: splitKeys(env.ORCAROUTER_API_KEY).length,
             opencode_keys: splitKeys(env.OPENCODE_API_KEY).length,
             sync_kv: Boolean(env.SYNC_KV),
             cloudflare_workers_ai: Boolean(env.AI),
