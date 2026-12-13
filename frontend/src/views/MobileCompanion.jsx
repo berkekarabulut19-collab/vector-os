@@ -31,6 +31,7 @@ import {
   Camera,
   Paperclip,
   Flame,
+  Code2,
 } from "lucide-react";
 import JarvisCoreCanvas from "../components/JarvisCoreCanvas.jsx";
 import LiveVoiceWave from "../components/LiveVoiceWave.jsx";
@@ -39,6 +40,7 @@ import RemoteScreen from "../components/RemoteScreen.jsx";
 import InAppBrowser from "../components/InAppBrowser.jsx";
 import PcControlCenter from "../components/PcControlCenter.jsx";
 import MobileSuperHub from "../components/MobileSuperHub.jsx";
+import MobileCodeStudio from "../components/MobileCodeStudio.jsx";
 import {
   APP_CLIENT_VERSION,
   addMobileMemory,
@@ -496,8 +498,8 @@ export default function MobileCompanion({
               <button type="button" className="hud-btn" style={{ padding: "8px 4px", fontSize: 10, borderRadius: 16 }} onClick={() => { buzz(); onOpenCameraVisor?.(); }}>
                 📷 120B
               </button>
-              <button type="button" className="hud-btn" style={{ padding: "8px 4px", fontSize: 10, borderRadius: 16 }} onClick={() => { buzz(); setTab("chat"); setInput("3d model yap: "); }}>
-                🧊 3D
+              <button type="button" className="hud-btn" style={{ padding: "8px 4px", fontSize: 10, borderRadius: 16 }} onClick={() => { buzz(); setTab("studio"); }}>
+                💻 Stüdyo
               </button>
               <button type="button" className="hud-btn" style={{ padding: "8px 4px", fontSize: 10, borderRadius: 16 }} onClick={() => { buzz(); setTab("chat"); setInput("ekip çöz: "); }}>
                 🛡️ Ekip
@@ -1116,6 +1118,19 @@ export default function MobileCompanion({
           </div>
         )}
 
+        {/* TAB 2.5: MOBILE SITE & CODE STUDIO */}
+        {tab === "studio" && (
+          <MobileCodeStudio
+            messages={messages}
+            pcOnline={pcOnline}
+            onNotify={notify}
+            onOpenChat={() => setTab("chat")}
+            onSendPrompt={async (studioPrompt) => {
+              await onSendCommand?.(studioPrompt, "mobile");
+            }}
+          />
+        )}
+
         {/* TAB 3: LIVE PC SCREEN VIEW & TOUCH CONTROL */}
         {tab === "screen" && (
           !pcOnline ? (
@@ -1163,116 +1178,124 @@ export default function MobileCompanion({
         {/* TAB 4: STANDALONE MOBILE SUPER HUB + PC APPS + SMART MODES + MEDIA + POWER */}
         {tab === "apps" && (
           <div className="scroll-thin" style={{ flex: 1, minHeight: 0, display: "flex", flexDirection: "column", gap: 10 }}>
-            <MobileSuperHub onNotify={notify} onOpenHoloRoute={onOpenHoloRoute} />
-            {pcOnline && (
-              <>
-                <div className="hud-panel" style={{ padding: 11 }}>
-                  <PcControlCenter onToast={notify} />
-                </div>
-                <div className="hud-panel" style={{ padding: 11, display: "flex", flexDirection: "column", gap: 8 }}>
-                  <div className="hud-title">AKILLI PC MODLARI</div>
-                  <div style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr) minmax(0, 1fr)", gap: 6 }}>
-                    {[
-                      { id: "gaming", label: "Oyun Modu" },
-                      { id: "work", label: "Çalışma" },
-                      { id: "night", label: "Gece / Chill" },
-                      { id: "focus", label: "Odak / Sessiz" },
-                    ].map((m) => (
-                      <button
-                        key={m.id}
-                        className="hud-btn active"
-                        style={{ padding: "9px 6px" }}
-                        onClick={async () => {
-                          buzz();
-                          const r = await apiFetch("/api/macro", { method: "POST", body: JSON.stringify({ mode: m.id }) });
-                          notify(`${m.label}: ${(r.actions || []).join(", ")}`);
-                        }}
-                      >
-                        <Zap size={12} /> {m.label}
-                      </button>
-                    ))}
-                  </div>
-                </div>
+            <MobileSuperHub
+              onNotify={notify}
+              onOpenHoloRoute={onOpenHoloRoute}
+              pcOnline={pcOnline}
+              onOpenStudio={() => setTab("studio")}
+              onWakePc={triggerWake}
+              pcSection={
+                pcOnline ? (
+                  <>
+                    <div className="hud-panel" style={{ padding: 11 }}>
+                      <PcControlCenter onToast={notify} />
+                    </div>
+                    <div className="hud-panel" style={{ padding: 11, display: "flex", flexDirection: "column", gap: 8 }}>
+                      <div className="hud-title">AKILLI PC MODLARI</div>
+                      <div style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr) minmax(0, 1fr)", gap: 6 }}>
+                        {[
+                          { id: "gaming", label: "Oyun Modu" },
+                          { id: "work", label: "Çalışma" },
+                          { id: "night", label: "Gece / Chill" },
+                          { id: "focus", label: "Odak / Sessiz" },
+                        ].map((m) => (
+                          <button
+                            key={m.id}
+                            className="hud-btn active"
+                            style={{ padding: "9px 6px" }}
+                            onClick={async () => {
+                              buzz();
+                              const r = await apiFetch("/api/macro", { method: "POST", body: JSON.stringify({ mode: m.id }) });
+                              notify(`${m.label}: ${(r.actions || []).join(", ")}`);
+                            }}
+                          >
+                            <Zap size={12} /> {m.label}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
 
-                <div className="hud-panel" style={{ padding: 11, display: "flex", flexDirection: "column", gap: 8 }}>
-                  <div className="hud-title">
-                    <AppWindow size={13} /> PC UYGULAMALARI ({installedApps.length})
-                  </div>
-                  <div style={{ position: "relative" }}>
-                    <Search size={13} color="var(--text-dim)" style={{ position: "absolute", left: 10, top: 10 }} />
-                    <input
-                      className="hud-input"
-                      style={{ paddingLeft: 30, paddingTop: 7, paddingBottom: 7, fontSize: 12 }}
-                      placeholder="Uygulama veya oyun ara..."
-                      value={appSearch}
-                      onChange={(e) => setAppSearch(e.target.value)}
-                    />
-                  </div>
-                  <div className="scroll-thin" style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr) minmax(0, 1fr)", gap: 6, maxHeight: 200 }}>
-                    {installedApps.slice(0, 30).map((app) => (
-                      <button
-                        key={app.name}
-                        className="hud-btn"
-                        style={{ padding: "8px 8px", justifyContent: "flex-start", overflow: "hidden", whiteSpace: "nowrap" }}
-                        onClick={async () => {
-                          await executeDirectTool("open_app", { name: app.name });
-                          notify(`${app.name} başlatıldı`);
-                        }}
-                      >
-                        <span style={{ overflow: "hidden", textOverflow: "ellipsis" }}>{app.name}</span>
-                      </button>
-                    ))}
-                  </div>
-                </div>
+                    <div className="hud-panel" style={{ padding: 11, display: "flex", flexDirection: "column", gap: 8 }}>
+                      <div className="hud-title">
+                        <AppWindow size={13} /> PC UYGULAMALARI ({installedApps.length})
+                      </div>
+                      <div style={{ position: "relative" }}>
+                        <Search size={13} color="var(--text-dim)" style={{ position: "absolute", left: 10, top: 10 }} />
+                        <input
+                          className="hud-input"
+                          style={{ paddingLeft: 30, paddingTop: 7, paddingBottom: 7, fontSize: 12 }}
+                          placeholder="Uygulama veya oyun ara..."
+                          value={appSearch}
+                          onChange={(e) => setAppSearch(e.target.value)}
+                        />
+                      </div>
+                      <div className="scroll-thin" style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr) minmax(0, 1fr)", gap: 6, maxHeight: 200 }}>
+                        {installedApps.slice(0, 30).map((app) => (
+                          <button
+                            key={app.name}
+                            className="hud-btn"
+                            style={{ padding: "8px 8px", justifyContent: "flex-start", overflow: "hidden", whiteSpace: "nowrap" }}
+                            onClick={async () => {
+                              await executeDirectTool("open_app", { name: app.name });
+                              notify(`${app.name} başlatıldı`);
+                            }}
+                          >
+                            <span style={{ overflow: "hidden", textOverflow: "ellipsis" }}>{app.name}</span>
+                          </button>
+                        ))}
+                      </div>
+                    </div>
 
-                <div className="hud-panel" style={{ padding: 11, display: "flex", flexDirection: "column", gap: 8 }}>
-                  <div className="hud-title">SES & MEDYA</div>
-                  <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-                    <Volume2 size={15} color="var(--cyan)" />
-                    <input
-                      type="range"
-                      min={0}
-                      max={100}
-                      value={volume}
-                      onChange={(e) => setVolume(Number(e.target.value))}
-                      onTouchEnd={() => executeDirectTool("set_volume", { percent: volume })}
-                      onMouseUp={() => executeDirectTool("set_volume", { percent: volume })}
-                      style={{ flex: 1, accentColor: "var(--cyan)" }}
-                    />
-                    <span className="mono" style={{ fontSize: 11.5, width: 34 }}>{volume}%</span>
-                  </div>
-                  <div style={{ display: "grid", gridTemplateColumns: "repeat(3, minmax(0, 1fr))", gap: 6 }}>
-                    <button className="hud-btn" onClick={() => executeDirectTool("media_control", { action: "prev" })}>
-                      <SkipBack size={14} />
-                    </button>
-                    <button className="hud-btn active" onClick={() => executeDirectTool("media_control", { action: "play_pause" })}>
-                      <Play size={14} />
-                    </button>
-                    <button className="hud-btn" onClick={() => executeDirectTool("media_control", { action: "next" })}>
-                      <SkipForward size={14} />
-                    </button>
-                  </div>
-                </div>
-              </>
-            )}
+                    <div className="hud-panel" style={{ padding: 11, display: "flex", flexDirection: "column", gap: 8 }}>
+                      <div className="hud-title">SES &amp; MEDYA</div>
+                      <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                        <Volume2 size={15} color="var(--cyan)" />
+                        <input
+                          type="range"
+                          min={0}
+                          max={100}
+                          value={volume}
+                          onChange={(e) => setVolume(Number(e.target.value))}
+                          onTouchEnd={() => executeDirectTool("set_volume", { percent: volume })}
+                          onMouseUp={() => executeDirectTool("set_volume", { percent: volume })}
+                          style={{ flex: 1, accentColor: "var(--cyan)" }}
+                        />
+                        <span className="mono" style={{ fontSize: 11.5, width: 34 }}>{volume}%</span>
+                      </div>
+                      <div style={{ display: "grid", gridTemplateColumns: "repeat(3, minmax(0, 1fr))", gap: 6 }}>
+                        <button className="hud-btn" onClick={() => executeDirectTool("media_control", { action: "prev" })}>
+                          <SkipBack size={14} />
+                        </button>
+                        <button className="hud-btn active" onClick={() => executeDirectTool("media_control", { action: "play_pause" })}>
+                          <Play size={14} />
+                        </button>
+                        <button className="hud-btn" onClick={() => executeDirectTool("media_control", { action: "next" })}>
+                          <SkipForward size={14} />
+                        </button>
+                      </div>
+                    </div>
 
-            <div className="hud-panel" style={{ padding: 11, display: "flex", flexDirection: "column", gap: 8 }}>
-              <div className="hud-title">GÜÇ KONTROLÜ</div>
-              <div style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr) minmax(0, 1fr)", gap: 6 }}>
-                <button className="hud-btn" onClick={() => triggerPower("lock", "Kilitle")}>
-                  <Lock size={13} /> Kilitle
-                </button>
-                <button className="hud-btn" onClick={() => triggerPower("sleep", "Uyku")}>
-                  <Moon size={13} /> Uyut
-                </button>
-                <button className="hud-btn danger" onClick={() => triggerPower("restart", "Yeniden Başlat")}>
-                  <RotateCcw size={13} /> Yeniden Başlat
-                </button>
-                <button className="hud-btn danger" onClick={() => triggerPower("shutdown", "Kapat")}>
-                  <Power size={13} /> Kapat
-                </button>
-              </div>
-            </div>
+                    <div className="hud-panel" style={{ padding: 11, display: "flex", flexDirection: "column", gap: 8 }}>
+                      <div className="hud-title">GÜÇ KONTROLÜ</div>
+                      <div style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr) minmax(0, 1fr)", gap: 6 }}>
+                        <button className="hud-btn" onClick={() => triggerPower("lock", "Kilitle")}>
+                          <Lock size={13} /> Kilitle
+                        </button>
+                        <button className="hud-btn" onClick={() => triggerPower("sleep", "Uyku")}>
+                          <Moon size={13} /> Uyut
+                        </button>
+                        <button className="hud-btn danger" onClick={() => triggerPower("restart", "Yeniden Başlat")}>
+                          <RotateCcw size={13} /> Yeniden Başlat
+                        </button>
+                        <button className="hud-btn danger" onClick={() => triggerPower("shutdown", "Kapat")}>
+                          <Power size={13} /> Kapat
+                        </button>
+                      </div>
+                    </div>
+                  </>
+                ) : null
+              }
+            />
           </div>
         )}
       </main>
@@ -1289,10 +1312,10 @@ export default function MobileCompanion({
         <div
           style={{
             width: "100%",
-            maxWidth: 380,
+            maxWidth: 420,
             display: "grid",
-            gridTemplateColumns: "repeat(4, minmax(0, 1fr))",
-            gap: 4,
+            gridTemplateColumns: "repeat(5, minmax(0, 1fr))",
+            gap: 3,
             padding: 5,
             borderRadius: 999,
             background: "rgba(6, 10, 20, 0.88)",
@@ -1303,6 +1326,7 @@ export default function MobileCompanion({
           {[
             { id: "voice", label: "Çekirdek", icon: Mic },
             { id: "chat", label: "Sohbet", icon: MessageSquare },
+            { id: "studio", label: "Stüdyo", icon: Code2 },
             { id: "screen", label: "PC", icon: Monitor },
             { id: "apps", label: "Merkez", icon: SlidersHorizontal },
           ].map(({ id, label, icon: Icon }) => {

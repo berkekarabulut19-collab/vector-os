@@ -23,6 +23,7 @@ import {
 import {
   apiFetch,
   executeClientAction,
+  fetchLiveLimits,
   fetchStandaloneHoloRoute,
   getWakeConfig,
   isNativeAndroid,
@@ -43,7 +44,10 @@ function loadJson(key, fallback) {
   }
 }
 
-export default function MobileSuperHub({ onNotify, onOpenHoloRoute }) {
+export default function MobileSuperHub({ onNotify, onOpenHoloRoute, pcOnline = false, onOpenStudio, onWakePc, pcSection = null }) {
+  const [hubTab, setHubTab] = useState("vaults"); // vaults | phone | tools | pc
+  const [limitsData, setLimitsData] = useState(null);
+  const [limitsBusy, setLimitsBusy] = useState(false);
   const [liveStrip, setLiveStrip] = useState({ temp: null, usd: null, btc: null });
   const [routeDest, setRouteDest] = useState("");
   const [routeBusy, setRouteBusy] = useState(false);
@@ -73,8 +77,18 @@ export default function MobileSuperHub({ onNotify, onOpenHoloRoute }) {
   const [vipInput, setVipInput] = useState("");
   const [vipBusy, setVipBusy] = useState(false);
 
+  const loadLimits = async () => {
+    setLimitsBusy(true);
+    const d = await fetchLiveLimits();
+    if (d?.ok) setLimitsData(d);
+    setLimitsBusy(false);
+  };
+
   useEffect(() => {
     let alive = true;
+    fetchLiveLimits().then((d) => {
+      if (alive && d?.ok) setLimitsData(d);
+    });
     (async () => {
       try {
         const [wRes, fxRes, btcRes] = await Promise.allSettled([
@@ -319,95 +333,206 @@ export default function MobileSuperHub({ onNotify, onOpenHoloRoute }) {
         </div>
       )}
 
-      {/* 👑 VIP Cihaz Kilidi (Sadece Yetkili Tel & PC) */}
+      {/* Segmented Control Sub-Tabs (Zero Clutter Navigation) */}
       <div
-        className="hud-panel"
         style={{
-          padding: 10,
-          display: "flex",
-          flexDirection: "column",
-          gap: 7,
-          borderColor: vipOn ? "rgba(255,209,102,0.55)" : "rgba(255,209,102,0.22)",
-          background: vipOn ? "rgba(255,209,102,0.08)" : undefined,
+          display: "grid",
+          gridTemplateColumns: "repeat(4, minmax(0, 1fr))",
+          gap: 5,
+          padding: 4,
+          borderRadius: 14,
+          background: "rgba(3, 10, 22, 0.85)",
+          border: "1px solid var(--border-hud)",
         }}
       >
-        <div className="hud-title" style={{ justifyContent: "space-between", alignItems: "center" }}>
-          <span style={{ color: "#ffd166" }}>👑 VIP CİHAZ KİLİDİ</span>
-          <span
-            className="mono"
-            style={{
-              fontSize: 9.5,
-              padding: "2px 7px",
-              borderRadius: 999,
-              fontWeight: 700,
-              color: vipOn ? "#ffd166" : "#94a3b8",
-              border: `1px solid ${vipOn ? "rgba(255,209,102,0.5)" : "rgba(148,163,184,0.3)"}`,
-            }}
+        {[
+          { id: "vaults", lbl: "⚡ Kasa & VIP" },
+          { id: "phone", lbl: "📱 Telefon" },
+          { id: "tools", lbl: "🗺️ Harita & Not" },
+          { id: "pc", lbl: pcOnline ? "🖥️ PC Açık" : "🖥️ PC" },
+        ].map((t) => (
+          <button
+            key={t.id}
+            type="button"
+            className={`hud-btn ${hubTab === t.id ? "active" : ""}`}
+            style={{ padding: "7px 4px", fontSize: 10, borderRadius: 10, border: hubTab === t.id ? undefined : "1px solid transparent", background: hubTab === t.id ? undefined : "transparent" }}
+            onClick={() => setHubTab(t.id)}
           >
-            {vipOn ? "VIP AKTİF (Sınırsız)" : "MİSAFİR (Ücretsiz)"}
-          </span>
-        </div>
-        {!vipOn ? (
-          <form
-            onSubmit={async (e) => {
-              e.preventDefault();
-              if (!vipInput.trim() || vipBusy) return;
-              setVipBusy(true);
-              const res = await verifyAndActivateVip(vipInput);
-              setVipBusy(false);
-              if (res.ok) {
-                setVipOn(true);
-                setVipInput("");
-              }
-              onNotify?.(res.message);
-            }}
-            style={{ display: "flex", gap: 6 }}
-          >
-            <input
-              type="password"
-              className="hud-input mono"
-              placeholder="VIP Şifresini Gir"
-              value={vipInput}
-              onChange={(e) => setVipInput(e.target.value)}
-              style={{ flex: 1, minWidth: 0, fontSize: 11.5 }}
-            />
-            <button type="submit" className="hud-btn active" style={{ padding: "6px 12px", fontSize: 11, color: "#ffd166", borderColor: "rgba(255,209,102,0.5)" }} disabled={vipBusy}>
-              {vipBusy ? "..." : "Aktif Et"}
-            </button>
-          </form>
-        ) : (
-          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
-            <span className="mono" style={{ fontSize: 10.5, color: "#e2e8f0" }}>
-              Opus 5.5 · Sonnet 5.5 · 1T · 550B · Tavily · Squad açık
-            </span>
-            <button
-              type="button"
-              className="hud-btn danger"
-              style={{ padding: "4px 9px", fontSize: 10.5, flexShrink: 0 }}
-              onClick={() => {
-                setVipKey("");
-                setVipOn(false);
-                onNotify?.("VIP kilidi kapatıldı");
-              }}
-            >
-              VIP Kapat
-            </button>
-          </div>
-        )}
+            {t.lbl}
+          </button>
+        ))}
       </div>
 
-      {/* Live Standalone Telemetry Strip */}
-      <div className="hud-panel" style={{ padding: "8px 10px", display: "flex", alignItems: "center", justifyContent: "space-between", gap: 6, flexWrap: "wrap" }}>
-        <span className="mono" style={{ fontSize: 11, color: "var(--cyan)", display: "flex", alignItems: "center", gap: 4 }}>
-          <CloudSun size={13} /> İST {liveStrip.temp != null ? `${liveStrip.temp}°C` : "--"}
-        </span>
-        <span className="mono" style={{ fontSize: 11, color: "#00f5a0", display: "flex", alignItems: "center", gap: 4 }}>
-          <TrendingUp size={13} /> USD {liveStrip.usd ? `${liveStrip.usd}₺` : "--"}
-        </span>
-        <span className="mono" style={{ fontSize: 11, color: "#ffb020" }}>
-          BTC {liveStrip.btc ? `$${liveStrip.btc.toLocaleString("tr-TR")}` : "--"}
-        </span>
-      </div>
+      {/* SUB-TAB 1: VAULTS, VIP & LIVE LIMITS */}
+      {hubTab === "vaults" && (
+        <>
+          {/* 👑 VIP Cihaz Kilidi (Sadece Yetkili Tel & PC) */}
+          <div
+            className="hud-panel"
+            style={{
+              padding: 10,
+              display: "flex",
+              flexDirection: "column",
+              gap: 7,
+              borderColor: vipOn ? "rgba(255,209,102,0.55)" : "rgba(255,209,102,0.22)",
+              background: vipOn ? "rgba(255,209,102,0.08)" : undefined,
+            }}
+          >
+            <div className="hud-title" style={{ justifyContent: "space-between", alignItems: "center" }}>
+              <span style={{ color: "#ffd166" }}>👑 VIP CİHAZ KİLİDİ</span>
+              <span
+                className="mono"
+                style={{
+                  fontSize: 9.5,
+                  padding: "2px 7px",
+                  borderRadius: 999,
+                  fontWeight: 700,
+                  color: vipOn ? "#ffd166" : "#94a3b8",
+                  border: `1px solid ${vipOn ? "rgba(255,209,102,0.5)" : "rgba(148,163,184,0.3)"}`,
+                }}
+              >
+                {vipOn ? "VIP AKTİF (Sınırsız)" : "MİSAFİR (Ücretsiz)"}
+              </span>
+            </div>
+            {!vipOn ? (
+              <form
+                onSubmit={async (e) => {
+                  e.preventDefault();
+                  if (!vipInput.trim() || vipBusy) return;
+                  setVipBusy(true);
+                  const res = await verifyAndActivateVip(vipInput);
+                  setVipBusy(false);
+                  if (res.ok) {
+                    setVipOn(true);
+                    setVipInput("");
+                    loadLimits();
+                  }
+                  onNotify?.(res.message);
+                }}
+                style={{ display: "flex", gap: 6 }}
+              >
+                <input
+                  type="password"
+                  className="hud-input mono"
+                  placeholder="VIP Şifresini Gir"
+                  value={vipInput}
+                  onChange={(e) => setVipInput(e.target.value)}
+                  style={{ flex: 1, minWidth: 0, fontSize: 11.5 }}
+                />
+                <button type="submit" className="hud-btn active" style={{ padding: "6px 12px", fontSize: 11, color: "#ffd166", borderColor: "rgba(255,209,102,0.5)" }} disabled={vipBusy}>
+                  {vipBusy ? "..." : "Aktif Et"}
+                </button>
+              </form>
+            ) : (
+              <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
+                <span className="mono" style={{ fontSize: 10.5, color: "#e2e8f0" }}>
+                  Opus 5.5 · Sonnet 5.5 · 1T · 550B · Tavily · Squad açık
+                </span>
+                <button
+                  type="button"
+                  className="hud-btn danger"
+                  style={{ padding: "4px 9px", fontSize: 10.5, flexShrink: 0 }}
+                  onClick={() => {
+                    setVipKey("");
+                    setVipOn(false);
+                    loadLimits();
+                    onNotify?.("VIP kilidi kapatıldı");
+                  }}
+                >
+                  VIP Kapat
+                </button>
+              </div>
+            )}
+          </div>
+
+          {/* 📊 Canlı Limit & Kasa Durumu */}
+          <div className="hud-panel" style={{ padding: 10, display: "flex", flexDirection: "column", gap: 8 }}>
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+              <span className="hud-title">📊 CANLI LİMİT &amp; KASA DURUMU</span>
+              <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+                {limitsData?.total_key_slots != null && (
+                  <span className="hud-badge ok" style={{ fontSize: 9.5, padding: "2px 7px" }}>
+                    {limitsData.total_key_slots} Slot
+                  </span>
+                )}
+                <button type="button" className="hud-btn" style={{ padding: "3px 8px", fontSize: 10 }} onClick={loadLimits} disabled={limitsBusy}>
+                  {limitsBusy ? "..." : "Yenile"}
+                </button>
+              </div>
+            </div>
+            {limitsData ? (
+              <>
+                <div style={{ fontSize: 10.5, color: "#cbd5e1", lineHeight: 1.45 }}>
+                  <div><strong style={{ color: "var(--cyan)" }}>Hız:</strong> {vipOn ? limitsData.vip_rate_limit : limitsData.guest_rate_limit}</div>
+                  <div style={{ marginTop: 2 }}><strong style={{ color: "#10ffb0" }}>Kod Sırası:</strong> <span className="mono" style={{ fontSize: 9.5 }}>{limitsData.coding_stack}</span></div>
+                  {Array.isArray(limitsData.cooling_vaults) && limitsData.cooling_vaults.length > 0 && (
+                    <div style={{ marginTop: 2, color: "#fbbf24" }}>Beklemedeki kasalar: {limitsData.cooling_vaults.join(", ")}</div>
+                  )}
+                </div>
+                <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+                  {(limitsData.vaults || []).map((v) => (
+                    <div
+                      key={v.id}
+                      style={{
+                        display: "flex",
+                        justifyContent: "space-between",
+                        alignItems: "center",
+                        padding: "5px 8px",
+                        borderRadius: 8,
+                        background: "rgba(2, 8, 22, 0.72)",
+                        border: "1px solid rgba(255,255,255,0.06)",
+                        fontSize: 10.5,
+                        gap: 6,
+                      }}
+                    >
+                      <span style={{ color: "#e2e8f0", fontWeight: 600, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                        {v.name} <span className="mono" style={{ color: "var(--cyan)", fontSize: 9.5 }}>({v.keys}x)</span>
+                      </span>
+                      <span
+                        className="mono"
+                        style={{
+                          fontSize: 9.5,
+                          flexShrink: 0,
+                          color: v.tier === "vip" ? "#ffd166" : v.tier === "standby" ? "#f59e0b" : "#34d399",
+                        }}
+                      >
+                        {v.limit}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              </>
+            ) : (
+              <div style={{ fontSize: 11, color: "#64748b" }}>Limit verisi çekiliyor...</div>
+            )}
+            <button
+              type="button"
+              className="hud-btn emerald"
+              style={{ padding: "8px 10px", fontSize: 11.5, borderRadius: 10 }}
+              onClick={() => onOpenStudio?.()}
+            >
+              ⚡ Site &amp; Kod Stüdyosunu Aç
+            </button>
+          </div>
+
+          {/* Live Standalone Telemetry Strip */}
+          <div className="hud-panel" style={{ padding: "8px 10px", display: "flex", alignItems: "center", justifyContent: "space-between", gap: 6, flexWrap: "wrap" }}>
+            <span className="mono" style={{ fontSize: 11, color: "var(--cyan)", display: "flex", alignItems: "center", gap: 4 }}>
+              <CloudSun size={13} /> İST {liveStrip.temp != null ? `${liveStrip.temp}°C` : "--"}
+            </span>
+            <span className="mono" style={{ fontSize: 11, color: "#00f5a0", display: "flex", alignItems: "center", gap: 4 }}>
+              <TrendingUp size={13} /> USD {liveStrip.usd ? `${liveStrip.usd}₺` : "--"}
+            </span>
+            <span className="mono" style={{ fontSize: 11, color: "#ffb020" }}>
+              BTC {liveStrip.btc ? `$${liveStrip.btc.toLocaleString("tr-TR")}` : "--"}
+            </span>
+          </div>
+        </>
+      )}
+
+      {/* SUB-TAB 2: PHONE POWERS & DISPATCH */}
+      {hubTab === "phone" && (
+        <>
 
       {/* OMEGA + SINGULARITY Sovereign Android Controls */}
       <div className="hud-panel" style={{ padding: 10, display: "flex", flexDirection: "column", gap: 7 }}>
@@ -492,6 +617,12 @@ export default function MobileSuperHub({ onNotify, onOpenHoloRoute }) {
         )}
       </div>
 
+      </>
+      )}
+
+      {/* SUB-TAB 3: MAP, TRANSLATE, EXPENSES & NOTES */}
+      {hubTab === "tools" && (
+      <>
       {/* Standalone Hologram Route Launcher */}
       <form onSubmit={handleHoloRoute} className="hud-panel" style={{ padding: 10, display: "flex", flexDirection: "column", gap: 7 }}>
         <div className="hud-title">
@@ -621,6 +752,25 @@ export default function MobileSuperHub({ onNotify, onOpenHoloRoute }) {
           </div>
         )}
       </div>
+      </>
+      )}
+
+      {/* SUB-TAB 4: PC CONTROLS OR WAKE PC */}
+      {hubTab === "pc" && (
+        pcOnline && pcSection ? (
+          pcSection
+        ) : (
+          <div className="hud-panel" style={{ padding: 18, display: "flex", flexDirection: "column", alignItems: "center", gap: 10, textAlign: "center" }}>
+            <div className="mono" style={{ fontSize: 12.5, color: "var(--amber)", fontWeight: 700 }}>PC ŞU AN ÇEVRİMDIŞI</div>
+            <div style={{ fontSize: 11, color: "#94a3b8" }}>Aynı Wi-Fi üzerinden tek tıkla Wake-on-LAN gönderebilir veya Stüdyo sekmesinde telefondan devam edebilirsin.</div>
+            {onWakePc && (
+              <button type="button" className="hud-btn emerald" style={{ padding: "9px 16px" }} onClick={onWakePc}>
+                ⚡ PC&apos;yi Uyandır
+              </button>
+            )}
+          </div>
+        )
+      )}
     </div>
   );
 }

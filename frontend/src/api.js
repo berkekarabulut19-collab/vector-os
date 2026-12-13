@@ -2336,7 +2336,7 @@ export async function sendStandaloneMobileAI(userText, history = [], chipMode = 
   let bestFallback = "";
   const callEp = async (ep) => {
     const ctrl = new AbortController();
-    const tid = setTimeout(() => ctrl.abort(), ep.mode.startsWith("aegis-superbrain") ? 15000 : 7500);
+    const tid = setTimeout(() => ctrl.abort(), ep.mode.startsWith("aegis-superbrain") ? 24000 : 7500);
     try {
       const r = await fetch(ep.url, {
         method: "POST",
@@ -2366,7 +2366,7 @@ export async function sendStandaloneMobileAI(userText, history = [], chipMode = 
     if (typeof onToken === "function") {
       try {
         const ctrl = new AbortController();
-        const tid = setTimeout(() => ctrl.abort(), 16000);
+        const tid = setTimeout(() => ctrl.abort(), 24000);
         const rStream = await fetch(sbEp.url, {
           method: "POST",
           headers: sbEp.headers,
@@ -2693,8 +2693,26 @@ export async function syncCloudStatePush({ messages = [], memories = [], notes =
   }
 }
 
+export async function fetchLiveLimits() {
+  const ctrl = new AbortController();
+  const tid = setTimeout(() => ctrl.abort(), 5000);
+  try {
+    const r = await fetch(`${getSuperBrainBaseUrl()}/v1/limits`, {
+      method: "GET",
+      headers: getSuperBrainHeaders(),
+      signal: ctrl.signal,
+    });
+    if (!r.ok) return { ok: false };
+    return await r.json();
+  } catch {
+    return { ok: false };
+  } finally {
+    clearTimeout(tid);
+  }
+}
+
 export const DEFAULT_SUPER_BRAIN_URL = "https://aegis-super-brain.aegis-os-riot.workers.dev";
-export const APP_CLIENT_VERSION = "62.0.0";
+export const APP_CLIENT_VERSION = "63.0.0";
 export const GITHUB_REPO = "berkekarabulut19-collab/vector-os";
 
 function isSemverNewer(remoteVer, localVer) {

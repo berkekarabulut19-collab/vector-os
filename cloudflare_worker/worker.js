@@ -209,7 +209,8 @@ function buildAgentRoster(role, env, isVip = false) {
     pushPool("sb", sbKeys, "samba-gemma-4-31b", SB_URL, "gemma-4-31B-it", 9000);
     pushPool("gq", gqKeys, "groq-120b", GQ_URL, "openai/gpt-oss-120b", 7500);
     pushPool(isVip ? "nv" : "nv_guest", freeNvKeys, "nemotron-550b", NV_URL, "nvidia/nemotron-3-ultra-550b-a55b", 9500);
-    pushPool("or", orKeys, "or-muse-ember-1.1", OR_URL, "meta/muse-ember-1.1:free", 9000);
+    pushPool("or", orKeys, "or-nemotron-550b", OR_URL, "nvidia/nemotron-3-ultra-550b-a55b:free", 9500, null, true);
+    pushPool("or", orKeys, "or-muse-ember-1.1", OR_URL, "meta/muse-ember-1.1:free", 9000, null, true);
     pushPool("zai", zaiKeys, "zai-glm-4.5-flash", ZAI_URL, "glm-4.5-flash", 8500, { thinking: { type: "disabled" } });
     pushPool("bl", blKeys, "bl-qwen3.7-flash", BL_URL, "qwen/qwen3.7-flash:free", 8500);
     pushPool("oc_standby", ocKeys, "oc-big-pickle", OC_URL, "big-pickle", 7500);
@@ -223,8 +224,9 @@ function buildAgentRoster(role, env, isVip = false) {
     pushPool("gq", gqKeys, "groq-qwen38-27b", GQ_URL, "qwen/qwen3.8-27b", 7000);
     pushPool("gm", gmKeys, "gemini-flash-lite", GM_URL, "gemini-flash-lite-latest", 7500);
     pushPool("eh", ehKeys, "eh-gpt-4.1", EH_URL, "gpt-4.1", 9000);
+    pushPool("or", orKeys, "or-nemotron-550b", OR_URL, "nvidia/nemotron-3-ultra-550b-a55b:free", 9500, null, true);
     pushPool("nv_guest", guestNvKeys, "guest-mistral-1t", NV_URL, "mistralai/mistral-large-4-1t-a52b", 9500);
-    pushPool("or", orKeys, "or-muse-ember-1.1", OR_URL, "meta/muse-ember-1.1:free", 9000);
+    pushPool("or", orKeys, "or-muse-ember-1.1", OR_URL, "meta/muse-ember-1.1:free", 9000, null, true);
     pushPool("rw", rwKeys, "rw-gemma4-26b", RW_URL, "gemma-4-26b-a4b-it-chimerax:free", 8000);
     pushPool("bl", blKeys, "bl-qwen3.7-flash", BL_URL, "qwen/qwen3.7-flash:free", 8500);
     pushPool("eh", ehKeys, "eh-gpt-4o-mini", EH_URL, "gpt-4o-mini", 8500);
@@ -248,34 +250,34 @@ function buildAgentRoster(role, env, isVip = false) {
 
   // VIP Tier: RIOT's unlocked phone + PC — premium & heavy models prioritized at #1!
   if (role === "CODE_ARCHITECT") {
-    pushPool("ct_paid", ctKeys, "claude-opus-5.5", CT_URL, "anthropic/claude-opus-5.5", 10000, null, true);
-    pushPool("ct_paid", ctKeys, "claude-sonnet-5.5", CT_URL, "anthropic/claude-sonnet-5.5", 9000, null, true);
-    pushPool("ct_paid", ctKeys, "gpt-6.1-sol", CT_URL, "openai/gpt-6.1-sol", 9000, null, true);
-    pushPool("nv", nvKeys, "mistral-large-4-1t", NV_URL, "mistralai/mistral-large-4-1t-a52b", 8500);
-    pushPool("nv", nvKeys, "nemotron-550b", NV_URL, "nvidia/nemotron-3-ultra-550b-a55b", 10000);
-    pushPool("eh", ehKeys, "eh-gpt-4.1", EH_URL, "gpt-4.1", 9000);
-    pushPool("eh", ehKeys, "eh-gpt-4o", EH_URL, "gpt-4o", 9000);
-    pushPool("ct_free", ctKeys, "ct-deepseek-v4-flash", CT_URL, "deepseek/deepseek-v4-flash", 8000);
+    pushPool("ct_paid", ctKeys, "claude-opus-5.5", CT_URL, "anthropic/claude-opus-5.5", 6000, null, true);
+    pushPool("ct_paid", ctKeys, "claude-sonnet-5.5", CT_URL, "anthropic/claude-sonnet-5.5", 6000, null, true);
+    pushPool("gq", gqKeys, "groq-120b", GQ_URL, "openai/gpt-oss-120b", 9500);
     pushPool("ct_free", ctKeys, "ct-claude-haiku-5.5", CT_URL, "anthropic/claude-haiku-5.5", 8000);
-    pushPool("uno", unoKeys, "uno-gemini-3.6-flash", UNO_URL, "gemini-3.6-flash:free", 10000);
-    pushPool("gq", gqKeys, "groq-120b", GQ_URL, "openai/gpt-oss-120b", 8000);
+    pushPool("gq", gqKeys, "groq-qwen38-27b", GQ_URL, "qwen/qwen3.8-27b", 8500);
+    pushPool("or", orKeys, "or-nemotron-550b", OR_URL, "nvidia/nemotron-3-ultra-550b-a55b:free", 11000, null, true);
+    pushPool("nv", nvKeys, "nemotron-550b", NV_URL, "nvidia/nemotron-3-ultra-550b-a55b", 9500);
+    pushPool("nv", nvKeys, "mistral-large-4-1t", NV_URL, "mistralai/mistral-large-4-1t-a52b", 8000);
+    pushPool("eh", ehKeys, "eh-gpt-4.1", EH_URL, "gpt-4.1", 7500);
     pushPool("gm", gmKeys, "gemini-3-flash", GM_URL, "gemini-3-flash-preview", 9000);
     pushPool("zai", zaiKeys, "zai-glm-4.7-flash", ZAI_URL, "glm-4.7-flash", 9000, { thinking: { type: "disabled" } });
     pushPool("sb", sbKeys, "samba-gemma-4-31b", SB_URL, "gemma-4-31B-it", 9000);
-    pushPool("or", orKeys, "or-muse-ember-1.1", OR_URL, "meta/muse-ember-1.1:free", 9000);
+    pushPool("or", orKeys, "or-muse-ember-1.1", OR_URL, "meta/muse-ember-1.1:free", 9000, null, true);
   } else if (role === "DEEP_ANALYST") {
-    pushPool("ct_paid", ctKeys, "claude-opus-5.5", CT_URL, "anthropic/claude-opus-5.5", 10000, null, true);
-    pushPool("ct_paid", ctKeys, "gpt-6.1-sol", CT_URL, "openai/gpt-6.1-sol", 9000, null, true);
-    pushPool("ct_paid", ctKeys, "claude-sonnet-5.5", CT_URL, "anthropic/claude-sonnet-5.5", 9000, null, true);
-    pushPool("nv", nvKeys, "nemotron-550b", NV_URL, "nvidia/nemotron-3-ultra-550b-a55b", 10000);
+    pushPool("ct_paid", ctKeys, "claude-opus-5.5", CT_URL, "anthropic/claude-opus-5.5", 6000, null, true);
+    pushPool("ct_paid", ctKeys, "claude-sonnet-5.5", CT_URL, "anthropic/claude-sonnet-5.5", 6000, null, true);
+    pushPool("ct_paid", ctKeys, "gpt-6.1-sol", CT_URL, "openai/gpt-6.1-sol", 6000, null, true);
+    pushPool("gq", gqKeys, "groq-120b", GQ_URL, "openai/gpt-oss-120b", 9500);
+    pushPool("ct_free", ctKeys, "ct-claude-haiku-5.5", CT_URL, "anthropic/claude-haiku-5.5", 8000);
+    pushPool("or", orKeys, "or-nemotron-550b", OR_URL, "nvidia/nemotron-3-ultra-550b-a55b:free", 11000, null, true);
+    pushPool("nv", nvKeys, "nemotron-550b", NV_URL, "nvidia/nemotron-3-ultra-550b-a55b", 9500);
     pushPool("nv", nvKeys, "step-5-preview", NV_URL, "stepfun-ai/step-5-preview", 8500);
-    pushPool("eh", ehKeys, "eh-gpt-4.1", EH_URL, "gpt-4.1", 9000);
+    pushPool("eh", ehKeys, "eh-gpt-4.1", EH_URL, "gpt-4.1", 7500);
     pushPool("ct_free", ctKeys, "ct-gemini-3.8-flash", CT_URL, "google/gemini-3.8-flash", 9000);
     pushPool("ct_free", ctKeys, "ct-deepseek-v4-flash", CT_URL, "deepseek/deepseek-v4-flash", 8000);
     pushPool("uno", unoKeys, "uno-gemini-3.6-flash", UNO_URL, "gemini-3.6-flash:free", 10000);
     pushPool("gm", gmKeys, "gemini-3-flash", GM_URL, "gemini-3-flash-preview", 9000);
     pushPool("zai", zaiKeys, "zai-glm-4.7-flash", ZAI_URL, "glm-4.7-flash", 9000, { thinking: { type: "disabled" } });
-    pushPool("gq", gqKeys, "groq-120b", GQ_URL, "openai/gpt-oss-120b", 8000);
     pushPool("sb", sbKeys, "samba-gemma-4-31b", SB_URL, "gemma-4-31B-it", 9000);
   } else if (role === "VOID_STRIKER") {
     pushPool("gq", gqKeys, "groq-qwen38-27b", GQ_URL, "qwen/qwen3.8-27b", 7000);
@@ -333,7 +335,7 @@ async function callAgentOnce(agent, messages, temperature = 0.7, maxTokens = 819
       signal: ctrl.signal,
     });
     if (!r.ok) {
-      if ((r.status === 402 || r.status === 429) && agent.vault) {
+      if ((r.status === 400 || r.status === 402 || r.status === 429) && agent.vault) {
         const coolMs = r.status === 402 || agent.vault.startsWith("oc_") ? 300000 : 60000;
         tripVaultCooldown(agent.vault, coolMs);
       }
@@ -452,12 +454,66 @@ export default {
       }
     }
 
+    // Live Capacity & Vault Limits Endpoint (v16)
+    if (request.method === "GET" && url.pathname === "/v1/limits") {
+      const ctKeys = splitKeys(env.CANTRUST_API_KEY);
+      const gqKeys = splitKeys(env.GROQ_API_KEY);
+      const nvKeys = splitKeys(env.NVIDIA_API_KEY);
+      const guestNvKeys = splitKeys(env.GUEST_NVIDIA_API_KEY);
+      const orKeys = splitKeys(env.OPENROUTER_API_KEY);
+      const ehKeys = splitKeys(env.ELECTRONHUB_API_KEY);
+      const rwKeys = splitKeys(env.ROUTEWAY_API_KEY);
+      const gmKeys = splitKeys(env.GEMINI_API_KEY);
+      const zaiKeys = splitKeys(env.ZAI_API_KEY);
+      const sbKeys = splitKeys(env.SAMBANOVA_API_KEY);
+      const unoKeys = splitKeys(env.UNOROUTER_API_KEY);
+      const blKeys = splitKeys(env.BAZAARLINK_API_KEY);
+      const ocKeys = splitKeys(env.OPENCODE_API_KEY);
+      const now = Date.now();
+      const coolingVaults = [];
+      for (const [vid, until] of vaultCooldownUntil.entries()) {
+        if (now < until) coolingVaults.push(vid);
+      }
+      const extraKeys = gmKeys.length + zaiKeys.length + sbKeys.length + unoKeys.length + blKeys.length;
+      const totalKeySlots =
+        ctKeys.length + gqKeys.length + nvKeys.length + guestNvKeys.length + orKeys.length +
+        ehKeys.length + rwKeys.length + extraKeys + ocKeys.length + (env.AI ? 1 : 0) + (env.TAVILY_API_KEY ? 1 : 0);
+      return new Response(
+        JSON.stringify({
+          ok: true,
+          version: "v16",
+          tier,
+          vip: isVip,
+          total_key_slots: totalKeySlots,
+          cooling_vaults: coolingVaults,
+          guest_rate_limit: "30 istek/dk (sohbet) · 4 görsel/10dk",
+          vip_rate_limit: "Sınırsız (VIP kasa kilidi açık)",
+          coding_stack: isVip
+            ? "Opus/Sonnet 5.5 (kredi varsa) -> Groq 120B (0.9s) -> Claude Haiku 5.5 -> Qwen 3.8 27B -> OR 550B (x4) -> NVIDIA 550B/1T"
+            : "Haiku 5.5 -> Guest 550B -> Qwen 3.8 27B -> Gemini Lite -> GPT-4.1 (x3) -> OR 550B (x4) -> CF Llama 70B",
+          vaults: [
+            { id: "cantrust", name: "CanTrust (Claude/DeepSeek)", keys: ctKeys.length, limit: "VIP kredi + 0-maliyet Haiku/DSv4", tier: "vip+free" },
+            { id: "openrouter", name: "OpenRouter (550B + Muse)", keys: orKeys.length, limit: `${orKeys.length * 50} ücretsiz istek/gün`, tier: "free" },
+            { id: "groq", name: "Groq (Qwen 27B + 120B + Whisper)", keys: gqKeys.length, limit: `~${(gqKeys.length * 14400).toLocaleString("en-US")} istek/gün (0.2s)`, tier: "free" },
+            { id: "nvidia_vip", name: "NVIDIA NIM VIP (1T/550B/120B VL)", keys: nvKeys.length, limit: "VIP yüksek kota", tier: "vip" },
+            { id: "nvidia_guest", name: "NVIDIA NIM Misafir (550B/1T)", keys: guestNvKeys.length, limit: "İzole ücretsiz kasa", tier: "free" },
+            { id: "electronhub", name: "ElectronHub (GPT-4.1/4o)", keys: ehKeys.length, limit: `${ehKeys.length} anahtar rotasyon`, tier: "free" },
+            { id: "routeway", name: "Routeway (Gemma 4 26B)", keys: rwKeys.length, limit: `${rwKeys.length * 200} istek/gün`, tier: "free" },
+            { id: "cf_ai", name: "Cloudflare Workers AI (FLUX.1 + Llama 70B)", keys: env.AI ? 1 : 0, limit: "10.000 nöron/gün", tier: "free" },
+            { id: "extra", name: "Gemini + Z.AI + SambaNova + Uno + Bazaar", keys: extraKeys, limit: "5 ek ücretsiz yedek kasa", tier: "free" },
+            { id: "opencode", name: "OpenCode Zen (Standby)", keys: ocKeys.length, limit: "Yedek (şu an 429 kotası)", tier: "standby" },
+          ],
+        }),
+        { headers: { ...CORS_HEADERS, "Content-Type": "application/json", "X-Aegis-Tier": tier } }
+      );
+    }
+
     // Health & Active Specialist Roster
     if (url.pathname === "/health" || request.method === "GET") {
       return new Response(
         JSON.stringify({
           ok: true,
-          service: "A.E.G.I.S. Super-Brain v15 (Serbest Sohbet + KV Cloud Sync + FLUX.1 + Standby OpenCode)",
+          service: "A.E.G.I.S. Super-Brain v16 (4x OpenRouter 550B + Live Limits API + Serbest Sohbet + KV Sync + FLUX.1)",
           vip_lock_enabled: Boolean(String(env.AEGIS_VIP_KEY || "").trim()),
           caller_tier: tier,
           agents: {
@@ -816,7 +872,7 @@ export default {
               });
               clearTimeout(tid);
               if (!r.ok) {
-                if ((r.status === 402 || r.status === 429) && ag.vault) {
+                if ((r.status === 400 || r.status === 402 || r.status === 429) && ag.vault) {
                   const coolMs = r.status === 402 || ag.vault.startsWith("oc_") ? 300000 : 60000;
                   tripVaultCooldown(ag.vault, coolMs);
                 }
