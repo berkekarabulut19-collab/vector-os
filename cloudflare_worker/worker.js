@@ -249,7 +249,7 @@ function buildAgentRoster(role, env, isVip = false) {
   }
 
   // VIP Tier: RIOT's unlocked phone + PC — premium & heavy models prioritized at #1!
-  const ctPaidKeys = ctKeys.slice(0, 2);
+  const ctPaidKeys = ctKeys.slice(0, 3);
   if (role === "CODE_ARCHITECT") {
     pushPool("ct_paid", ctPaidKeys, "claude-opus-5.5", CT_URL, "anthropic/claude-opus-5.5", 14000, null, true);
     pushPool("ct_paid", ctPaidKeys, "claude-sonnet-5.5", CT_URL, "anthropic/claude-sonnet-5.5", 12000, null, true);
@@ -490,10 +490,10 @@ export default {
           guest_rate_limit: "30 istek/dk (sohbet) · 8 görsel/10dk",
           vip_rate_limit: "Sınırsız (VIP kasa kilidi açık)",
           coding_stack: isVip
-            ? "2x Opus/Sonnet 5.5 -> Groq 120B (0.9s) -> 3x Haiku 5.5 -> Qwen 3.8 27B -> 4x OR 550B"
-            : "3x Haiku 5.5 -> Guest 550B -> Qwen 3.8 27B -> Gemini Lite -> GPT-4.1 (x3) -> OR 550B (x4) -> CF Llama 70B",
+            ? "3x Opus/Sonnet 5.5 -> Groq 120B (0.9s) -> 4x Haiku 5.5 -> Qwen 3.8 27B -> 4x OR 550B"
+            : "4x Haiku 5.5 -> Guest 550B -> Qwen 3.8 27B -> Gemini Lite -> GPT-4.1 (x3) -> OR 550B (x4) -> CF Llama 70B",
           vaults: [
-            { id: "cantrust", name: "CanTrust (Claude/DeepSeek)", keys: ctKeys.length, limit: "2x VIP Opus/Sonnet/GPT-6.1 + 3x 0-maliyet Haiku/DSv4", tier: "vip+free" },
+            { id: "cantrust", name: "CanTrust (Claude/DeepSeek)", keys: ctKeys.length, limit: "3x VIP Opus/Sonnet/GPT-6.1 + 4x 0-maliyet Haiku/DSv4", tier: "vip+free" },
             { id: "openrouter", name: "OpenRouter (550B + Muse)", keys: orKeys.length, limit: `${orKeys.length * 50} ücretsiz istek/gün`, tier: "free" },
             { id: "groq", name: "Groq (Qwen 27B + 120B + Whisper)", keys: gqKeys.length, limit: `~${(gqKeys.length * 14400).toLocaleString("en-US")} istek/gün (0.2s)`, tier: "free" },
             { id: "nvidia_vip", name: "NVIDIA NIM VIP (1T/550B/120B VL)", keys: nvKeys.length, limit: "VIP yüksek kota", tier: "vip" },
@@ -514,7 +514,7 @@ export default {
       return new Response(
         JSON.stringify({
           ok: true,
-          service: "A.E.G.I.S. Super-Brain v17 (2x Funded Opus/Sonnet 5.5 + 3-Engine Free Image Studio + 4x OR 550B + KV Sync)",
+          service: "A.E.G.I.S. Super-Brain v17.1 (3x Funded Opus/Sonnet 5.5 + 2x SambaNova + 4x OR 550B + 3-Engine Free Image + KV Sync)",
           vip_lock_enabled: Boolean(String(env.AEGIS_VIP_KEY || "").trim()),
           caller_tier: tier,
           agents: {
