@@ -1204,17 +1204,22 @@ export default function DesktopHUD({
                   </button>
                   <textarea
                     rows={1}
-                    className="hud-input"
-                    style={{ flex: 1, border: "none", background: "transparent", resize: "none", padding: "6px 4px", fontSize: 12.5, maxHeight: 120 }}
-                    placeholder={urlReading ? "Sayfa okunuyor..." : "VECTOR-APEX MOTOR'a yaz, /blender, /oyun veya /oku..."}
+                    className="no-scrollbar"
+                    style={{ flex: 1, border: "none", outline: "none", background: "transparent", color: "#f8fafc", resize: "none", padding: "6px 6px", fontSize: 13, lineHeight: 1.45, maxHeight: 120, overflowY: "auto", fontFamily: "inherit" }}
+                    placeholder={urlReading ? "Sayfa okunuyor..." : "VECTOR-APEX MOTOR'a sor..."}
                     value={drawerChatInput}
-                    onChange={(e) => setDrawerChatInput(e.target.value)}
+                    onChange={(e) => {
+                      setDrawerChatInput(e.target.value);
+                      e.target.style.height = "auto";
+                      e.target.style.height = `${Math.min(e.target.scrollHeight, 120)}px`;
+                    }}
                     onKeyDown={(e) => {
                       if (e.key === "Enter" && !e.shiftKey) {
                         e.preventDefault();
                         if (drawerChatInput.trim() && !urlReading) {
                           sendWithSelectedModel(drawerChatInput.trim());
                           setDrawerChatInput("");
+                          e.currentTarget.style.height = "auto";
                         }
                       }
                     }}

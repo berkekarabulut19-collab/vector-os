@@ -24,6 +24,10 @@ import {
   ThumbsUp,
   ThumbsDown,
   SlidersHorizontal,
+  Box,
+  Gamepad2,
+  Code2,
+  Globe,
 } from "lucide-react";
 import { getStoredToken, saveAndOpenProjectOnPc } from "../api.js";
 
@@ -520,12 +524,10 @@ function ThinkingBubble() {
 }
 
 const STARTER_CARDS = [
-  { icon: "🧊", title: "Blender'da Kodsuz 3D Yap", sub: "2K PBR + Mocap + .blend", prompt: "/blender Siberpunk zırhlı savaşçı, yürüyüş animasyonlu, karanlık sinema stüdyosu" },
-  { icon: "🏎️", title: "3D Oyun İnşa Et", sub: "Otonom çok-turlu Three.js", prompt: "/oyun Gece yağmurlu şehirde neon ışıklar altında yüksek hızlı 3D araba yarışı" },
-  { icon: "🧠", title: "Derin Mimari & Kod", sub: "VECTOR-APEX MAX 16K", prompt: "/derin Sıfırdan modern, yüksek performanslı bir uygulama mimarisi ve tam çalışan kodu yaz" },
-  { icon: "🌐", title: "Canlı Web Sayfası Oku", sub: "Anlık özet & analiz", prompt: "/oku https://github.com/berkekarabulut19-collab/vector-os" },
-  { icon: "🎨", title: "Fotogerçekçi Görsel Çiz", sub: "8K Stüdyo Render", prompt: "Görsel çiz: Yağmurlu Alp geçidinde metalik kırmızı süper spor araba, sinematik 8K" },
-  { icon: "⚡", title: "PC Performans Teşhisi", sub: "CPU / RAM / Ping Boost", prompt: "Sistem durumumu ve FPS performansımı detaylı analiz et" },
+  { Icon: Box, title: "Blender 3D Yap", prompt: "/blender Siberpunk zırhlı savaşçı, yürüyüş animasyonlu, karanlık sinema stüdyosu" },
+  { Icon: Gamepad2, title: "3D Oyun Üret", prompt: "/oyun Gece yağmurlu şehirde neon ışıklar altında 3D araba yarışı" },
+  { Icon: Code2, title: "Kod & Mimari", prompt: "/derin Modern, yüksek performanslı tam çalışan kod mimarisi yaz" },
+  { Icon: Globe, title: "Web Sayfası Oku", prompt: "/oku https://github.com/berkekarabulut19-collab/vector-os" },
 ];
 
 const CommandFeed = React.memo(function CommandFeed({
@@ -692,56 +694,55 @@ const CommandFeed = React.memo(function CommandFeed({
         }}
       >
         {messages.length === 0 && !isThinking && (
-          <div style={{ margin: "auto 0", display: "flex", flexDirection: "column", alignItems: "center", gap: 16, padding: "14px 6px" }}>
-            <div style={{ textAlign: "center", display: "flex", flexDirection: "column", alignItems: "center", gap: 6 }}>
+          <div style={{ margin: "auto 0", display: "flex", flexDirection: "column", alignItems: "center", gap: 18, padding: "20px 8px" }}>
+            <div style={{ textAlign: "center", display: "flex", flexDirection: "column", alignItems: "center", gap: 8 }}>
               <div
                 style={{
-                  width: 48,
-                  height: 48,
-                  borderRadius: 16,
-                  background: "linear-gradient(135deg, rgba(14,165,233,0.28), rgba(99,102,241,0.28))",
-                  border: "1px solid rgba(56, 189, 248, 0.55)",
+                  width: 44,
+                  height: 44,
+                  borderRadius: 14,
+                  background: "rgba(56, 189, 248, 0.12)",
+                  border: "1px solid rgba(56, 189, 248, 0.35)",
                   display: "flex",
                   alignItems: "center",
                   justifyContent: "center",
-                  boxShadow: "0 0 28px rgba(56, 189, 248, 0.22)",
                 }}
               >
-                <Sparkles size={22} color="#38bdf8" />
+                <Sparkles size={20} color="#38bdf8" />
               </div>
-              <div style={{ fontSize: 18, fontWeight: 800, color: "#f8fafc", letterSpacing: "0.02em" }}>
-                VECTOR-APEX MOTOR
+              <div style={{ fontSize: 19, fontWeight: 700, color: "#f8fafc", letterSpacing: "-0.01em" }}>
+                Ne inşa edelim?
               </div>
-              <div style={{ fontSize: 12, color: "#94a3b8", maxWidth: 360 }}>
-                Kodsuz Blender 3D, oynanabilir oyunlar, tam kod mimarisi, görsel analiz ve sınırsız sohbet için hazır.
+              <div style={{ fontSize: 12, color: "#64748b" }}>
+                VECTOR-APEX MOTOR hazır
               </div>
             </div>
 
             {onQuickPrompt && (
-              <div style={{ width: "100%", display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(150px, 1fr))", gap: 8 }}>
-                {STARTER_CARDS.map((card) => (
+              <div style={{ width: "100%", maxWidth: 360, display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
+                {STARTER_CARDS.map(({ Icon, title, prompt }) => (
                   <button
-                    key={card.title}
+                    key={title}
                     type="button"
-                    onClick={() => onQuickPrompt(card.prompt)}
+                    onClick={() => onQuickPrompt(prompt)}
                     style={{
-                      textAlign: "left",
-                      padding: "10px 11px",
-                      borderRadius: 13,
-                      border: "1px solid rgba(148, 163, 184, 0.22)",
-                      background: "rgba(10, 18, 32, 0.72)",
+                      display: "flex",
+                      alignItems: "center",
+                      gap: 8,
+                      padding: "10px 12px",
+                      borderRadius: 12,
+                      border: "1px solid rgba(148, 163, 184, 0.16)",
+                      background: "rgba(15, 23, 42, 0.45)",
                       color: "#e2e8f0",
                       cursor: "pointer",
-                      display: "flex",
-                      flexDirection: "column",
-                      gap: 3,
+                      fontSize: 12,
+                      fontWeight: 600,
+                      textAlign: "left",
                       transition: "border-color 0.15s ease, background 0.15s ease",
                     }}
                   >
-                    <div style={{ fontSize: 13.5, fontWeight: 700, color: "#f8fafc" }}>
-                      {card.icon} {card.title}
-                    </div>
-                    <div style={{ fontSize: 10.5, color: "#94a3b8" }}>{card.sub}</div>
+                    <Icon size={14} color="#38bdf8" style={{ flexShrink: 0 }} />
+                    <span style={{ whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{title}</span>
                   </button>
                 ))}
               </div>

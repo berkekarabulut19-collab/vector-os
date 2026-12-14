@@ -283,16 +283,60 @@ body.chip-emp {
 .scroll-thin {
   overflow-y: auto;
   scrollbar-width: thin;
-  scrollbar-color: var(--border-hud) transparent;
+  scrollbar-color: rgba(56, 189, 248, 0.25) transparent;
 }
 
 .scroll-thin::-webkit-scrollbar {
-  width: 5px;
+  width: 4px;
+  height: 4px;
+}
+
+.scroll-thin::-webkit-scrollbar-track {
+  background: transparent;
 }
 
 .scroll-thin::-webkit-scrollbar-thumb {
-  background: var(--border-hud);
-  border-radius: 2px;
+  background: rgba(56, 189, 248, 0.28);
+  border-radius: 99px;
+}
+
+.no-scrollbar {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+  width: 0;
+  height: 0;
+}
+
+* {
+  scrollbar-width: thin;
+  scrollbar-color: rgba(56, 189, 248, 0.22) transparent;
+}
+
+*::-webkit-scrollbar {
+  width: 4px;
+  height: 4px;
+}
+
+*::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+*::-webkit-scrollbar-thumb {
+  background: rgba(56, 189, 248, 0.24);
+  border-radius: 99px;
+}
+
+.apex-composer {
+  transition: border-color 0.18s ease, box-shadow 0.18s ease;
+}
+
+.apex-composer:focus-within {
+  border-color: rgba(56, 189, 248, 0.65) !important;
+  box-shadow: 0 0 0 2px rgba(56, 189, 248, 0.14), 0 8px 28px rgba(0, 0, 0, 0.45);
 }
 
 .pulse-dot {

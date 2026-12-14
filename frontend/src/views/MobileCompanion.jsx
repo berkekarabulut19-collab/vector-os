@@ -40,6 +40,7 @@ import {
   Trash2,
   Download,
   Sparkles,
+  ArrowUp,
 } from "lucide-react";
 import JarvisCoreCanvas from "../components/JarvisCoreCanvas.jsx";
 import LiveVoiceWave from "../components/LiveVoiceWave.jsx";
@@ -130,6 +131,7 @@ export default function MobileCompanion({
   const [volume, setVolume] = useState(50);
   const [toast, setToast] = useState("");
   const chatFileRef = useRef(null);
+  const mobileInputRef = useRef(null);
   const [freeChat, setFreeChat] = useState(() => isFreeChatMode());
   const [analyzingFile, setAnalyzingFile] = useState(false);
   const [studioMode, setStudioMode] = useState("code");
@@ -217,11 +219,18 @@ export default function MobileCompanion({
     setTimeout(() => setToast(""), 2400);
   };
 
+  const autoGrowMobileInput = (el) => {
+    if (!el) return;
+    el.style.height = "auto";
+    el.style.height = `${Math.min(el.scrollHeight, 116)}px`;
+  };
+
   const sendMobileChatPrompt = (raw) => {
     const clean = String(raw || "").trim();
     if (!clean) return;
     const tagged = clean.startsWith("/") ? clean : applySelectedModelTag(clean, selectedModel, deepThink);
     onSendCommand(tagged, "mobile");
+    if (mobileInputRef.current) mobileInputRef.current.style.height = "auto";
   };
 
   const handleSubmit = (e) => {
@@ -1065,58 +1074,13 @@ export default function MobileCompanion({
               </button>
             </div>
 
-            {/* Compact Mode Pills Row: Deep Think + Free Mode + Quick Slash Chips */}
-            <div style={{ display: "flex", alignItems: "center", gap: 5, overflowX: "auto", flexShrink: 0, paddingBottom: 1 }}>
-              <button
-                type="button"
-                className={`hud-btn ${deepThink ? "active" : ""}`}
-                style={{ padding: "3px 9px", fontSize: 10, borderRadius: 999, whiteSpace: "nowrap", flexShrink: 0, display: "inline-flex", alignItems: "center", gap: 4 }}
-                onClick={() => {
-                  buzz();
-                  const next = !deepThink;
-                  setDeepThink(next);
-                  setDeepThinkEnabled(next);
-                  notify(next ? "Derin Düşünme AÇIK" : "Derin Düşünme kapalı");
-                }}
-              >
-                <Brain size={11} /> {deepThink ? "Derin AÇIK" : "Derin"}
-              </button>
-              <button
-                type="button"
-                className={`hud-btn ${freeChat ? "ultron" : ""}`}
-                style={{ padding: "3px 9px", fontSize: 10, borderRadius: 999, whiteSpace: "nowrap", flexShrink: 0, display: "inline-flex", alignItems: "center", gap: 4 }}
-                onClick={() => {
-                  buzz();
-                  const next = !freeChat;
-                  setFreeChat(next);
-                  setFreeChatMode(next);
-                  notify(next ? "Serbest Sohbet AÇIK" : "Standart Motor Modu");
-                }}
-              >
-                <Flame size={11} /> {freeChat ? "Serbest ON" : "Serbest"}
-              </button>
-              {[
-                { lbl: "🧊 /blender", fill: "/blender " },
-                { lbl: "🎮 /oyun", fill: "/oyun " },
-                { lbl: "🧬 /3d", fill: "/3d " },
-                { lbl: "🌐 /oku", fill: "/oku https://" },
-              ].map((sc) => (
-                <button
-                  key={sc.lbl}
-                  type="button"
-                  className="hud-btn"
-                  style={{ padding: "3px 8px", fontSize: 10, borderRadius: 999, whiteSpace: "nowrap", flexShrink: 0 }}
-                  onClick={() => { buzz(); setInput(sc.fill); }}
-                >
-                  {sc.lbl}
-                </button>
-              ))}
-              {analyzingFile && (
-                <span className="hud-badge ok" style={{ fontSize: 9.5, padding: "2px 8px", borderRadius: 999, whiteSpace: "nowrap" }}>
-                  📷 Vision inceliyor...
+            {analyzingFile && (
+              <div style={{ display: "flex", justifyContent: "center", flexShrink: 0 }}>
+                <span className="hud-badge ok" style={{ fontSize: 10, padding: "3px 10px", borderRadius: 999 }}>
+                  Vision görseli inceliyor...
                 </span>
-              )}
-            </div>
+              </div>
+            )}
 
             {/* Slide-Over Chat Threads Sidebar (ChatGPT Mobile Drawer) */}
             {threadsOpen && (
@@ -1216,18 +1180,21 @@ export default function MobileCompanion({
               />
             </div>
 
-            {/* Live Slash Command Autocomplete Bar */}
+            {/* Live Slash Command Autocomplete Bar (no scrollbar) */}
             {input.startsWith("/") && (
-              <div style={{ display: "flex", gap: 5, overflowX: "auto", padding: "4px 2px", flexShrink: 0 }}>
+              <div className="no-scrollbar" style={{ display: "flex", gap: 5, overflowX: "auto", padding: "2px 0", flexShrink: 0 }}>
                 {CHAT_SLASH_COMMANDS.filter((c) => c.label.startsWith(input.split(" ")[0].toLowerCase())).map((c) => (
                   <button
                     key={c.label}
                     type="button"
                     className="hud-btn active"
-                    style={{ padding: "4px 9px", fontSize: 10, borderRadius: 999, whiteSpace: "nowrap", flexShrink: 0 }}
-                    onClick={() => setInput(c.cmd)}
+                    style={{ padding: "4px 10px", fontSize: 10.5, borderRadius: 999, whiteSpace: "nowrap", flexShrink: 0 }}
+                    onClick={() => {
+                      setInput(c.cmd);
+                      mobileInputRef.current?.focus();
+                    }}
                   >
-                    {c.label} · {c.desc.slice(0, 22)}
+                    {c.label} · {c.desc.slice(0, 24)}
                   </button>
                 ))}
               </div>
@@ -1235,15 +1202,16 @@ export default function MobileCompanion({
 
             <form
               onSubmit={handleSubmit}
+              className="apex-composer"
               style={{
                 display: "flex",
+                flexDirection: "column",
                 gap: 6,
                 flexShrink: 0,
-                alignItems: "flex-end",
-                padding: "6px 8px",
-                borderRadius: 20,
-                background: "rgba(8, 16, 30, 0.94)",
-                border: "1px solid rgba(56, 189, 248, 0.36)",
+                padding: "9px 11px 8px",
+                borderRadius: 22,
+                background: "rgba(9, 17, 31, 0.95)",
+                border: "1px solid rgba(148, 163, 184, 0.24)",
               }}
             >
               <input
@@ -1356,32 +1324,31 @@ export default function MobileCompanion({
                   reader.readAsText(file);
                 }}
               />
-              <button
-                type="button"
-                className="hud-btn"
-                style={{ padding: "0 9px", height: 36, borderRadius: 999, flexShrink: 0 }}
-                title="Görsel, PDF veya Kod Ekle"
-                onClick={() => chatFileRef.current?.click()}
-              >
-                <Paperclip size={14} />
-              </button>
               <textarea
+                ref={mobileInputRef}
                 rows={1}
-                className="hud-input"
+                className="no-scrollbar"
                 style={{
-                  flex: 1,
+                  width: "100%",
                   resize: "none",
                   border: "none",
+                  outline: "none",
                   background: "transparent",
-                  padding: "8px 4px",
-                  fontSize: 13.5,
-                  lineHeight: 1.35,
-                  maxHeight: 110,
+                  color: "#f8fafc",
+                  padding: "2px 4px",
+                  fontSize: 14,
+                  lineHeight: 1.45,
+                  minHeight: 24,
+                  maxHeight: 116,
                   overflowY: "auto",
+                  fontFamily: "inherit",
                 }}
-                placeholder={`VECTOR-APEX MOTOR'a yaz veya /blender...`}
+                placeholder="VECTOR-APEX MOTOR'a sor..."
                 value={input}
-                onChange={(e) => setInput(e.target.value)}
+                onChange={(e) => {
+                  setInput(e.target.value);
+                  autoGrowMobileInput(e.target);
+                }}
                 onKeyDown={(e) => {
                   if (e.key === "Enter" && !e.shiftKey) {
                     e.preventDefault();
@@ -1392,18 +1359,89 @@ export default function MobileCompanion({
                   }
                 }}
               />
-              <button
-                type="button"
-                className={`hud-btn ${isListeningNow ? "active" : ""}`}
-                style={{ padding: "0 9px", height: 36, borderRadius: 999, flexShrink: 0 }}
-                onClick={handleMobileVoiceClick}
-                title="Sesle Konuş"
-              >
-                {isListeningNow ? <Mic size={14} /> : <MicOff size={14} />}
-              </button>
-              <button type="submit" className="hud-btn active" style={{ padding: "0 13px", height: 36, borderRadius: 999, flexShrink: 0 }}>
-                <Send size={14} />
-              </button>
+              <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 6 }}>
+                <div className="no-scrollbar" style={{ display: "flex", alignItems: "center", gap: 5, overflowX: "auto" }}>
+                  <button
+                    type="button"
+                    className="hud-btn"
+                    style={{ width: 30, height: 30, padding: 0, borderRadius: "50%", justifyContent: "center", flexShrink: 0 }}
+                    title="Görsel, PDF veya Kod Ekle"
+                    onClick={() => chatFileRef.current?.click()}
+                  >
+                    <Paperclip size={13} />
+                  </button>
+                  <button
+                    type="button"
+                    className={`hud-btn ${deepThink ? "active" : ""}`}
+                    style={{ height: 28, padding: "0 9px", fontSize: 10.5, borderRadius: 999, flexShrink: 0 }}
+                    onClick={() => {
+                      buzz();
+                      const next = !deepThink;
+                      setDeepThink(next);
+                      setDeepThinkEnabled(next);
+                    }}
+                  >
+                    <Brain size={11} /> Derin
+                  </button>
+                  <button
+                    type="button"
+                    className={`hud-btn ${freeChat ? "ultron" : ""}`}
+                    style={{ height: 28, padding: "0 9px", fontSize: 10.5, borderRadius: 999, flexShrink: 0 }}
+                    onClick={() => {
+                      buzz();
+                      const next = !freeChat;
+                      setFreeChat(next);
+                      setFreeChatMode(next);
+                    }}
+                  >
+                    <Flame size={11} /> Serbest
+                  </button>
+                  <button
+                    type="button"
+                    className={`hud-btn ${input.startsWith("/") ? "active" : ""}`}
+                    style={{ height: 28, padding: "0 9px", fontSize: 10.5, borderRadius: 999, flexShrink: 0 }}
+                    onClick={() => {
+                      buzz();
+                      setInput(input.startsWith("/") ? "" : "/");
+                      mobileInputRef.current?.focus();
+                    }}
+                    title="Hızlı Komutlar (/blender, /oyun, /3d, /oku)"
+                  >
+                    / Komut
+                  </button>
+                </div>
+                <div style={{ display: "flex", alignItems: "center", gap: 6, flexShrink: 0 }}>
+                  <button
+                    type="button"
+                    className={`hud-btn ${isListeningNow ? "active" : ""}`}
+                    style={{ width: 32, height: 32, padding: 0, borderRadius: "50%", justifyContent: "center" }}
+                    onClick={handleMobileVoiceClick}
+                    title="Sesle Konuş"
+                  >
+                    {isListeningNow ? <Mic size={14} /> : <MicOff size={14} />}
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={!input.trim()}
+                    style={{
+                      width: 34,
+                      height: 34,
+                      borderRadius: "50%",
+                      border: "none",
+                      background: input.trim() ? "linear-gradient(135deg, #06b6d4, #2563eb)" : "rgba(148, 163, 184, 0.16)",
+                      color: input.trim() ? "#fff" : "#64748b",
+                      display: "flex",
+                      alignItems: "center",
+                      justifyContent: "center",
+                      cursor: input.trim() ? "pointer" : "default",
+                      transition: "all 0.16s ease",
+                    }}
+                    title="Gönder"
+                  >
+                    <ArrowUp size={16} strokeWidth={2.5} />
+                  </button>
+                </div>
+              </div>
             </form>
           </div>
         )}

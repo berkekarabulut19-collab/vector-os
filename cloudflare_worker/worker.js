@@ -260,10 +260,23 @@ function resolveUnifiedModelRole(requestedModel, messages, chip, isFreeChat = fa
   }
 
   let role = tagRole;
+  const lastUserTxt = String(cleanMessages.slice().reverse().find((m) => m?.role === "user")?.content || "").trim();
+  const isComplexAsk =
+    lastUserTxt.length > 140 ||
+    /\b(kod|code|script|html|three\.?js|blender|bpy|godot|unity|unreal|oyun|game|shader|mimari|algoritma|debug|hata|analiz|karşılaştır|plan|detaylı|python|c\+\+|rust|react|api)\b/i.test(
+      lastUserTxt
+    );
+
   if (!role) {
-    if (modelId === "vector-apex-max" || modelId === "vector-apex-3d" || modelId === "vector-apex-omni") {
+    if (modelId === "vector-apex-3d" || modelId === "vector-apex-omni") {
       role = "CLAUDE_EXPLICIT";
-      if (modelId === "vector-apex-max") deepThink = true;
+    } else if (modelId === "vector-apex-max") {
+      // Smart Speed+Power Turbo-Router: instant sub-0.3s response for casual short chat, full 16K Flagship for complex/deep asks!
+      if (deepThink || isComplexAsk) {
+        role = "CLAUDE_EXPLICIT";
+      } else {
+        role = "FAST_CONVERSATIONALIST";
+      }
     } else if (modelId === "vector-apex-code") role = "CODE_ARCHITECT";
     else if (modelId === "vector-apex-fast") role = "FAST_CONVERSATIONALIST";
     else if (modelId === "vector-apex-free") role = "FREE_CHAT";
