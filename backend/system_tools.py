@@ -1158,6 +1158,45 @@ async def execute_tool(name: str, args: dict[str, Any]) -> dict[str, Any]:
         return diagnose_pc_game_lag()
     if name == "boost_pc_game_performance":
         return boost_pc_game_performance(str(args.get("target_game", "")))
+    if name == "blender_astra_build":
+        from apex_blender_astra import start_blender_astra_job
+
+        return start_blender_astra_job(
+            prompt=str(args.get("prompt", "")),
+            max_rounds=int(args.get("rounds", 3) or 3),
+            use_neural_3d=bool(args.get("use_neural_3d", True)),
+            use_mocap=bool(args.get("use_mocap", True)),
+            tier_mode=str(args.get("tier_mode", "flagship")),
+            open_when_done=bool(args.get("open_when_done", True)),
+        )
+    if name == "omni_game_build":
+        from apex_omni_agent import start_omni_job
+
+        return start_omni_job(
+            prompt=str(args.get("prompt", "")),
+            genre=str(args.get("genre", "custom")),
+            max_rounds=int(args.get("rounds", 4) or 4),
+            tier_mode=str(args.get("tier_mode", "flagship")),
+            generate_3d_assets=bool(args.get("generate_3d_assets", False)),
+        )
+    if name == "generate_3d_asset":
+        from apex_multimodel_3d import generate_multimodel_3d_asset
+
+        return generate_multimodel_3d_asset(
+            prompt=str(args.get("prompt", "")),
+            mode=str(args.get("mode", "realistic_object")),
+            motion_prompt=str(args.get("motion_prompt", "walking forward")),
+        )
+    if name == "read_web_url":
+        target = str(args.get("url", "")).strip()
+        if not target.startswith(("http://", "https://")):
+            target = "https://" + target
+        try:
+            async with httpx.AsyncClient(timeout=18.0, follow_redirects=True) as hc:
+                r = await hc.get(f"https://r.jina.ai/{target}", headers={"User-Agent": "VECTOR-APEX-MOTOR/22"})
+            return {"ok": r.status_code < 400, "url": target, "content": r.text[:4500]}
+        except Exception as exc:
+            return {"ok": False, "url": target, "error": str(exc)}
     return {"ok": False, "error": f"Bilinmeyen araç: {name}"}
 
 

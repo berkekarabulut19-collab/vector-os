@@ -38,6 +38,12 @@ import {
   Box,
   Maximize2,
   Minimize2,
+  Plus,
+  History,
+  Brain,
+  Paperclip,
+  Pin,
+  Download,
 } from "lucide-react";
 import JarvisCoreCanvas from "../components/JarvisCoreCanvas.jsx";
 import TelemetryPanel from "../components/TelemetryPanel.jsx";
@@ -49,14 +55,18 @@ import PcControlCenter from "../components/PcControlCenter.jsx";
 import HudFocusCard from "../components/HudFocusCard.jsx";
 import VectorApexStudio from "../components/VectorApexStudio.jsx";
 import {
+  CHAT_SLASH_COMMANDS,
   MODEL_CHOICES,
+  analyzeCameraFrameWithGemini,
   apiFetch,
   applySelectedModelTag,
   executeDirectTool,
   getApiUrl,
   getSelectedUnifiedModel,
   getStoredToken,
+  isDeepThinkEnabled,
   readWebUrlMarkdown,
+  setDeepThinkEnabled,
   setSelectedUnifiedModel,
   voicePlayer,
 } from "../api.js";
@@ -110,6 +120,14 @@ export default function DesktopHUD({
   geminiLive,
   telemetry,
   messages,
+  threads = [],
+  activeThreadId = "",
+  onNewThread,
+  onSelectThread,
+  onDeleteThread,
+  onTogglePinThread,
+  onExportThread,
+  onAppendMessages,
   voice,
   tunnelInfo,
   onSendCommand,
@@ -119,7 +137,11 @@ export default function DesktopHUD({
   const [input, setInput] = useState("");
   const [drawerChatInput, setDrawerChatInput] = useState("");
   const [selectedModel, setSelectedModel] = useState(() => getSelectedUnifiedModel());
-  const [chatWide, setChatWide] = useState(false);
+  const [deepThink, setDeepThink] = useState(() => isDeepThinkEnabled());
+  const [chatWide, setChatWide] = useState(true);
+  const [showThreadList, setShowThreadList] = useState(false);
+  const [analyzingImg, setAnalyzingImg] = useState(false);
+  const desktopFileRef = useRef(null);
   const [urlReading, setUrlReading] = useState(false);
   const [volume, setVolume] = useState(50);
   const [drawer, setDrawer] = useState("none"); // none | tools | chat | pcscreen | phone | browser | studio3d
@@ -206,7 +228,8 @@ export default function DesktopHUD({
         onSendCommand(
           applySelectedModelTag(
             `Şu web sayfasının içeriğini Türkçe özetle ve önemli teknik noktaları çıkar (${okuMatch[1]}):\n\n${res.content}`,
-            selectedModel
+            selectedModel,
+            deepThink
           )
         );
       } else {
@@ -214,7 +237,7 @@ export default function DesktopHUD({
       }
       return;
     }
-    onSendCommand(applySelectedModelTag(clean, selectedModel));
+    onSendCommand(clean.startsWith("/") ? clean : applySelectedModelTag(clean, selectedModel, deepThink));
   };
 
   const handleModelChange = (nextId) => {
@@ -932,7 +955,7 @@ export default function DesktopHUD({
           </div>
         )}
 
-        {/* SLIDE-OVER PRO CHAT & CODE DRAWER */}
+        {/* SLIDE-OVER CHATGPT / CLAUDE PRO SPLIT-PANE CHAT WORKSPACE */}
         {drawer === "chat" && (
           <aside
             className="hud-panel"
@@ -941,24 +964,33 @@ export default function DesktopHUD({
               top: 12,
               right: 12,
               bottom: 12,
-              width: chatWide ? 700 : 440,
-              maxWidth: "94vw",
+              width: chatWide ? 860 : 480,
+              maxWidth: "96vw",
               padding: 14,
               display: "flex",
               flexDirection: "column",
               gap: 9,
               zIndex: 30,
               transition: "width 0.2s ease",
+              background: "rgba(5, 10, 20, 0.96)",
             }}
           >
-            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 6 }}>
+            {/* Top Bar: Threads Toggle + VECTOR-APEX MOTOR Selector + Deep Think + New Chat + Expand */}
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
               <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
-                <div className="hud-title">PRO SOHBET</div>
+                <button
+                  className={`hud-btn ${showThreadList ? "active" : ""}`}
+                  style={{ padding: "4px 8px", fontSize: 10 }}
+                  onClick={() => setShowThreadList((v) => !v)}
+                  title="Sohbet Geçmişi"
+                >
+                  <History size={12} /> {threads.length}
+                </button>
                 <select
                   className="hud-input mono"
                   value={selectedModel}
                   onChange={(e) => handleModelChange(e.target.value)}
-                  style={{ width: "auto", padding: "3px 6px", fontSize: 10, color: "var(--cyan)" }}
+                  style={{ width: "auto", padding: "4px 8px", fontSize: 10.5, fontWeight: 700, color: "#f8fafc", borderRadius: 999 }}
                 >
                   {MODEL_CHOICES.map((mc) => (
                     <option key={mc.id} value={mc.id}>
@@ -966,8 +998,28 @@ export default function DesktopHUD({
                     </option>
                   ))}
                 </select>
+                <button
+                  className={`hud-btn ${deepThink ? "active" : ""}`}
+                  style={{ padding: "4px 8px", fontSize: 10, borderRadius: 999 }}
+                  onClick={() => {
+                    const next = !deepThink;
+                    setDeepThink(next);
+                    setDeepThinkEnabled(next);
+                    flash(next ? "VECTOR-APEX Derin Düşünme AÇIK" : "Derin Düşünme kapalı");
+                  }}
+                >
+                  <Brain size={11} /> {deepThink ? "Derin ON" : "Derin"}
+                </button>
               </div>
               <div style={{ display: "flex", gap: 5 }}>
+                <button
+                  className="hud-btn active"
+                  style={{ padding: "4px 8px", fontSize: 10 }}
+                  onClick={() => { onNewThread?.(); flash("Yeni sohbet oluşturuldu"); }}
+                  title="Yeni Sohbet"
+                >
+                  <Plus size={12} /> Yeni
+                </button>
                 <button
                   className="hud-btn"
                   style={{ padding: "4px 7px", fontSize: 10 }}
@@ -976,8 +1028,8 @@ export default function DesktopHUD({
                 >
                   {chatWide ? <Minimize2 size={12} /> : <Maximize2 size={12} />}
                 </button>
-                <button className="hud-btn" style={{ padding: "4px 8px", fontSize: 10 }} onClick={onClearMemory}>
-                  <Trash2 size={12} /> Temizle
+                <button className="hud-btn" style={{ padding: "4px 8px", fontSize: 10 }} onClick={onClearMemory} title="Mevcut sohbeti temizle">
+                  <Trash2 size={12} />
                 </button>
                 <button className="hud-btn" style={{ padding: "4px 8px" }} onClick={() => setDrawer("none")}>
                   <X size={13} />
@@ -985,61 +1037,195 @@ export default function DesktopHUD({
               </div>
             </div>
 
-            {/* Quick Slash Prompt Chips */}
-            <div style={{ display: "flex", gap: 4, flexWrap: "wrap", flexShrink: 0 }}>
-              {[
-                { label: "[3d] Astra/Fable", fill: "[3d] " },
-                { label: "[kod] 0 TL", fill: "[kod] " },
-                { label: "/oku URL", fill: "/oku https://" },
-                { label: "Görsel Çiz", fill: "Görsel çiz: " },
-                { label: "Sistem Teşhisi", fill: "Sistem durumumu ve FPS performansımı analiz et" },
-              ].map((chipItem) => (
-                <button
-                  key={chipItem.label}
-                  type="button"
-                  className="hud-btn"
-                  style={{ padding: "2px 7px", fontSize: 9.5 }}
-                  onClick={() => setDrawerChatInput(chipItem.fill)}
+            {/* Split-Pane Body: Optional Left Threads Sidebar + Main Rich Markdown Feed */}
+            <div style={{ flex: 1, minHeight: 0, display: "flex", gap: 10 }}>
+              {(showThreadList || chatWide) && (
+                <div
+                  className="scroll-thin"
+                  style={{
+                    width: 205,
+                    flexShrink: 0,
+                    borderRight: "1px solid var(--border-hud)",
+                    paddingRight: 8,
+                    display: "flex",
+                    flexDirection: "column",
+                    gap: 5,
+                    overflowY: "auto",
+                  }}
                 >
-                  {chipItem.label}
-                </button>
-              ))}
+                  <div className="mono" style={{ fontSize: 9.5, color: "#64748b", letterSpacing: "0.12em", marginBottom: 2 }}>
+                    SOHBETLER ({threads.length})
+                  </div>
+                  {threads.map((t) => {
+                    const isCur = t.id === activeThreadId;
+                    return (
+                      <div
+                        key={t.id}
+                        style={{
+                          display: "flex",
+                          alignItems: "center",
+                          gap: 4,
+                          padding: "6px 7px",
+                          borderRadius: 8,
+                          border: isCur ? "1px solid var(--cyan)" : "1px solid transparent",
+                          background: isCur ? "rgba(14, 116, 144, 0.22)" : "rgba(255,255,255,0.025)",
+                        }}
+                      >
+                        <button
+                          type="button"
+                          onClick={() => onSelectThread?.(t.id)}
+                          style={{ flex: 1, textAlign: "left", background: "transparent", border: "none", color: "#e2e8f0", cursor: "pointer", minWidth: 0 }}
+                        >
+                          <div style={{ fontSize: 11, fontWeight: isCur ? 700 : 500, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
+                            {t.pinned ? "★ " : ""}{t.title || "Yeni Sohbet"}
+                          </div>
+                        </button>
+                        <button type="button" onClick={() => onTogglePinThread?.(t.id)} style={{ background: "transparent", border: "none", color: t.pinned ? "#fbbf24" : "#64748b", cursor: "pointer", padding: 1 }}>
+                          <Pin size={10} />
+                        </button>
+                        <button type="button" onClick={() => onExportThread?.(t.id)} style={{ background: "transparent", border: "none", color: "#64748b", cursor: "pointer", padding: 1 }}>
+                          <Download size={10} />
+                        </button>
+                        <button type="button" onClick={() => onDeleteThread?.(t.id)} style={{ background: "transparent", border: "none", color: "#64748b", cursor: "pointer", padding: 1 }}>
+                          <Trash2 size={10} />
+                        </button>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+
+              <div style={{ flex: 1, minWidth: 0, minHeight: 0, display: "flex", flexDirection: "column", gap: 6 }}>
+                {/* Quick Slash Action Chips */}
+                <div style={{ display: "flex", gap: 4, flexWrap: "wrap", flexShrink: 0 }}>
+                  {[
+                    { label: "🧊 /blender", fill: "/blender " },
+                    { label: "🎮 /oyun", fill: "/oyun " },
+                    { label: "🧬 /3d", fill: "/3d " },
+                    { label: "🌐 /oku", fill: "/oku https://" },
+                    { label: "🎨 Görsel Çiz", fill: "Görsel çiz: " },
+                    { label: "⚡ FPS Boost", fill: "Sistem durumumu ve FPS performansımı analiz et" },
+                  ].map((chipItem) => (
+                    <button
+                      key={chipItem.label}
+                      type="button"
+                      className="hud-btn"
+                      style={{ padding: "2px 8px", fontSize: 9.5, borderRadius: 999 }}
+                      onClick={() => setDrawerChatInput(chipItem.fill)}
+                    >
+                      {chipItem.label}
+                    </button>
+                  ))}
+                  {analyzingImg && <span className="mono" style={{ fontSize: 10, color: "#10ffb0" }}>📷 Görsel analiz ediliyor...</span>}
+                </div>
+
+                <CommandFeed
+                  messages={messages}
+                  chip={chip}
+                  pcOnline={true}
+                  isThinking={aiState === "thinking"}
+                  modelLabel={MODEL_CHOICES.find((m) => m.id === selectedModel)?.short || "VECTOR-APEX MOTOR"}
+                  onRegenerate={(prevPrompt) => sendWithSelectedModel(prevPrompt)}
+                  onEditPrompt={(txt) => setDrawerChatInput(txt)}
+                  onQuickPrompt={(p) => sendWithSelectedModel(p)}
+                />
+
+                {drawerChatInput.startsWith("/") && (
+                  <div style={{ display: "flex", gap: 5, flexWrap: "wrap", flexShrink: 0 }}>
+                    {CHAT_SLASH_COMMANDS.filter((c) => c.label.startsWith(drawerChatInput.split(" ")[0].toLowerCase())).map((c) => (
+                      <button
+                        key={c.label}
+                        type="button"
+                        className="hud-btn active"
+                        style={{ padding: "3px 8px", fontSize: 9.5, borderRadius: 999 }}
+                        onClick={() => setDrawerChatInput(c.cmd)}
+                      >
+                        {c.label} · {c.desc}
+                      </button>
+                    ))}
+                  </div>
+                )}
+
+                <form
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    if (!drawerChatInput.trim() || urlReading) return;
+                    sendWithSelectedModel(drawerChatInput.trim());
+                    setDrawerChatInput("");
+                  }}
+                  style={{
+                    display: "flex",
+                    gap: 6,
+                    padding: "6px 8px",
+                    borderRadius: 16,
+                    border: "1px solid rgba(56, 189, 248, 0.35)",
+                    background: "rgba(8, 16, 30, 0.9)",
+                    alignItems: "flex-end",
+                    flexShrink: 0,
+                  }}
+                >
+                  <input
+                    ref={desktopFileRef}
+                    type="file"
+                    accept="image/*"
+                    style={{ display: "none" }}
+                    onChange={async (e) => {
+                      const file = e.target.files?.[0];
+                      e.target.value = "";
+                      if (!file) return;
+                      setAnalyzingImg(true);
+                      try {
+                        const dataUrl = await new Promise((res, rej) => {
+                          const r = new FileReader();
+                          r.onload = () => res(String(r.result || ""));
+                          r.onerror = rej;
+                          r.readAsDataURL(file);
+                        });
+                        const out = await analyzeCameraFrameWithGemini(dataUrl, "Bu görseli detaylı Türkçe analiz et.", chip);
+                        onAppendMessages?.([
+                          { role: "user", text: `📎 ${file.name}\n[[IMG:${dataUrl}]]` },
+                          { role: "assistant", text: out?.reply || "Görsel incelenemedi.", mode: "vision" },
+                        ]);
+                      } catch {
+                        flash("Görsel okunamadı");
+                      } finally {
+                        setAnalyzingImg(false);
+                      }
+                    }}
+                  />
+                  <button
+                    type="button"
+                    className="hud-btn"
+                    style={{ padding: "7px 9px", borderRadius: 999 }}
+                    onClick={() => desktopFileRef.current?.click()}
+                    title="Görsel Ekle (Vision Analiz)"
+                  >
+                    <Paperclip size={13} />
+                  </button>
+                  <textarea
+                    rows={1}
+                    className="hud-input"
+                    style={{ flex: 1, border: "none", background: "transparent", resize: "none", padding: "6px 4px", fontSize: 12.5, maxHeight: 120 }}
+                    placeholder={urlReading ? "Sayfa okunuyor..." : "VECTOR-APEX MOTOR'a yaz, /blender, /oyun veya /oku..."}
+                    value={drawerChatInput}
+                    onChange={(e) => setDrawerChatInput(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter" && !e.shiftKey) {
+                        e.preventDefault();
+                        if (drawerChatInput.trim() && !urlReading) {
+                          sendWithSelectedModel(drawerChatInput.trim());
+                          setDrawerChatInput("");
+                        }
+                      }
+                    }}
+                    disabled={urlReading}
+                  />
+                  <button type="submit" className="hud-btn active" style={{ padding: "7px 12px", borderRadius: 999 }} disabled={urlReading}>
+                    <Send size={13} />
+                  </button>
+                </form>
+              </div>
             </div>
-
-            <CommandFeed
-              messages={messages}
-              chip={chip}
-              pcOnline={true}
-              onRegenerate={(prevPrompt) => sendWithSelectedModel(prevPrompt)}
-            />
-
-            <form
-              onSubmit={(e) => {
-                e.preventDefault();
-                if (!drawerChatInput.trim() || urlReading) return;
-                sendWithSelectedModel(drawerChatInput.trim());
-                setDrawerChatInput("");
-              }}
-              style={{
-                display: "flex",
-                gap: 6,
-                paddingTop: 6,
-                borderTop: "1px solid var(--border-hud)",
-                flexShrink: 0,
-              }}
-            >
-              <input
-                className="hud-input"
-                style={{ flex: 1, padding: "7px 10px", fontSize: 12 }}
-                placeholder={urlReading ? "Sayfa okunuyor..." : "Mesaj yaz veya /oku https://... yapıştır"}
-                value={drawerChatInput}
-                onChange={(e) => setDrawerChatInput(e.target.value)}
-                disabled={urlReading}
-              />
-              <button type="submit" className="hud-btn active" style={{ padding: "7px 11px" }} disabled={urlReading}>
-                <Send size={13} />
-              </button>
-            </form>
           </aside>
         )}
 

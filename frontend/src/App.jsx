@@ -6,6 +6,7 @@ import {
   apiFetch,
   bootstrapNativeDefaults,
   checkGitHubUpdate,
+  executeChatSlashCommand,
   executeClientAction,
   fireDirectMobileWake,
   getApiUrl,
@@ -36,6 +37,17 @@ import {
 } from "./api.js";
 import { useJarvisVoice } from "./useJarvisVoice.js";
 import { useGeminiLive } from "./useGeminiLive.js";
+import {
+  createNewThread,
+  deleteThreadById,
+  exportThreadAsJson,
+  getStoredActiveThreadId,
+  loadThreads,
+  renameThreadById,
+  setStoredActiveThreadId,
+  togglePinThreadById,
+  updateThreadMessages,
+} from "./chatThreads.js";
 import MobileCompanion from "./views/MobileCompanion.jsx";
 import BootOverlay from "./components/BootOverlay.jsx";
 import { isAmbientEnabled, playClashGlitch, playPanelFocus, playThinkPulse, setAmbientEnabled, startAmbient, stopAmbient } from "./soundFx.js";
@@ -276,18 +288,23 @@ export default function App() {
     handsFreeRef.current = handsFree;
   }, [handsFree]);
   const [installPrompt, setInstallPrompt] = useState(null);
+  const [threads, setThreads] = useState(() => loadThreads());
+  const [activeThreadId, setActiveThreadId] = useState(() => {
+    const initial = loadThreads();
+    return getStoredActiveThreadId(initial);
+  });
   const [messages, setMessages] = useState(() => {
+    const initial = loadThreads();
+    const aid = getStoredActiveThreadId(initial);
+    const active = initial.find((t) => t.id === aid);
+    if (active && Array.isArray(active.messages) && active.messages.length > 0) {
+      return active.messages.slice(-100);
+    }
     try {
       const saved = JSON.parse(localStorage.getItem("vector_chat_history_v1") || "[]");
       if (Array.isArray(saved) && saved.length > 0) return saved.slice(-80);
     } catch {}
-    return [
-      {
-        role: "assistant",
-        text: "Selam kral, sistem hazır. İster PC açıkken her şeyi yönet, ister PC kapalıyken telefondan direkt sohbet et.",
-        mode: "core",
-      },
-    ];
+    return [];
   });
 
   const wsRef = useRef(null);
@@ -298,7 +315,60 @@ export default function App() {
     try {
       localStorage.setItem("vector_chat_history_v1", JSON.stringify(messages.slice(-80)));
     } catch {}
-  }, [messages]);
+    if (activeThreadId) {
+      setThreads((prev) => updateThreadMessages(prev, activeThreadId, messages));
+    }
+  }, [messages, activeThreadId]);
+
+  const handleNewThread = useCallback(() => {
+    setThreads((prev) => {
+      const { threads: next, activeId } = createNewThread(prev);
+      setActiveThreadId(activeId);
+      setMessages([]);
+      return next;
+    });
+  }, []);
+
+  const handleSelectThread = useCallback(
+    (id) => {
+      setActiveThreadId(id);
+      setStoredActiveThreadId(id);
+      const found = threads.find((t) => t.id === id);
+      setMessages(Array.isArray(found?.messages) ? found.messages : []);
+    },
+    [threads]
+  );
+
+  const handleDeleteThread = useCallback(
+    (id) => {
+      setThreads((prev) => {
+        const { threads: next, activeId } = deleteThreadById(prev, id);
+        if (id === activeThreadId) {
+          setActiveThreadId(activeId);
+          const nextThread = next.find((t) => t.id === activeId);
+          setMessages(Array.isArray(nextThread?.messages) ? nextThread.messages : []);
+        }
+        return next;
+      });
+    },
+    [activeThreadId]
+  );
+
+  const handleTogglePinThread = useCallback((id) => {
+    setThreads((prev) => togglePinThreadById(prev, id));
+  }, []);
+
+  const handleRenameThread = useCallback((id, title) => {
+    setThreads((prev) => renameThreadById(prev, id, title));
+  }, []);
+
+  const handleExportThread = useCallback(
+    (id) => {
+      const target = threads.find((t) => t.id === (id || activeThreadId));
+      if (target) exportThreadAsJson(target);
+    },
+    [threads, activeThreadId]
+  );
 
   // VIP Cloud Sync: Pull latest Phone <-> PC state on boot
   useEffect(() => {
@@ -1163,6 +1233,37 @@ export default function App() {
     },
   });
 
+  const runCommandWithSlash = useCallback(
+    async (txt, src) => {
+      const clean = String(txt || "").trim();
+      if (!clean) return;
+      if (/^\/temizle$/i.test(clean)) {
+        setMessages([]);
+        return;
+      }
+      if (/^\/(blender|oyun|3d|oku)\s+/i.test(clean)) {
+        setMessages((prev) => [...prev, { role: "user", text: clean, ts: Date.now() }]);
+        setAiState("thinking");
+        try {
+          const slashRes = await executeChatSlashCommand(clean);
+          if (slashRes?.handled) {
+            setMessages((prev) => [...prev, { role: "assistant", text: slashRes.reply, mode: "slash-tool", ts: Date.now() }]);
+            setAiState("idle");
+            return;
+          }
+        } catch {}
+        setAiState("idle");
+      }
+      if (src === "desktop" && mode === "desktop" && hasGeminiLive && pcOnline && !clean.startsWith("/")) {
+        apiFetch("/api/native-live/text", { method: "POST", body: JSON.stringify({ text: clean }) }).catch(() => {});
+        return;
+      }
+      if (geminiLive.connected && !clean.startsWith("/") && geminiLive.sendLiveText(clean)) return;
+      handleSendCommand(clean, src || "mobile");
+    },
+    [mode, hasGeminiLive, pcOnline, geminiLive, handleSendCommand]
+  );
+
   // Desktop uses DIRECT Python PortAudio 24kHz Native Live Engine (zero WebView2 autoplay/mic issues!)
   const autoStartedLiveRef = useRef(false);
   useEffect(() => {
@@ -1290,16 +1391,21 @@ export default function App() {
           geminiLive={geminiLive}
           telemetry={telemetry}
           messages={messages}
+          threads={threads}
+          activeThreadId={activeThreadId}
+          onNewThread={handleNewThread}
+          onSelectThread={handleSelectThread}
+          onDeleteThread={handleDeleteThread}
+          onTogglePinThread={handleTogglePinThread}
+          onRenameThread={handleRenameThread}
+          onExportThread={handleExportThread}
           voice={voice}
           handsFree={handsFree}
           setHandsFree={setHandsFree}
           includeScreen={includeScreen}
           setIncludeScreen={setIncludeScreen}
-          onSendCommand={(txt, src) => {
-            if (geminiLive.connected && geminiLive.sendLiveText(txt)) return;
-            handleSendCommand(txt, src || "mobile");
-          }}
-          onAppendMessages={(items) => setMessages((prev) => [...prev, ...items])}
+          onSendCommand={(txt, src) => runCommandWithSlash(txt, src || "mobile")}
+          onAppendMessages={(items) => setMessages((prev) => [...prev, ...items.map((x) => ({ ts: Date.now(), ...x }))])}
           onWakePc={handleWakeFromMobile}
           onCheckOnline={checkPcHealth}
           onOpenSettings={() => setSettingsOpen(true)}
@@ -1358,18 +1464,20 @@ export default function App() {
           geminiLive={geminiLive}
           telemetry={telemetry}
           messages={messages}
+          threads={threads}
+          activeThreadId={activeThreadId}
+          onNewThread={handleNewThread}
+          onSelectThread={handleSelectThread}
+          onDeleteThread={handleDeleteThread}
+          onTogglePinThread={handleTogglePinThread}
+          onRenameThread={handleRenameThread}
+          onExportThread={handleExportThread}
+          onAppendMessages={(items) => setMessages((prev) => [...prev, ...items.map((x) => ({ ts: Date.now(), ...x }))])}
           voice={voice}
           handsFree={handsFree}
           setHandsFree={setHandsFree}
           tunnelInfo={tunnelInfo}
-          onSendCommand={(txt, src) => {
-            if (mode === "desktop" && hasGeminiLive && pcOnline) {
-              apiFetch("/api/native-live/text", { method: "POST", body: JSON.stringify({ text: txt }) }).catch(() => {});
-              return;
-            }
-            if (geminiLive.connected && geminiLive.sendLiveText(txt)) return;
-            handleSendCommand(txt, src);
-          }}
+          onSendCommand={(txt, src) => runCommandWithSlash(txt, src || "desktop")}
           onOpenSettings={() => setSettingsOpen(true)}
           onSwitchMobile={() => setMode("mobile")}
           onClearMemory={async () => {

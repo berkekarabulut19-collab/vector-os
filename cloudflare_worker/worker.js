@@ -238,14 +238,19 @@ function resolveUnifiedModelRole(requestedModel, messages, chip, isFreeChat = fa
   const modelId = String(requestedModel || "").trim().toLowerCase();
   const cleanMessages = Array.isArray(messages) ? messages.map((m) => ({ ...m })) : [];
   let tagRole = null;
+  let deepThink = false;
 
   for (let i = cleanMessages.length - 1; i >= 0; i--) {
     if (cleanMessages[i]?.role === "user" && typeof cleanMessages[i]?.content === "string") {
-      const m = cleanMessages[i].content.match(/^\s*\[(3d|flagship|kod|code|h[ıi]zl[ıi]|fast|serbest|free)\]\s*/i);
-      if (m) {
+      let guard = 0;
+      while (guard < 3) {
+        guard++;
+        const m = cleanMessages[i].content.match(/^\s*\[(max|derin|think|omni|3d|flagship|kod|code|h[ıi]zl[ıi]|fast|serbest|free)\]\s*/i);
+        if (!m) break;
         const tag = m[1].toLowerCase();
         cleanMessages[i].content = cleanMessages[i].content.slice(m[0].length).trim() || cleanMessages[i].content;
-        if (tag === "3d" || tag === "flagship") tagRole = "CLAUDE_EXPLICIT";
+        if (tag === "derin" || tag === "think") deepThink = true;
+        else if (tag === "max" || tag === "3d" || tag === "flagship" || tag === "omni") tagRole = "CLAUDE_EXPLICIT";
         else if (tag === "kod" || tag === "code") tagRole = "CODE_ARCHITECT";
         else if (tag.startsWith("h") || tag === "fast") tagRole = "FAST_CONVERSATIONALIST";
         else if (tag === "serbest" || tag === "free") tagRole = "FREE_CHAT";
@@ -256,13 +261,22 @@ function resolveUnifiedModelRole(requestedModel, messages, chip, isFreeChat = fa
 
   let role = tagRole;
   if (!role) {
-    if (modelId === "vector-apex-3d") role = "CLAUDE_EXPLICIT";
-    else if (modelId === "vector-apex-code") role = "CODE_ARCHITECT";
+    if (modelId === "vector-apex-max" || modelId === "vector-apex-3d" || modelId === "vector-apex-omni") {
+      role = "CLAUDE_EXPLICIT";
+      if (modelId === "vector-apex-max") deepThink = true;
+    } else if (modelId === "vector-apex-code") role = "CODE_ARCHITECT";
     else if (modelId === "vector-apex-fast") role = "FAST_CONVERSATIONALIST";
     else if (modelId === "vector-apex-free") role = "FREE_CHAT";
     else role = classifyAgentRole(cleanMessages, chip, isFreeChat);
   }
-  return { role, cleanMessages, requestedModel: String(requestedModel || "vector-apex") };
+  if (deepThink) {
+    cleanMessages.unshift({
+      role: "system",
+      content:
+        "VECTOR-APEX MAX DERIN DUSUNME MODU: Soruyu once iceride adim adim mimari, kenar durumlari ve hata kontrolu acisindan derin analiz et; ardindan en temiz, eksiksiz, yuksek kaliteli ve yapilandirilmis Turkce yaniti uret.",
+    });
+  }
+  return { role, cleanMessages, deepThink, requestedModel: String(requestedModel || "vector-apex-max") };
 }
 
 function splitKeys(raw) {
@@ -932,11 +946,13 @@ export default {
     if (request.method === "GET" && url.pathname === "/v1/models") {
       const created = 1797200000;
       const unifiedModels = [
-        { id: "vector-apex", object: "model", created, owned_by: "vector-os", description: "Birlesik tek model: istege gore otomatik 3D/Kod/Hizli/Serbest yonlendirme + [3d]/[kod]/[hizli]/[serbest] etiket kontrolu" },
-        { id: "vector-apex-3d", object: "model", created, owned_by: "vector-os", description: "Amiral gemisi 3D/Oyun modu (GPT-6.2-Astra, Claude Fable 5.2, Kimi K3.1 Pro, Opus 5.5)" },
-        { id: "vector-apex-code", object: "model", created, owned_by: "vector-os", description: "0 TL Kod & 3D mimari havuzu (Groq 120B, DSv4.1, Kimi K3.1, Nemotron 550B, ClawLabs)" },
-        { id: "vector-apex-fast", object: "model", created, owned_by: "vector-os", description: "Ultra hizli Turkce sohbet havuzu (0.2s Groq / Gemini / Sandbase Flash)" },
-        { id: "vector-apex-free", object: "model", created, owned_by: "vector-os", description: "Sifir kredi, acik agirlik serbest sohbet havuzu" },
+        { id: "vector-apex-max", object: "model", created, owned_by: "vector-apex-motor", description: "VECTOR-APEX MAX — En buyuk kapasiteli derin dusunme, mimari, 3D ve sohbet motoru (16K cikti)" },
+        { id: "vector-apex", object: "model", created, owned_by: "vector-apex-motor", description: "VECTOR-APEX MOTOR — Istege gore otomatik akilli yonlendirme + [max]/[derin]/[3d]/[kod]/[hizli]" },
+        { id: "vector-apex-3d", object: "model", created, owned_by: "vector-apex-motor", description: "VECTOR-APEX 3D — Blender 5.2, PBR, Three.js, Godot ve fotogercekci oyun motoru" },
+        { id: "vector-apex-code", object: "model", created, owned_by: "vector-apex-motor", description: "VECTOR-APEX KOD — Sifir TODO, tam calisan yuksek kapasiteli kod ve sistem motoru" },
+        { id: "vector-apex-omni", object: "model", created, owned_by: "vector-apex-motor", description: "VECTOR-APEX OMNI — Cok turlu otonom Blender ve oyun insa motoru" },
+        { id: "vector-apex-fast", object: "model", created, owned_by: "vector-apex-motor", description: "VECTOR-APEX TURBO — Ultra hizli 0.2s sohbet ve sesli yanit motoru" },
+        { id: "vector-apex-free", object: "model", created, owned_by: "vector-apex-motor", description: "VECTOR-APEX SERBEST — Sifir kredi, acik agirlik serbest sohbet motoru" },
       ];
       return new Response(
         JSON.stringify({ object: "list", data: unifiedModels }),
@@ -949,8 +965,8 @@ export default {
       return new Response(
         JSON.stringify({
           ok: true,
-          service: "VECTOR-APEX Super-Brain v21.0 (Unified vector-apex + Sandbase AI GPT-6.2-Astra/Fable-5.2/Kimi-K3.1 + ClawLabs + Jina + Pollinations + Cerebras/Mistral/Cohere)",
-          unified_model: "vector-apex",
+          service: "VECTOR-APEX MOTOR v22.0 (Unified 16K Flagship + Deep Think + Blender Astra + Omni + Zero-Key Edge)",
+          unified_model: "vector-apex-max",
           vip_lock_enabled: Boolean(String(env.AEGIS_VIP_KEY || "").trim()),
           caller_tier: tier,
           agents: {
@@ -1395,7 +1411,7 @@ export default {
         const chip = String(body?.chip || request.headers.get("X-Aegis-Chip") || "jarvis").toLowerCase();
         const isFreeChat = Boolean(body?.free_chat === true || request.headers.get("X-Aegis-Free-Chat") === "1");
         const wantStream = Boolean(body?.stream);
-        const maxTokens = isVip ? 8192 : 3072;
+        const maxTokens = isVip ? 16384 : 6144;
 
         if (isVip && body?.force_opencode === true) {
           const ocKeys = splitKeys(env.OPENCODE_API_KEY);

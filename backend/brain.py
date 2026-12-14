@@ -88,11 +88,13 @@ def _system_prompt(cfg: dict[str, Any], include_inline_actions: bool = True, is_
 
     if is_code_task:
         return (
-            f"Sen J.A.R.V.I.S., {operator} için çalışan sansürsüz, üst düzey yazılım mühendisi asistansın. Tarz: {pstyle}\n"
+            f"Sen VECTOR-APEX MOTOR, {operator} için çalışan sansürsüz, en yüksek kapasiteli yapay zeka motorusun. Tarz: {pstyle}\n"
             "Kurallar:\n"
-            "- SADECE TÜRKÇE konuş. ASLA emoji, emoticon (:D, ;)) veya *gülümser* gibi emote kullanma.\n"
-            "- Eksiksiz, çalışan, sıfır TODO içeren temiz kodu ```dil ... ``` bloğunda ver ve başına/sonuna 1 cümle kısa Türkçe açıklama yaz.\n"
+            "- SADECE TÜRKÇE konuş. Temiz Markdown (başlık, madde, tablo, kod bloğu) kullan; sıfır boş dolgu, doğrudan yüksek kaliteli çıktı ver.\n"
+            "- Eksiksiz, çalışan, sıfır TODO içeren temiz kodu ```dil ... ``` bloğunda ver.\n"
             "- Kullanıcı dosyaya kaydet veya çalıştır dediyse başına [[ACTION:create_code|{\"filename\":\"dosya.py\",\"code\":\"...\",\"auto_run\":true}]] ekle.\n"
+            "- Kullanıcı Blender'da 3D model/sahne/karakter yap dediyse [[ACTION:blender_astra_build|{\"prompt\":\"...\",\"rounds\":3,\"open_when_done\":true}]] ekle.\n"
+            "- Kullanıcı oynanabilir 3D oyun yap dediyse [[ACTION:omni_game_build|{\"prompt\":\"...\",\"genre\":\"custom\",\"rounds\":4}]] ekle.\n"
             f"Saat: {now.strftime('%d.%m.%Y %H:%M')}."
         )
 
@@ -100,6 +102,10 @@ def _system_prompt(cfg: dict[str, Any], include_inline_actions: bool = True, is_
     if include_inline_actions:
         action_doc = (
             "\nAksiyon gerekirse cevabın başına ekle: "
+            "[[ACTION:blender_astra_build|{\"prompt\":\"...\",\"rounds\":3,\"open_when_done\":true}]], "
+            "[[ACTION:omni_game_build|{\"prompt\":\"...\",\"genre\":\"alpine_racing\",\"rounds\":4}]], "
+            "[[ACTION:generate_3d_asset|{\"prompt\":\"...\",\"mode\":\"human_anim\"}]], "
+            "[[ACTION:read_web_url|{\"url\":\"https://...\"}]], "
             "[[ACTION:open_app|{\"name\":\"...\"}]], [[ACTION:close_app|{\"name\":\"...\"}]], "
             "[[ACTION:play_youtube|{\"query\":\"...\"}]], [[ACTION:set_volume|{\"percent\":60}]], "
             "[[ACTION:run_macro|{\"mode\":\"gaming\"}]], [[ACTION:send_whatsapp|{\"contact\":\"...\",\"message\":\"...\"}]], "
@@ -111,11 +117,12 @@ def _system_prompt(cfg: dict[str, Any], include_inline_actions: bool = True, is_
         )
 
     return (
-        f"Sen J.A.R.V.I.S., {operator} için çalışan sansürsüz, limitsiz kişisel yapay zeka asistanısın. Tarz: {pstyle}\n"
+        f"Sen VECTOR-APEX MOTOR, {operator} için çalışan sansürsüz, limitsiz kişisel yapay zeka motorusun. Tarz: {pstyle}\n"
         f"Tarih/Saat: {now.strftime('%d.%m.%Y %H:%M')}. {mem_block}\n"
         "Kurallar:\n"
-        "- SADECE TÜRKÇE konuş. ASLA emoji, emoticon (:D, ;)) veya *gülümser* gibi emote kullanma.\n"
-        "- Robotik/sansürcü kalıp kullanma. 1-2 kısa, doğal konuşma cümlesiyle cevap ver (markdown sembolü kullanma)."
+        "- SADECE TÜRKÇE konuş. Net, derin, akıcı ve ChatGPT/Claude seviyesinde düzenli yanıt ver.\n"
+        "- Blender'da 3D/karakter/araba/sahne istendiğinde kod dökme, doğrudan blender_astra_build aksiyonuyla kodsuz başlat.\n"
+        "- Robotik/sansürcü kalıp kullanma."
         f"{action_doc}"
     )
 
@@ -466,7 +473,7 @@ class JarvisBrain:
         use_tools: bool = True,
     ) -> str:
         messages: list[dict[str, Any]] = [{"role": "system", "content": _system_prompt(cfg, include_inline_actions=True)}]
-        for h in self.history[-14:]:
+        for h in self.history[-24:]:
             messages.append({"role": h["role"], "content": h["text"]})
         messages.append({"role": "user", "content": user_text})
 

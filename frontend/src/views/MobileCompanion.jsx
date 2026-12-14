@@ -33,6 +33,13 @@ import {
   Flame,
   Code2,
   Box,
+  Plus,
+  History,
+  Brain,
+  Pin,
+  Trash2,
+  Download,
+  Sparkles,
 } from "lucide-react";
 import JarvisCoreCanvas from "../components/JarvisCoreCanvas.jsx";
 import LiveVoiceWave from "../components/LiveVoiceWave.jsx";
@@ -45,18 +52,25 @@ import MobileCodeStudio from "../components/MobileCodeStudio.jsx";
 import VectorApexStudio from "../components/VectorApexStudio.jsx";
 import {
   APP_CLIENT_VERSION,
+  CHAT_SLASH_COMMANDS,
+  MODEL_CHOICES,
   addMobileMemory,
   analyzeCameraFrameWithGemini,
   apiFetch,
+  applySelectedModelTag,
   executeDirectTool,
   fireDirectMobileWake,
   getMobileMemories,
+  getSelectedUnifiedModel,
   getWakeConfig,
+  isDeepThinkEnabled,
   isFreeChatMode,
   isNativeAndroid,
   isVipActive,
   removeMobileMemory,
+  setDeepThinkEnabled,
   setFreeChatMode,
+  setSelectedUnifiedModel,
   voicePlayer,
 } from "../api.js";
 import {
@@ -89,6 +103,13 @@ export default function MobileCompanion({
   geminiLive,
   telemetry,
   messages,
+  threads = [],
+  activeThreadId = "",
+  onNewThread,
+  onSelectThread,
+  onDeleteThread,
+  onTogglePinThread,
+  onExportThread,
   voice,
   handsFree = false,
   setHandsFree,
@@ -98,9 +119,14 @@ export default function MobileCompanion({
   onCheckOnline,
   onOpenSettings,
 }) {
-  const [tab, setTab] = useState("voice"); // voice | chat | screen | apps
+  // Mobile opens DIRECTLY into Effective ChatGPT/Claude-grade Chat Mode!
+  const [tab, setTab] = useState("chat"); // chat | voice | studio | screen | apps
   const [fullscreenScreen, setFullscreenScreen] = useState(false);
   const [input, setInput] = useState("");
+  const [selectedModel, setSelectedModel] = useState(getSelectedUnifiedModel);
+  const [deepThink, setDeepThink] = useState(isDeepThinkEnabled);
+  const [threadsOpen, setThreadsOpen] = useState(false);
+  const [threadQuery, setThreadQuery] = useState("");
   const [volume, setVolume] = useState(50);
   const [toast, setToast] = useState("");
   const chatFileRef = useRef(null);
@@ -191,10 +217,17 @@ export default function MobileCompanion({
     setTimeout(() => setToast(""), 2400);
   };
 
+  const sendMobileChatPrompt = (raw) => {
+    const clean = String(raw || "").trim();
+    if (!clean) return;
+    const tagged = clean.startsWith("/") ? clean : applySelectedModelTag(clean, selectedModel, deepThink);
+    onSendCommand(tagged, "mobile");
+  };
+
   const handleSubmit = (e) => {
     e.preventDefault();
     if (!input.trim()) return;
-    onSendCommand(input.trim(), "mobile");
+    sendMobileChatPrompt(input.trim());
     setInput("");
   };
 
@@ -967,47 +1000,252 @@ export default function MobileCompanion({
           </div>
         )}
 
-        {/* TAB 2: CHAT & CODE FEED */}
+        {/* TAB 2: DIRECT EFFECTIVE MOBILE CHATGPT / GEMINI / CLAUDE CHAT MODE */}
         {tab === "chat" && (
-          <div style={{ flex: 1, minHeight: 0, display: "flex", flexDirection: "column", gap: 8 }}>
+          <div style={{ flex: 1, minHeight: 0, display: "flex", flexDirection: "column", gap: 7, position: "relative" }}>
+            {/* Clean ChatGPT/Claude Top Control Bar: Threads + VECTOR-APEX MOTOR Selector + New Chat + 3D */}
             <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 6, flexShrink: 0 }}>
-              <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+              <button
+                type="button"
+                className={`hud-btn ${threadsOpen ? "active" : ""}`}
+                style={{ padding: "5px 9px", fontSize: 10.5, borderRadius: 10, display: "inline-flex", alignItems: "center", gap: 5 }}
+                onClick={() => { buzz(); setThreadsOpen((v) => !v); }}
+                title="Sohbet Geçmişi"
+              >
+                <History size={13} />
+                <span>{threads.length}</span>
+              </button>
+
+              <select
+                className="hud-input mono"
+                value={selectedModel}
+                onChange={(e) => {
+                  const id = setSelectedUnifiedModel(e.target.value);
+                  setSelectedModel(id);
+                  const chosen = MODEL_CHOICES.find((m) => m.id === id);
+                  notify(`Motor: ${chosen?.short || "VECTOR-APEX"}`);
+                }}
+                style={{
+                  flex: 1,
+                  minWidth: 0,
+                  padding: "6px 10px",
+                  fontSize: 11,
+                  fontWeight: 700,
+                  borderRadius: 999,
+                  color: "#f8fafc",
+                  background: "rgba(10, 20, 36, 0.9)",
+                  border: "1px solid rgba(56, 189, 248, 0.42)",
+                  textAlign: "center",
+                }}
+              >
+                {MODEL_CHOICES.map((mc) => (
+                  <option key={mc.id} value={mc.id}>
+                    {mc.label}
+                  </option>
+                ))}
+              </select>
+
+              <button
+                type="button"
+                className="hud-btn active"
+                style={{ padding: "5px 9px", fontSize: 10.5, borderRadius: 10, display: "inline-flex", alignItems: "center", gap: 4 }}
+                onClick={() => { buzz(); onNewThread?.(); notify("Yeni sohbet açıldı"); }}
+                title="Yeni Sohbet"
+              >
+                <Plus size={13} />
+              </button>
+              <button
+                type="button"
+                className="hud-btn"
+                style={{ padding: "5px 9px", fontSize: 10.5, borderRadius: 10, display: "inline-flex", alignItems: "center", gap: 4 }}
+                onClick={() => { buzz(); setShowStudio3D(true); }}
+                title="3D & Blender Astra Stüdyo"
+              >
+                <Box size={13} />
+              </button>
+            </div>
+
+            {/* Compact Mode Pills Row: Deep Think + Free Mode + Quick Slash Chips */}
+            <div style={{ display: "flex", alignItems: "center", gap: 5, overflowX: "auto", flexShrink: 0, paddingBottom: 1 }}>
+              <button
+                type="button"
+                className={`hud-btn ${deepThink ? "active" : ""}`}
+                style={{ padding: "3px 9px", fontSize: 10, borderRadius: 999, whiteSpace: "nowrap", flexShrink: 0, display: "inline-flex", alignItems: "center", gap: 4 }}
+                onClick={() => {
+                  buzz();
+                  const next = !deepThink;
+                  setDeepThink(next);
+                  setDeepThinkEnabled(next);
+                  notify(next ? "Derin Düşünme AÇIK" : "Derin Düşünme kapalı");
+                }}
+              >
+                <Brain size={11} /> {deepThink ? "Derin AÇIK" : "Derin"}
+              </button>
+              <button
+                type="button"
+                className={`hud-btn ${freeChat ? "ultron" : ""}`}
+                style={{ padding: "3px 9px", fontSize: 10, borderRadius: 999, whiteSpace: "nowrap", flexShrink: 0, display: "inline-flex", alignItems: "center", gap: 4 }}
+                onClick={() => {
+                  buzz();
+                  const next = !freeChat;
+                  setFreeChat(next);
+                  setFreeChatMode(next);
+                  notify(next ? "Serbest Sohbet AÇIK" : "Standart Motor Modu");
+                }}
+              >
+                <Flame size={11} /> {freeChat ? "Serbest ON" : "Serbest"}
+              </button>
+              {[
+                { lbl: "🧊 /blender", fill: "/blender " },
+                { lbl: "🎮 /oyun", fill: "/oyun " },
+                { lbl: "🧬 /3d", fill: "/3d " },
+                { lbl: "🌐 /oku", fill: "/oku https://" },
+              ].map((sc) => (
                 <button
-                  type="button"
-                  className={`hud-btn ${freeChat ? "ultron" : ""}`}
-                  style={{ padding: "4px 10px", fontSize: 10, borderRadius: 999, display: "inline-flex", alignItems: "center", gap: 4 }}
-                  onClick={() => {
-                    buzz();
-                    const next = !freeChat;
-                    setFreeChat(next);
-                    setFreeChatMode(next);
-                    notify(next ? "🔥 Serbest Sohbet AÇIK (Açık kaynak, sıfır filtre)" : "Standart Akıllı Mod aktif");
-                  }}
-                >
-                  <Flame size={11} /> {freeChat ? "Serbest ON" : "Serbest"}
-                </button>
-                <button
+                  key={sc.lbl}
                   type="button"
                   className="hud-btn"
-                  style={{ padding: "4px 9px", fontSize: 10, borderRadius: 999 }}
-                  onClick={() => {
-                    buzz();
-                    setInput("sunum yap: ");
-                  }}
+                  style={{ padding: "3px 8px", fontSize: 10, borderRadius: 999, whiteSpace: "nowrap", flexShrink: 0 }}
+                  onClick={() => { buzz(); setInput(sc.fill); }}
                 >
-                  📊 Sunum
+                  {sc.lbl}
                 </button>
-              </div>
+              ))}
               {analyzingFile && (
-                <span className="hud-badge ok" style={{ fontSize: 9.5, padding: "3px 8px", borderRadius: 999 }}>
-                  📷 120B Vision inceliyor...
+                <span className="hud-badge ok" style={{ fontSize: 9.5, padding: "2px 8px", borderRadius: 999, whiteSpace: "nowrap" }}>
+                  📷 Vision inceliyor...
                 </span>
               )}
             </div>
-            <div className="hud-panel" style={{ flex: 1, minHeight: 0, padding: 10, display: "flex", flexDirection: "column" }}>
-              <CommandFeed messages={messages} chip={chip} pcOnline={pcOnline} />
+
+            {/* Slide-Over Chat Threads Sidebar (ChatGPT Mobile Drawer) */}
+            {threadsOpen && (
+              <div
+                style={{
+                  position: "absolute",
+                  inset: 0,
+                  zIndex: 35,
+                  background: "rgba(3, 8, 18, 0.96)",
+                  borderRadius: 14,
+                  border: "1px solid var(--border-bright)",
+                  padding: 12,
+                  display: "flex",
+                  flexDirection: "column",
+                  gap: 8,
+                }}
+              >
+                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+                  <span className="hud-title">SOHBET GEÇMİŞİ ({threads.length})</span>
+                  <div style={{ display: "flex", gap: 5 }}>
+                    <button
+                      type="button"
+                      className="hud-btn active"
+                      style={{ padding: "4px 9px", fontSize: 10.5 }}
+                      onClick={() => { onNewThread?.(); setThreadsOpen(false); }}
+                    >
+                      <Plus size={12} /> Yeni
+                    </button>
+                    <button type="button" className="hud-btn" style={{ padding: "4px 8px" }} onClick={() => setThreadsOpen(false)}>
+                      <X size={13} />
+                    </button>
+                  </div>
+                </div>
+                <input
+                  className="hud-input"
+                  style={{ padding: "6px 10px", fontSize: 11.5 }}
+                  placeholder="Sohbetlerde ara..."
+                  value={threadQuery}
+                  onChange={(e) => setThreadQuery(e.target.value)}
+                />
+                <div className="scroll-thin" style={{ flex: 1, minHeight: 0, overflowY: "auto", display: "flex", flexDirection: "column", gap: 6 }}>
+                  {threads
+                    .filter((t) => !threadQuery.trim() || String(t.title || "").toLowerCase().includes(threadQuery.trim().toLowerCase()))
+                    .map((t) => {
+                      const isCur = t.id === activeThreadId;
+                      return (
+                        <div
+                          key={t.id}
+                          style={{
+                            display: "flex",
+                            alignItems: "center",
+                            gap: 6,
+                            padding: "8px 10px",
+                            borderRadius: 10,
+                            border: isCur ? "1px solid var(--cyan)" : "1px solid var(--border-hud)",
+                            background: isCur ? "rgba(14, 116, 144, 0.24)" : "rgba(255,255,255,0.03)",
+                          }}
+                        >
+                          <button
+                            type="button"
+                            onClick={() => { onSelectThread?.(t.id); setThreadsOpen(false); }}
+                            style={{ flex: 1, textAlign: "left", background: "transparent", border: "none", color: "#f8fafc", cursor: "pointer", minWidth: 0 }}
+                          >
+                            <div style={{ fontSize: 12, fontWeight: 700, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
+                              {t.pinned ? "★ " : ""}{t.title || "Yeni Sohbet"}
+                            </div>
+                            <div className="mono" style={{ fontSize: 9.5, color: "#94a3b8" }}>
+                              {(t.messages || []).length} mesaj
+                            </div>
+                          </button>
+                          <button type="button" className="hud-btn" style={{ padding: "4px 6px" }} onClick={() => onTogglePinThread?.(t.id)} title="Sabitle">
+                            <Pin size={11} color={t.pinned ? "#fbbf24" : "#94a3b8"} />
+                          </button>
+                          <button type="button" className="hud-btn" style={{ padding: "4px 6px" }} onClick={() => onExportThread?.(t.id)} title="JSON indir">
+                            <Download size={11} />
+                          </button>
+                          <button type="button" className="hud-btn danger" style={{ padding: "4px 6px" }} onClick={() => onDeleteThread?.(t.id)} title="Sil">
+                            <Trash2 size={11} />
+                          </button>
+                        </div>
+                      );
+                    })}
+                </div>
+              </div>
+            )}
+
+            <div className="hud-panel" style={{ flex: 1, minHeight: 0, padding: "10px 10px 6px", display: "flex", flexDirection: "column", background: "rgba(4, 10, 20, 0.72)" }}>
+              <CommandFeed
+                messages={messages}
+                chip={chip}
+                pcOnline={pcOnline}
+                isThinking={aiState === "thinking"}
+                modelLabel={MODEL_CHOICES.find((m) => m.id === selectedModel)?.short || "VECTOR-APEX MOTOR"}
+                onRegenerate={(prev) => sendMobileChatPrompt(prev)}
+                onEditPrompt={(txt) => setInput(txt)}
+                onQuickPrompt={(p) => sendMobileChatPrompt(p)}
+              />
             </div>
-            <form onSubmit={handleSubmit} style={{ display: "flex", gap: 6, flexShrink: 0, alignItems: "center" }}>
+
+            {/* Live Slash Command Autocomplete Bar */}
+            {input.startsWith("/") && (
+              <div style={{ display: "flex", gap: 5, overflowX: "auto", padding: "4px 2px", flexShrink: 0 }}>
+                {CHAT_SLASH_COMMANDS.filter((c) => c.label.startsWith(input.split(" ")[0].toLowerCase())).map((c) => (
+                  <button
+                    key={c.label}
+                    type="button"
+                    className="hud-btn active"
+                    style={{ padding: "4px 9px", fontSize: 10, borderRadius: 999, whiteSpace: "nowrap", flexShrink: 0 }}
+                    onClick={() => setInput(c.cmd)}
+                  >
+                    {c.label} · {c.desc.slice(0, 22)}
+                  </button>
+                ))}
+              </div>
+            )}
+
+            <form
+              onSubmit={handleSubmit}
+              style={{
+                display: "flex",
+                gap: 6,
+                flexShrink: 0,
+                alignItems: "flex-end",
+                padding: "6px 8px",
+                borderRadius: 20,
+                background: "rgba(8, 16, 30, 0.94)",
+                border: "1px solid rgba(56, 189, 248, 0.36)",
+              }}
+            >
               <input
                 ref={chatFileRef}
                 type="file"
@@ -1121,19 +1359,49 @@ export default function MobileCompanion({
               <button
                 type="button"
                 className="hud-btn"
-                style={{ padding: "0 10px", height: 38, flexShrink: 0 }}
+                style={{ padding: "0 9px", height: 36, borderRadius: 999, flexShrink: 0 }}
                 title="Görsel, PDF veya Kod Ekle"
                 onClick={() => chatFileRef.current?.click()}
               >
                 <Paperclip size={14} />
               </button>
-              <input
+              <textarea
+                rows={1}
                 className="hud-input"
-                placeholder="Mesaj veya kod isteği yaz..."
+                style={{
+                  flex: 1,
+                  resize: "none",
+                  border: "none",
+                  background: "transparent",
+                  padding: "8px 4px",
+                  fontSize: 13.5,
+                  lineHeight: 1.35,
+                  maxHeight: 110,
+                  overflowY: "auto",
+                }}
+                placeholder={`VECTOR-APEX MOTOR'a yaz veya /blender...`}
                 value={input}
                 onChange={(e) => setInput(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter" && !e.shiftKey) {
+                    e.preventDefault();
+                    if (input.trim()) {
+                      sendMobileChatPrompt(input.trim());
+                      setInput("");
+                    }
+                  }
+                }}
               />
-              <button type="submit" className="hud-btn active" style={{ padding: "0 13px", height: 38 }}>
+              <button
+                type="button"
+                className={`hud-btn ${isListeningNow ? "active" : ""}`}
+                style={{ padding: "0 9px", height: 36, borderRadius: 999, flexShrink: 0 }}
+                onClick={handleMobileVoiceClick}
+                title="Sesle Konuş"
+              >
+                {isListeningNow ? <Mic size={14} /> : <MicOff size={14} />}
+              </button>
+              <button type="submit" className="hud-btn active" style={{ padding: "0 13px", height: 36, borderRadius: 999, flexShrink: 0 }}>
                 <Send size={14} />
               </button>
             </form>
@@ -1348,8 +1616,8 @@ export default function MobileCompanion({
           }}
         >
           {[
-            { id: "voice", label: "Çekirdek", icon: Mic },
             { id: "chat", label: "Sohbet", icon: MessageSquare },
+            { id: "voice", label: "Canlı Ses", icon: Mic },
             { id: "studio", label: "Stüdyo", icon: Code2 },
             { id: "screen", label: "PC", icon: Monitor },
             { id: "apps", label: "Merkez", icon: SlidersHorizontal },

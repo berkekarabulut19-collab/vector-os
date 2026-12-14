@@ -3121,49 +3121,154 @@ export async function listLocalOllamaModels() {
   }
 }
 
-export const UNIFIED_MODEL_ID = "vector-apex";
+export const UNIFIED_MODEL_ID = "vector-apex-max";
 
 export function getUnifiedGatewayConfig() {
   return {
     baseUrl: `${getSuperBrainBaseUrl()}/v1`,
     model: UNIFIED_MODEL_ID,
-    aliases: ["vector-apex", "vector-apex-3d", "vector-apex-code", "vector-apex-fast", "vector-apex-free"],
+    aliases: ["vector-apex-max", "vector-apex", "vector-apex-3d", "vector-apex-code", "vector-apex-omni", "vector-apex-fast", "vector-apex-free"],
   };
 }
 
 const SELECTED_MODEL_STORAGE = "vector_apex_selected_model";
+const DEEP_THINK_STORAGE = "vector_apex_deep_think";
 
 export const MODEL_CHOICES = [
-  { id: "vector-apex", label: "VECTOR-APEX (Oto)", short: "Oto", badge: "AUTO", tag: "", desc: "İsteğe göre en uygun motoru seçer" },
-  { id: "vector-apex-3d", label: "APEX-3D Flagship (Astra/Fable/Kimi)", short: "Astra 3D", badge: "VIP 3D", tag: "[3d] ", desc: "GPT-6.2-Astra, Fable 5.2, Kimi K3.1 Pro" },
-  { id: "vector-apex-code", label: "APEX-KOD (0 TL Kod/3D)", short: "0 TL Kod", badge: "0 TL KOD", tag: "[kod] ", desc: "Groq 120B, DSv4.1, Kimi K3.1, Nemotron 550B" },
-  { id: "vector-apex-fast", label: "APEX-HIZLI (0.2s Flash)", short: "Hızlı", badge: "0.2s", tag: "[hızlı] ", desc: "Groq, Gemini, Sandbase Flash" },
-  { id: "vector-apex-free", label: "APEX-SERBEST (Açık Ağırlık)", short: "Serbest", badge: "AÇIK", tag: "[serbest] ", desc: "0 kredi, sansürsüz açık ağırlık havuz" },
+  { id: "vector-apex-max", label: "VECTOR-APEX MAX · Ultra Motor", short: "APEX MAX", badge: "MAX", tag: "[max] ", desc: "En büyük kapasiteli motor · Derin akıl, 16K tam çıktı" },
+  { id: "vector-apex", label: "VECTOR-APEX MOTOR (Otomatik)", short: "APEX Oto", badge: "OTO", tag: "", desc: "Soruya göre en güçlü motor profilini otomatik seçer" },
+  { id: "vector-apex-3d", label: "VECTOR-APEX 3D · Blender & Oyun", short: "APEX 3D", badge: "3D", tag: "[3d] ", desc: "Blender 5.2, PBR, Three.js, Godot ve 3D sahne mimarisi" },
+  { id: "vector-apex-code", label: "VECTOR-APEX KOD · Sistem Motoru", short: "APEX Kod", badge: "KOD", tag: "[kod] ", desc: "Sıfır TODO, tam derlenebilir kod ve mimari" },
+  { id: "vector-apex-omni", label: "VECTOR-APEX OMNI · Otonom Ajan", short: "APEX Omni", badge: "OMNI", tag: "[omni] ", desc: "Çok turlu kendi kendini doğrulayan otonom inşa" },
+  { id: "vector-apex-fast", label: "VECTOR-APEX TURBO · Anlık", short: "APEX Turbo", badge: "0.2s", tag: "[hızlı] ", desc: "Ultra düşük gecikmeli hızlı sohbet ve sesli yanıt" },
+  { id: "vector-apex-free", label: "VECTOR-APEX SERBEST · Sansürsüz", short: "APEX Serbest", badge: "SERBEST", tag: "[serbest] ", desc: "0 kredi, tam serbest açık ağırlık sohbet motoru" },
 ];
+
+export const CHAT_SLASH_COMMANDS = [
+  { cmd: "/blender ", label: "/blender", desc: "Kodsuz otonom Blender 5.2 3D inşa + .blend aç" },
+  { cmd: "/oyun ", label: "/oyun", desc: "Çok turlu oynanabilir 3D WebGL oyunu üret" },
+  { cmd: "/3d ", label: "/3d", desc: "Sıfırdan 2K PBR .glb karakter/araba/obje üret" },
+  { cmd: "/oku https://", label: "/oku", desc: "Web sayfasını canlı okuyup özetle" },
+  { cmd: "/derin ", label: "/derin", desc: "VECTOR-APEX MAX Derin Düşünme moduyla çöz" },
+  { cmd: "/temizle", label: "/temizle", desc: "Aktif sohbeti temizle" },
+];
+
+export function isDeepThinkEnabled() {
+  try {
+    return localStorage.getItem(DEEP_THINK_STORAGE) === "1";
+  } catch {
+    return false;
+  }
+}
+
+export function setDeepThinkEnabled(on) {
+  try {
+    if (on) localStorage.setItem(DEEP_THINK_STORAGE, "1");
+    else localStorage.removeItem(DEEP_THINK_STORAGE);
+  } catch {}
+}
 
 export function getSelectedUnifiedModel() {
   try {
-    const val = localStorage.getItem(SELECTED_MODEL_STORAGE) || "vector-apex";
-    return MODEL_CHOICES.some((m) => m.id === val) ? val : "vector-apex";
+    const val = localStorage.getItem(SELECTED_MODEL_STORAGE) || "vector-apex-max";
+    return MODEL_CHOICES.some((m) => m.id === val) ? val : "vector-apex-max";
   } catch {
-    return "vector-apex";
+    return "vector-apex-max";
   }
 }
 
 export function setSelectedUnifiedModel(id) {
-  const clean = MODEL_CHOICES.some((m) => m.id === id) ? id : "vector-apex";
+  const clean = MODEL_CHOICES.some((m) => m.id === id) ? id : "vector-apex-max";
   try {
     localStorage.setItem(SELECTED_MODEL_STORAGE, clean);
   } catch {}
   return clean;
 }
 
-export function applySelectedModelTag(rawText, modelId = getSelectedUnifiedModel()) {
+export function applySelectedModelTag(rawText, modelId = getSelectedUnifiedModel(), deepThink = isDeepThinkEnabled()) {
   const txt = String(rawText || "").trim();
   if (!txt || txt.startsWith("/")) return txt;
-  if (/^\s*\[(3d|flagship|kod|code|h[ıi]zl[ıi]|fast|serbest|free)\]/i.test(txt)) return txt;
+  if (/^\s*\[(max|derin|think|omni|3d|flagship|kod|code|h[ıi]zl[ıi]|fast|serbest|free)\]/i.test(txt)) return txt;
   const choice = MODEL_CHOICES.find((m) => m.id === modelId);
-  return choice?.tag ? `${choice.tag}${txt}` : txt;
+  const thinkPrefix = deepThink ? "[derin] " : "";
+  return `${thinkPrefix}${choice?.tag || ""}${txt}`;
+}
+
+export async function executeChatSlashCommand(rawText) {
+  const txt = String(rawText || "").trim();
+  if (!txt.startsWith("/")) return null;
+
+  const mBlender = txt.match(/^\/blender\s+(.+)$/i);
+  if (mBlender) {
+    try {
+      const res = await apiFetch("/api/blender-astra/start", {
+        method: "POST",
+        body: JSON.stringify({ prompt: mBlender[1].trim(), max_rounds: 3, use_neural_3d: true, use_mocap: true, tier_mode: "flagship", open_when_done: true }),
+      });
+      if (res?.ok) {
+        return {
+          handled: true,
+          reply: `### VECTOR-APEX BLENDER ASTRA Başlatıldı\n- **Görev**: ${mBlender[1].trim()}\n- **İş ID**: \`${res.job_id}\`\n- **Mod**: %100 Kodsuz (Neural 2K PBR + Mocap + 3 Tur Cycles Öz-Eleştiri)\n\nİlerlemeyi **3D Stüdyo → Blender Astra** sekmesinden canlı takip edebilirsin; bitince **Blender 5.2** otomatik açılacak.`,
+        };
+      }
+      return { handled: true, reply: `Blender Astra başlatılamadı: ${res?.error || "PC bağlantısı gerekli"}` };
+    } catch (e) {
+      return { handled: true, reply: `Blender Astra için PC sunucusu aktif olmalı (${e?.message || "bağlantı yok"}).` };
+    }
+  }
+
+  const mGame = txt.match(/^\/oyun\s+(.+)$/i);
+  if (mGame) {
+    try {
+      const res = await apiFetch("/api/omni/start", {
+        method: "POST",
+        body: JSON.stringify({ prompt: mGame[1].trim(), genre: "custom", max_rounds: 4, tier_mode: "flagship", generate_3d_assets: false }),
+      });
+      if (res?.ok) {
+        return {
+          handled: true,
+          reply: `### VECTOR-APEX OMNI Oyun İnşası Başlatıldı\n- **Oyun**: ${mGame[1].trim()}\n- **İş ID**: \`${res.job_id}\` · **4 Tur Otonom Doğrulama**\n\n**3D Stüdyo → Omni Agent** sekmesinden canlı izleyip oynayabilir veya \`.ZIP\` indirebilirsin.`,
+        };
+      }
+      return { handled: true, reply: `Omni oyun inşası başlatılamadı: ${res?.error || "hata"}` };
+    } catch (e) {
+      return { handled: true, reply: `Omni Agent için PC sunucusu aktif olmalı (${e?.message || "bağlantı yok"}).` };
+    }
+  }
+
+  const m3d = txt.match(/^\/3d\s+(.+)$/i);
+  if (m3d) {
+    try {
+      const prompt3d = m3d[1].trim();
+      const mode3d = /insan|karakter|asker|ajan|savaşçı|human/i.test(prompt3d) ? "human_anim" : /araba|ferrari|araç|car|kokpit/i.test(prompt3d) ? "car_interior" : "realistic_object";
+      const res = await apiFetch("/api/apex3d/generate", {
+        method: "POST",
+        body: JSON.stringify({ prompt: prompt3d, mode: mode3d }),
+      });
+      if (res?.ok) {
+        return {
+          handled: true,
+          reply: `### VECTOR-APEX 3D Varlık Hazır\n- **Motor**: \`${res.neural_3d_engine}\`\n- **Boyut**: ${Math.round((res.glb_bytes || 0) / 1024)} KB · **Kemik**: ${res.bones || 0}\n- **Dosya**: \`${res.glb_file}\`\n\n**3D Stüdyo → Gerçekçi 3D** sekmesinde 360° inceleyebilirsin.`,
+        };
+      }
+      return { handled: true, reply: `3D üretim tamamlanamadı: ${res?.error || "hata"}` };
+    } catch (e) {
+      return { handled: true, reply: `3D üretim için PC sunucusu aktif olmalı (${e?.message || "bağlantı yok"}).` };
+    }
+  }
+
+  const mRead = txt.match(/^\/oku\s+(https?:\/\/\S+)$/i);
+  if (mRead) {
+    const res = await readLiveWebPage(mRead[1]);
+    return {
+      handled: true,
+      reply: res?.ok
+        ? `### Web Özeti · ${mRead[1]}\n\n${String(res.content || "").slice(0, 3200)}`
+        : `Sayfa okunamadı: ${res?.error || "erişim hatası"}`,
+    };
+  }
+
+  return null;
 }
 
 export async function runPersistentForgeLoop({ prompt, mode = "html", rounds = 3, tierMode = "free", onProgress, signal }) {
