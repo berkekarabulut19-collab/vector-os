@@ -234,6 +234,9 @@ function buildAgentRoster(role, env, isVip = false) {
     pushPool("naga", nagaKeys, "naga-nemotron-lightning", NAGA_URL, "nvidia/nemotron-3.5-lightning:free", 9000, null, true);
     pushPool("naga", nagaKeys, "naga-muse-ember", NAGA_URL, "meta/muse-ember-1.1:free", 9000, null, true);
     pushPool("kilo", kiloKeys, "kilo-nemotron-lightning", KILO_URL, "nvidia/nemotron-3.5-lightning:free", 9000, null, true);
+    pushPool("tr", trKeys, "tr-deepseek-v4.1-flash", TR_URL, "deepseek-v4.1-flash-free", 9000, null, true);
+    pushPool("tr", trKeys, "tr-glm-5.3-flash", TR_URL, "glm-5.3-flash-free", 9000, null, true);
+    pushPool("tr", trKeys, "tr-glm-5.2", TR_URL, "glm-5.2-free", 9500, null, true);
     pushPool("tr", trKeys, "tr-nemotron-lightning", TR_URL, "nemotron-3.5-lightning-free", 9000, null, true);
     pushPool("tr", trKeys, "tr-grok-4.20-fast", TR_URL, "grok-4.20-fast", 9500, null, true);
     pushPool("xkiro", xkiroKeys, "xkiro-qwen38-omni", XKIRO_URL, "qwen/qwen3.8-omni-flash:free", 11000, null, true);
@@ -255,6 +258,8 @@ function buildAgentRoster(role, env, isVip = false) {
     pushPool("gm", gmKeys, "gemini-3.6-flash", GM_URL, "gemini-3.6-flash", 8000, null, true);
     pushPool("sb", sbKeys, "samba-gemma-4-31b", SB_URL, "gemma-4-31B-it", 8500);
     pushPool("gq", gqKeys, "groq-qwen38-27b", GQ_URL, "qwen/qwen3.8-27b", 7000);
+    pushPool("tr", trKeys, "tr-deepseek-v4.1-flash", TR_URL, "deepseek-v4.1-flash-free", 9000, null, true);
+    pushPool("tr", trKeys, "tr-glm-5.3-flash", TR_URL, "glm-5.3-flash-free", 9000, null, true);
     pushPool("or", orKeys, "or-nemotron-550b", OR_URL, "nvidia/nemotron-3-ultra-550b-a55b:free", 9500, null, true);
     pushPool("nv_guest", guestNvKeys, "guest-nemotron-550b", NV_URL, "nvidia/nemotron-3-ultra-550b-a55b", 9500);
     pushPool("rw", rwKeys, "rw-gemma4-26b", RW_URL, "gemma-4-26b-a4b-it-chimerax:free", 8000);
@@ -271,6 +276,7 @@ function buildAgentRoster(role, env, isVip = false) {
     pushPool("naga", nagaKeys, "naga-nemotron-super-vl", NAGA_URL, "nvidia/nemotron-3.5-super-vl:free", 9500, null, true);
     pushPool("naga", nagaKeys, "naga-muse-ember", NAGA_URL, "meta/muse-ember-1.1:free", 9000, null, true);
     pushPool("kilo", kiloKeys, "kilo-nemotron-lightning", KILO_URL, "nvidia/nemotron-3.5-lightning:free", 9000, null, true);
+    pushPool("tr", trKeys, "tr-glm-5.2", TR_URL, "glm-5.2-free", 9500, null, true);
     pushPool("tr", trKeys, "tr-nemotron-lightning", TR_URL, "nemotron-3.5-lightning-free", 9000, null, true);
     pushPool("tr", trKeys, "tr-nemotron-super-vl", TR_URL, "nemotron-3.5-super-vl-free", 9500, null, true);
     pushPool("tr", trKeys, "tr-grok-4.20-fast", TR_URL, "grok-4.20-fast", 9500, null, true);
@@ -303,6 +309,9 @@ function buildAgentRoster(role, env, isVip = false) {
     pushPool("gq", gqKeys, "groq-120b", GQ_URL, "openai/gpt-oss-120b", 9500);
     pushPool("or", orKeys, "or-nemotron-550b", OR_URL, "nvidia/nemotron-3-ultra-550b-a55b:free", 11000, null, true);
     pushPool("gq", gqKeys, "groq-qwen38-27b", GQ_URL, "qwen/qwen3.8-27b", 8500);
+    pushPool("tr", trKeys, "tr-deepseek-v4.1-flash", TR_URL, "deepseek-v4.1-flash-free", 10000, null, true);
+    pushPool("tr", trKeys, "tr-glm-5.3-flash", TR_URL, "glm-5.3-flash-free", 10000, null, true);
+    pushPool("tr", trKeys, "tr-glm-5.2", TR_URL, "glm-5.2-free", 10500, null, true);
     pushPool("gm", gmKeys, "gemini-3.6-flash", GM_URL, "gemini-3.6-flash", 9000, null, true);
     pushPool("gm", gmKeys, "gemini-3.5-flash", GM_URL, "gemini-3.5-flash", 9000, null, true);
     pushPool("sb", sbKeys, "samba-gemma-4-31b", SB_URL, "gemma-4-31B-it", 9000);
@@ -328,6 +337,9 @@ function buildAgentRoster(role, env, isVip = false) {
   } else if (role === "DEEP_ANALYST") {
     pushPool("gq", gqKeys, "groq-120b", GQ_URL, "openai/gpt-oss-120b", 9500);
     pushPool("or", orKeys, "or-nemotron-550b", OR_URL, "nvidia/nemotron-3-ultra-550b-a55b:free", 11000, null, true);
+    pushPool("tr", trKeys, "tr-deepseek-v4.1-flash", TR_URL, "deepseek-v4.1-flash-free", 10000, null, true);
+    pushPool("tr", trKeys, "tr-glm-5.3-flash", TR_URL, "glm-5.3-flash-free", 10000, null, true);
+    pushPool("tr", trKeys, "tr-glm-5.2", TR_URL, "glm-5.2-free", 10500, null, true);
     pushPool("gm", gmKeys, "gemini-3.6-flash", GM_URL, "gemini-3.6-flash", 9000, null, true);
     pushPool("gm", gmKeys, "gemini-3.5-flash", GM_URL, "gemini-3.5-flash", 9000, null, true);
     pushPool("sb", sbKeys, "samba-gemma-4-31b", SB_URL, "gemma-4-31B-it", 9000);
@@ -363,6 +375,8 @@ function buildAgentRoster(role, env, isVip = false) {
     pushPool("agnes", agnesKeys, "agnes-3.0-flash", AGNES_URL, "agnes-3.0-flash", 8500);
     pushPool("naga", nagaKeys, "naga-nemotron-lightning", NAGA_URL, "nvidia/nemotron-3.5-lightning:free", 9000, null, true);
     pushPool("kilo", kiloKeys, "kilo-nemotron-lightning", KILO_URL, "nvidia/nemotron-3.5-lightning:free", 9000, null, true);
+    pushPool("tr", trKeys, "tr-deepseek-v4.1-flash", TR_URL, "deepseek-v4.1-flash-free", 9000, null, true);
+    pushPool("tr", trKeys, "tr-glm-5.3-flash", TR_URL, "glm-5.3-flash-free", 9000, null, true);
     pushPool("tr", trKeys, "tr-nemotron-lightning", TR_URL, "nemotron-3.5-lightning-free", 9000, null, true);
     pushPool("tr", trKeys, "tr-grok-4.20-fast", TR_URL, "grok-4.20-fast", 9500, null, true);
     pushPool("xkiro", xkiroKeys, "xkiro-qwen38-omni", XKIRO_URL, "qwen/qwen3.8-omni-flash:free", 11000, null, true);
@@ -374,6 +388,8 @@ function buildAgentRoster(role, env, isVip = false) {
     pushPool("gm", gmKeys, "gemini-3.6-flash", GM_URL, "gemini-3.6-flash", 8000, null, true);
     pushPool("sb", sbKeys, "samba-gemma-4-31b", SB_URL, "gemma-4-31B-it", 8500);
     pushPool("gq", gqKeys, "groq-qwen38-27b", GQ_URL, "qwen/qwen3.8-27b", 7000);
+    pushPool("tr", trKeys, "tr-deepseek-v4.1-flash", TR_URL, "deepseek-v4.1-flash-free", 8500, null, true);
+    pushPool("tr", trKeys, "tr-glm-5.3-flash", TR_URL, "glm-5.3-flash-free", 8500, null, true);
     pushPool("or", orKeys, "or-nemotron-550b", OR_URL, "nvidia/nemotron-3-ultra-550b-a55b:free", 9500, null, true);
     pushPool("or", orKeys, "or-muse-ember-1.1", OR_URL, "meta/muse-ember-1.1:free", 9000, null, true);
     pushPool("rw", rwKeys, "rw-gemma4-26b", RW_URL, "gemma-4-26b-a4b-it-chimerax:free", 8000);
@@ -385,6 +401,7 @@ function buildAgentRoster(role, env, isVip = false) {
     pushPool("naga", nagaKeys, "naga-nemotron-lightning", NAGA_URL, "nvidia/nemotron-3.5-lightning:free", 9000, null, true);
     pushPool("naga", nagaKeys, "naga-muse-ember", NAGA_URL, "meta/muse-ember-1.1:free", 9000, null, true);
     pushPool("kilo", kiloKeys, "kilo-nemotron-lightning", KILO_URL, "nvidia/nemotron-3.5-lightning:free", 9000, null, true);
+    pushPool("tr", trKeys, "tr-glm-5.2", TR_URL, "glm-5.2-free", 9000, null, true);
     pushPool("tr", trKeys, "tr-nemotron-lightning", TR_URL, "nemotron-3.5-lightning-free", 9000, null, true);
     pushPool("tr", trKeys, "tr-grok-4.20-fast", TR_URL, "grok-4.20-fast", 9500, null, true);
     pushPool("xkiro", xkiroKeys, "xkiro-qwen38-omni", XKIRO_URL, "qwen/qwen3.8-omni-flash:free", 11000, null, true);
@@ -576,7 +593,7 @@ export default {
       return new Response(
         JSON.stringify({
           ok: true,
-          version: "v17.7",
+          version: "v17.8",
           tier,
           vip: isVip,
           total_key_slots: totalKeySlots,
@@ -584,8 +601,8 @@ export default {
           guest_rate_limit: "30 istek/dk (sohbet) · 8 görsel/10dk",
           vip_rate_limit: "Sınırsız (VIP kasa kilidi açık)",
           coding_stack: isVip
-            ? "Groq 120B -> 4x OR 550B -> Qwen 27B -> Gemini 3.6/3.5 -> 2x Gemma 4 -> Agnes/Naga/Kilo/xKiro/TokenReply/BF16"
-            : "Groq 120B -> Gemini 3.1/3.6 -> 2x Gemma 4 -> 4x OR 550B -> Agnes/Naga/Kilo/xKiro/TokenReply -> CF Llama 70B",
+            ? "Groq 120B -> 4x OR 550B -> Qwen 27B -> TokenReply (DSv4.1 + GLM 5.3/5.2) -> Gemini 3.6/3.5 -> Agnes/Naga/Kilo/xKiro/BF16"
+            : "Groq 120B -> Gemini 3.1/3.6 -> 2x Gemma 4 -> TokenReply (DSv4.1 + GLM 5.3) -> 4x OR 550B -> Agnes/Naga/Kilo/xKiro",
           vaults: [
             { id: "cantrust", name: "CanTrust (Claude/DeepSeek)", keys: ctKeys.length, limit: "3x VIP (3D + 'opus/claude ile' + Ekip)", tier: "vip" },
             { id: "openrouter", name: "OpenRouter (550B + Muse)", keys: orKeys.length, limit: `${orKeys.length * 50} ücretsiz istek/gün`, tier: "free" },
@@ -599,7 +616,7 @@ export default {
             { id: "naga", name: "NagaAI (Nemotron 3.5 + Muse :free)", keys: nagaKeys.length, limit: "$0 ücretsiz havuz", tier: "free" },
             { id: "kilo", name: "Kilo AI Gateway (Nemotron 3.5 Lightning :free)", keys: kiloKeys.length, limit: "200 ücretsiz istek/saat (~4.800/gün)", tier: "free" },
             { id: "xkiro", name: "xKiro (Qwen 3.8 Max + Omni :free)", keys: xkiroKeys.length, limit: "500.000 ücretsiz token/gün", tier: "free" },
-            { id: "tokenreply", name: "TokenReply (Nemotron 3.5 + Grok 4.20 Fast)", keys: trKeys.length, limit: "$0 ücretsiz havuz", tier: "free" },
+            { id: "tokenreply", name: "TokenReply (DSv4.1 + GLM 5.3/5.2 + Grok 4.20 + Nemotron)", keys: trKeys.length, limit: "$0 Discord-unlocked (6 canlı model)", tier: "free" },
             { id: "bf16", name: "BF16.ai (Uncensored 1M Yedek)", keys: bf16Keys.length, limit: "VIP yedek ($0.20 hediye kredi)", tier: "vip" },
             { id: "extra", name: "Gemini + Z.AI + SambaNova + Uno + Bazaar", keys: extraKeys, limit: "5 ek ücretsiz yedek kasa", tier: "free" },
             { id: "orcarouter", name: "OrcaRouter (HY4 / DSv4.1 / GLM 5.3)", keys: orcaKeys.length, limit: "Ücretsiz dinamik yedek", tier: "free" },
@@ -615,17 +632,17 @@ export default {
       return new Response(
         JSON.stringify({
           ok: true,
-          service: "A.E.G.I.S. Super-Brain v17.7 (Agnes AI + NagaAI + Kilo + xKiro + TokenReply + BF16 VIP + 3D Opus/Sonnet)",
+          service: "A.E.G.I.S. Super-Brain v17.8 (TokenReply Discord DSv4.1 + GLM 5.3/5.2 + xKiro + Kilo + Naga + Agnes + 3D Opus/Sonnet)",
           vip_lock_enabled: Boolean(String(env.AEGIS_VIP_KEY || "").trim()),
           caller_tier: tier,
           agents: {
             CLAUDE_EXPLICIT: "3x claude-opus-5.5 -> 3x claude-sonnet-5.5 -> 3x gpt-6.1-sol (3D + İstekle)",
-            CODE_ARCHITECT: "groq-120b -> 4x or-nemotron-550b -> groq-qwen38-27b -> gemini-3.6/3.5 -> agnes/naga/kilo/xkiro/tokenreply -> bf16-coding (VIP)",
-            DEEP_ANALYST: "groq-120b -> 4x or-nemotron-550b -> gemini-3.6/3.5 -> agnes/naga/kilo/xkiro/tokenreply -> bf16-reasoning (VIP)",
-            VOID_STRIKER: "groq-120b -> rw-gemma4-26b-darksoul -> groq-qwen38-27b -> agnes/naga/kilo/tokenreply/xkiro -> bf16-qwen4",
-            FREE_CHAT: "groq-qwen38-27b -> rw-gemma4-26b -> samba-gemma-4-31b -> agnes -> naga -> kilo -> tokenreply -> xkiro -> bf16 (VIP)",
-            FAST_CONVERSATIONALIST: "groq-120b (0.5s) -> gemini-3.1-flash-lite (0.7s) -> gemini-3.6 -> 2x samba -> agnes -> naga -> kilo -> tokenreply -> xkiro",
-            GUEST_FREE_POOL: "groq-120b -> gemini-3.1/3.6 -> 2x samba -> 4x or-nemotron-550b -> agnes -> naga -> kilo -> tokenreply -> xkiro -> cf-llama-70b",
+            CODE_ARCHITECT: "groq-120b -> 4x or-nemotron-550b -> groq-qwen38-27b -> tr-deepseek-v4.1 + tr-glm-5.3/5.2 -> gemini-3.6/3.5 -> xkiro/kilo/naga/agnes -> bf16 (VIP)",
+            DEEP_ANALYST: "groq-120b -> 4x or-nemotron-550b -> tr-deepseek-v4.1 + tr-glm-5.3/5.2 -> gemini-3.6/3.5 -> xkiro/kilo/naga/agnes -> bf16 (VIP)",
+            VOID_STRIKER: "groq-120b -> rw-gemma4-26b-darksoul -> groq-qwen38-27b -> tr-dsv4.1/glm5.3 -> agnes/naga/kilo/xkiro -> bf16-qwen4",
+            FREE_CHAT: "groq-qwen38-27b -> rw-gemma4-26b -> samba-gemma-4-31b -> agnes -> naga -> kilo -> tr-dsv4.1/glm5.3 -> xkiro -> bf16 (VIP)",
+            FAST_CONVERSATIONALIST: "groq-120b (0.5s) -> gemini-3.1 (0.7s) -> gemini-3.6 -> 2x samba -> tr-deepseek-v4.1 + tr-glm-5.3 -> agnes -> naga -> kilo -> xkiro",
+            GUEST_FREE_POOL: "groq-120b -> gemini-3.1/3.6 -> 2x samba -> tr-deepseek-v4.1 + tr-glm-5.3 -> 4x or-550b -> agnes -> naga -> kilo -> xkiro -> cf-llama-70b",
             VISION_COPILOT: "nvidia/nemotron-3.5-super-vl-120b-a12b (VIP)",
             LIVE_RESEARCHER: "tavily-ai-search (VIP)",
             IMAGE_STUDIO: "cf-flux-1-schnell + cf-lucid-origin + agnes-image-2.5-flash + cf-sdxl-base",
