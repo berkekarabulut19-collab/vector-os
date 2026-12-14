@@ -44,6 +44,8 @@ import {
   Paperclip,
   Pin,
   Download,
+  Square,
+  Eraser,
 } from "lucide-react";
 import JarvisCoreCanvas from "../components/JarvisCoreCanvas.jsx";
 import TelemetryPanel from "../components/TelemetryPanel.jsx";
@@ -127,6 +129,9 @@ export default function DesktopHUD({
   onDeleteThread,
   onTogglePinThread,
   onExportThread,
+  onResetAllChats,
+  onStopGeneration,
+  onTruncateMessages,
   onAppendMessages,
   voice,
   tunnelInfo,
@@ -1028,8 +1033,21 @@ export default function DesktopHUD({
                 >
                   {chatWide ? <Minimize2 size={12} /> : <Maximize2 size={12} />}
                 </button>
-                <button className="hud-btn" style={{ padding: "4px 8px", fontSize: 10 }} onClick={onClearMemory} title="Mevcut sohbeti temizle">
-                  <Trash2 size={12} />
+                <button
+                  className="hud-btn danger"
+                  style={{ padding: "4px 8px", fontSize: 10 }}
+                  onClick={async () => {
+                    if (!window.confirm("Tüm eski sohbetler (yerel + bulut + PC) sıfırlansın mı?")) return;
+                    if (onResetAllChats) {
+                      await onResetAllChats({ keepPinned: false, clearMemory: false });
+                      flash("Tüm eski sohbetler sıfırlandı");
+                    } else {
+                      onClearMemory?.();
+                    }
+                  }}
+                  title="Tüm eski sohbetleri sıfırla (Yerel + Bulut + PC)"
+                >
+                  <Eraser size={12} /> Sıfırla
                 </button>
                 <button className="hud-btn" style={{ padding: "4px 8px" }} onClick={() => setDrawer("none")}>
                   <X size={13} />
@@ -1127,7 +1145,12 @@ export default function DesktopHUD({
                   modelLabel={MODEL_CHOICES.find((m) => m.id === selectedModel)?.short || "VECTOR-APEX MOTOR"}
                   onRegenerate={(prevPrompt) => sendWithSelectedModel(prevPrompt)}
                   onEditPrompt={(txt) => setDrawerChatInput(txt)}
+                  onEditAndResend={(idx, nextTxt) => {
+                    onTruncateMessages?.(idx);
+                    sendWithSelectedModel(nextTxt);
+                  }}
                   onQuickPrompt={(p) => sendWithSelectedModel(p)}
+                  onTruncateMessages={onTruncateMessages}
                 />
 
                 {drawerChatInput.startsWith("/") && (
@@ -1149,6 +1172,11 @@ export default function DesktopHUD({
                 <form
                   onSubmit={(e) => {
                     e.preventDefault();
+                    if (aiState === "thinking") {
+                      onStopGeneration?.();
+                      flash("Yanıt durduruldu");
+                      return;
+                    }
                     if (!drawerChatInput.trim() || urlReading) return;
                     sendWithSelectedModel(drawerChatInput.trim());
                     setDrawerChatInput("");
@@ -1225,8 +1253,14 @@ export default function DesktopHUD({
                     }}
                     disabled={urlReading}
                   />
-                  <button type="submit" className="hud-btn active" style={{ padding: "7px 12px", borderRadius: 999 }} disabled={urlReading}>
-                    <Send size={13} />
+                  <button
+                    type="submit"
+                    className={`hud-btn ${aiState === "thinking" ? "danger" : "active"}`}
+                    style={{ padding: "7px 12px", borderRadius: 999 }}
+                    disabled={urlReading}
+                    title={aiState === "thinking" ? "Yanıtı Durdur" : "Gönder"}
+                  >
+                    {aiState === "thinking" ? <Square size={12} fill="currentColor" /> : <Send size={13} />}
                   </button>
                 </form>
               </div>

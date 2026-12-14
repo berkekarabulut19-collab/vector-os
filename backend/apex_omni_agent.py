@@ -187,6 +187,40 @@ def _strip_think_and_fence(raw: str, preferred: tuple[str, ...] = ("html", "htm"
 
 def _call_super_brain(messages: list[dict[str, str]], model_id: str = "vector-apex-code", temperature: float = 0.3) -> tuple[bool, str, str]:
     cfg = load_config()
+    sb_key = str(cfg.get("sandbase_api_key") or "").strip()
+    if sb_key:
+        sb_chain = (
+            ("openai/gpt-6.2-astra", "anthropic/claude-fable-5.2", "moonshotai/kimi-k3.1-pro")
+            if model_id in ("vector-apex-3d", "vector-apex-max", "vector-apex-omni")
+            else ("moonshotai/kimi-k3.1-pro", "deepseek/deepseek-v4.1-flash", "openai/gpt-6.2-astra")
+        )
+        for sb_mdl in sb_chain:
+            sb_payload = json.dumps({
+                "model": sb_mdl,
+                "messages": messages,
+                "temperature": temperature,
+                "max_tokens": 12000,
+            }).encode("utf-8")
+            sb_req = urllib.request.Request(
+                "https://api.sandbase.ai/v1/chat/completions",
+                data=sb_payload,
+                headers={
+                    "Content-Type": "application/json",
+                    "Authorization": f"Bearer {sb_key}",
+                    "User-Agent": "VECTOR-APEX-OMNI/23",
+                },
+                method="POST",
+            )
+            try:
+                with urllib.request.urlopen(sb_req, timeout=75) as resp:
+                    d = json.loads(resp.read().decode("utf-8"))
+                msg = (d.get("choices") or [{}])[0].get("message") or {}
+                txt = str(msg.get("content") or "").strip()
+                if txt:
+                    return True, txt, f"sandbase:{sb_mdl.split('/')[-1]}"
+            except Exception:
+                continue
+
     url = str(cfg.get("aegis_super_brain_url") or "https://aegis-super-brain.aegis-os-riot.workers.dev").rstrip("/")
     vip = str(cfg.get("aegis_vip_key") or "").strip()
     headers = {"Content-Type": "application/json", "User-Agent": "VECTOR-APEX-OMNI/21"}

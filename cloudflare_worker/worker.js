@@ -835,8 +835,8 @@ export default {
       return new Response(
         JSON.stringify({
           ok: true,
-          version: "v21.0",
-          unified_model: "vector-apex",
+          version: "v22.0",
+          unified_model: "vector-apex-max",
           tier,
           vip: isVip,
           total_key_slots: totalKeySlots,

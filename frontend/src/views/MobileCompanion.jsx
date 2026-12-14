@@ -1374,6 +1374,10 @@ export default function MobileCompanion({
                 modelLabel={MODEL_CHOICES.find((m) => m.id === selectedModel)?.short || "VECTOR-APEX MOTOR"}
                 onRegenerate={(prev) => sendMobileChatPrompt(prev)}
                 onEditPrompt={(txt) => setInput(txt)}
+                onEditAndResend={(idx, nextTxt) => {
+                  onTruncateMessages?.(idx);
+                  sendMobileChatPrompt(nextTxt);
+                }}
                 onQuickPrompt={(p) => sendMobileChatPrompt(p)}
                 onTruncateMessages={onTruncateMessages}
               />

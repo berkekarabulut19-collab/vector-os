@@ -29,6 +29,8 @@ import {
   Code2,
   Globe,
   Scissors,
+  ChevronDown,
+  ChevronUp,
 } from "lucide-react";
 import { getStoredToken, saveAndOpenProjectOnPc } from "../api.js";
 
@@ -336,6 +338,7 @@ function MessageBody({ text, onRunHtml, pcOnline = false }) {
   const [copiedIdx, setCopiedIdx] = useState(-1);
   const [pcSavedIdx, setPcSavedIdx] = useState(-1);
   const [pcSaveErrIdx, setPcSaveErrIdx] = useState(-1);
+  const [collapsedMap, setCollapsedMap] = useState({});
   const canSendToPc = pcOnline || Boolean(getStoredToken());
   const parts = String(text || "").split(/(```[\s\S]*?```|\[\[IMG:[^\]]+\]\]|\[\[DIAG:\{[\s\S]*?\}\]\])/g);
 
@@ -393,6 +396,27 @@ function MessageBody({ text, onRunHtml, pcOnline = false }) {
                 <div style={{ display: "flex", alignItems: "center", gap: 7 }}>
                   <span className="mono" style={{ fontWeight: 700, color: "#38bdf8", textTransform: "uppercase" }}>{lang || "code"}</span>
                   <span className="mono" style={{ opacity: 0.65, fontSize: 9.5 }}>{lineCount} satır</span>
+                  {lineCount > 22 && (
+                    <button
+                      type="button"
+                      onClick={() => setCollapsedMap((p) => ({ ...p, [i]: !p[i] }))}
+                      style={{
+                        background: "rgba(148,163,184,0.12)",
+                        border: "1px solid rgba(148,163,184,0.22)",
+                        borderRadius: 999,
+                        padding: "1px 7px",
+                        color: "#cbd5e1",
+                        cursor: "pointer",
+                        display: "inline-flex",
+                        alignItems: "center",
+                        gap: 2,
+                        fontSize: 9.5,
+                      }}
+                    >
+                      {collapsedMap[i] ? <ChevronDown size={10} /> : <ChevronUp size={10} />}
+                      {collapsedMap[i] ? "Aç" : "Daralt"}
+                    </button>
+                  )}
                 </div>
                 <div style={{ display: "flex", alignItems: "center", flexWrap: "wrap", gap: 6 }}>
                   {canRun && onRunHtml && (
@@ -472,20 +496,22 @@ function MessageBody({ text, onRunHtml, pcOnline = false }) {
                   </button>
                 </div>
               </div>
-              <pre
-                className="mono scroll-thin"
-                style={{
-                  margin: 0,
-                  padding: "10px 12px",
-                  fontSize: 11.5,
-                  lineHeight: 1.5,
-                  color: "#e2f1ff",
-                  overflowX: "auto",
-                  maxHeight: 340,
-                }}
-              >
-                {code}
-              </pre>
+              {!collapsedMap[i] && (
+                <pre
+                  className="mono scroll-thin"
+                  style={{
+                    margin: 0,
+                    padding: "10px 12px",
+                    fontSize: 11.5,
+                    lineHeight: 1.5,
+                    color: "#e2f1ff",
+                    overflowX: "auto",
+                    maxHeight: 340,
+                  }}
+                >
+                  {code}
+                </pre>
+              )}
             </div>
           );
         }
@@ -531,6 +557,30 @@ const STARTER_CARDS = [
   { Icon: Globe, title: "Web Sayfası Oku", prompt: "/oku https://github.com/berkekarabulut19-collab/vector-os" },
 ];
 
+function buildFollowUpChips(lastAssistantText = "") {
+  const txt = String(lastAssistantText || "");
+  if (!txt || txt.length < 30) return [];
+  if (txt.includes("```")) {
+    return [
+      { label: "Optimize et", prompt: "Az önceki kodu hız ve bellek açısından optimize edip temiz halini ver." },
+      { label: "Hata & edge-case tara", prompt: "Az önceki kodda olası bug, edge-case veya güvenlik açığı varsa tespit edip düzelt." },
+      { label: "Kısaca açıkla", prompt: "Az önceki kodun kritik parçalarını 4 kısa maddede özetle." },
+    ];
+  }
+  if (/(blender|3d|glb|pbr|three\.js|oyun|animasyon)/i.test(txt)) {
+    return [
+      { label: "Daha gerçekçi yap", prompt: "Bunu fotogerçekçi HDRI, PBR materyal ve ışık detayıyla bir üst seviyeye çıkar." },
+      { label: "Adım adım uygula", prompt: "Bunu doğrudan uygulanabilir somut adımlar ve tam kodla hazırla." },
+      { label: "Alternatif öner", prompt: "Bunun için daha hızlı veya daha yüksek kaliteli 2 alternatif yaklaşım öner." },
+    ];
+  }
+  return [
+    { label: "Özetle", prompt: "Az önceki yanıtı 3 net maddede özetle." },
+    { label: "Somut örnek ver", prompt: "Bunu gerçek bir örnekle göster." },
+    { label: "Uygulama planı çıkar", prompt: "Bunu hemen uygulamak için kısa adım adım plan çıkar." },
+  ];
+}
+
 const CommandFeed = React.memo(function CommandFeed({
   messages = [],
   chip = "jarvis",
@@ -539,6 +589,7 @@ const CommandFeed = React.memo(function CommandFeed({
   onRegenerate = null,
   onSpeakText = null,
   onEditPrompt = null,
+  onEditAndResend = null,
   onQuickPrompt = null,
   onTruncateMessages = null,
   modelLabel = "VECTOR-APEX MOTOR",
@@ -555,6 +606,8 @@ const CommandFeed = React.memo(function CommandFeed({
   const [copiedMsgIdx, setCopiedMsgIdx] = useState(-1);
   const [votes, setVotes] = useState({});
   const [showScrollBtn, setShowScrollBtn] = useState(false);
+  const [editingIdx, setEditingIdx] = useState(-1);
+  const [editingText, setEditingText] = useState("");
   const lastMsgTextLen = messages.length ? String(messages[messages.length - 1]?.text || "").length : 0;
 
   useEffect(() => {
@@ -823,89 +876,46 @@ const CommandFeed = React.memo(function CommandFeed({
                     )}
                     {isPinned && <span style={{ color: "#fbbf24" }}>★</span>}
                   </div>
-                  <div style={{ display: "flex", alignItems: "center", gap: 7 }}>
-                    {isUser && onEditPrompt && (
-                      <button
-                        type="button"
-                        onClick={() => onEditPrompt(String(m.text || ""))}
-                        style={{ background: "transparent", border: "none", color: "#94a3b8", cursor: "pointer", padding: 0, display: "inline-flex" }}
-                        title="Düzenle ve Tekrar Gönder"
-                      >
-                        <Pencil size={10.5} />
-                      </button>
-                    )}
-                    <button
-                      type="button"
-                      onClick={() => {
-                        navigator.clipboard?.writeText(String(m.text || ""));
-                        setCopiedMsgIdx(idx);
-                        setTimeout(() => setCopiedMsgIdx(-1), 1500);
-                      }}
-                      style={{ background: "transparent", border: "none", color: "#94a3b8", cursor: "pointer", padding: 0, display: "inline-flex" }}
-                      title="Mesajı Kopyala"
-                    >
-                      {copiedMsgIdx === idx ? <Check size={11} color="#10ffb0" /> : <Copy size={11} />}
-                    </button>
-                    {onTruncateMessages && idx < messages.length - 1 && (
-                      <button
-                        type="button"
-                        onClick={() => onTruncateMessages(idx + 1)}
-                        style={{ background: "transparent", border: "none", color: "#94a3b8", cursor: "pointer", padding: 0, display: "inline-flex" }}
-                        title="Bu mesajdan sonrasını sil ve buradan devam et"
-                      >
-                        <Scissors size={10.5} />
-                      </button>
-                    )}
-                    <button
-                      type="button"
-                      onClick={() => togglePin(pinKey)}
-                      style={{ background: "transparent", border: "none", color: isPinned ? "#fbbf24" : "#94a3b8", cursor: "pointer", padding: 0, display: "inline-flex" }}
-                      title={isPinned ? "Sabitlemeyi Kaldır" : "Sabitle"}
-                    >
-                      <Pin size={10.5} />
-                    </button>
-                    {!isUser && (
-                      <>
-                        <button
-                          type="button"
-                          onClick={() => handleSpeak(m.text)}
-                          style={{ background: "transparent", border: "none", color: "#94a3b8", cursor: "pointer", padding: 0, display: "inline-flex" }}
-                          title="Sesli Oku"
-                        >
-                          <Volume2 size={11} />
-                        </button>
-                        {onRegenerate && prevPrompt && (
-                          <button
-                            type="button"
-                            onClick={() => onRegenerate(prevPrompt)}
-                            style={{ background: "transparent", border: "none", color: "#38bdf8", cursor: "pointer", padding: 0, display: "inline-flex" }}
-                            title="Yeniden Üret"
-                          >
-                            <RotateCcw size={10.5} />
-                          </button>
-                        )}
-                        <button
-                          type="button"
-                          onClick={() => setVotes((v) => ({ ...v, [idx]: v[idx] === "up" ? null : "up" }))}
-                          style={{ background: "transparent", border: "none", color: votes[idx] === "up" ? "#10b981" : "#64748b", cursor: "pointer", padding: 0, display: "inline-flex" }}
-                          title="Beğen"
-                        >
-                          <ThumbsUp size={10} />
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => setVotes((v) => ({ ...v, [idx]: v[idx] === "down" ? null : "down" }))}
-                          style={{ background: "transparent", border: "none", color: votes[idx] === "down" ? "#f43f5e" : "#64748b", cursor: "pointer", padding: 0, display: "inline-flex" }}
-                          title="Geliştir"
-                        >
-                          <ThumbsDown size={10} />
-                        </button>
-                      </>
-                    )}
-                  </div>
                 </div>
 
-                <MessageBody text={m.text} pcOnline={pcOnline} onRunHtml={(code) => setSandboxHtml(code)} />
+                {editingIdx === idx && isUser ? (
+                  <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+                    <textarea
+                      rows={3}
+                      className="hud-input"
+                      style={{ width: "100%", fontSize: 13, padding: "7px 9px", resize: "vertical" }}
+                      value={editingText}
+                      onChange={(e) => setEditingText(e.target.value)}
+                      autoFocus
+                    />
+                    <div style={{ display: "flex", justifyContent: "flex-end", gap: 6 }}>
+                      <button
+                        type="button"
+                        className="hud-btn"
+                        style={{ padding: "4px 10px", fontSize: 10.5, borderRadius: 999 }}
+                        onClick={() => setEditingIdx(-1)}
+                      >
+                        Vazgeç
+                      </button>
+                      <button
+                        type="button"
+                        className="hud-btn active"
+                        style={{ padding: "4px 11px", fontSize: 10.5, borderRadius: 999 }}
+                        onClick={() => {
+                          const trimmed = editingText.trim();
+                          setEditingIdx(-1);
+                          if (!trimmed) return;
+                          if (onEditAndResend) onEditAndResend(idx, trimmed);
+                          else onEditPrompt?.(trimmed);
+                        }}
+                      >
+                        Kaydet &amp; Gönder
+                      </button>
+                    </div>
+                  </div>
+                ) : (
+                  <MessageBody text={m.text} pcOnline={pcOnline} onRunHtml={(code) => setSandboxHtml(code)} />
+                )}
 
                 {Array.isArray(m.tools) && m.tools.length > 0 && (
                   <div style={{ marginTop: 8, display: "flex", flexDirection: "column", gap: 5 }}>
@@ -936,10 +946,172 @@ const CommandFeed = React.memo(function CommandFeed({
                     ))}
                   </div>
                 )}
+
+                {/* Touch-Friendly Bottom Action Bar (ChatGPT / Claude Standard) */}
+                {editingIdx !== idx && (
+                  <div
+                    style={{
+                      display: "flex",
+                      alignItems: "center",
+                      flexWrap: "wrap",
+                      gap: 4,
+                      marginTop: 7,
+                      paddingTop: 5,
+                      borderTop: "1px solid rgba(148, 163, 184, 0.1)",
+                    }}
+                  >
+                    <button
+                      type="button"
+                      onClick={() => {
+                        navigator.clipboard?.writeText(String(m.text || ""));
+                        setCopiedMsgIdx(idx);
+                        setTimeout(() => setCopiedMsgIdx(-1), 1500);
+                      }}
+                      style={{
+                        background: "transparent",
+                        border: "none",
+                        color: copiedMsgIdx === idx ? "#10ffb0" : "#94a3b8",
+                        cursor: "pointer",
+                        padding: "3px 6px",
+                        borderRadius: 8,
+                        display: "inline-flex",
+                        alignItems: "center",
+                        gap: 4,
+                        fontSize: 10.5,
+                      }}
+                      title="Kopyala"
+                    >
+                      {copiedMsgIdx === idx ? <Check size={12} color="#10ffb0" /> : <Copy size={12} />}
+                      <span>{copiedMsgIdx === idx ? "Kopyalandı" : "Kopyala"}</span>
+                    </button>
+
+                    {isUser && (onEditAndResend || onEditPrompt) && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (onEditAndResend) {
+                            setEditingIdx(idx);
+                            setEditingText(String(m.text || ""));
+                          } else {
+                            onEditPrompt?.(String(m.text || ""));
+                          }
+                        }}
+                        style={{ background: "transparent", border: "none", color: "#94a3b8", cursor: "pointer", padding: "3px 6px", borderRadius: 8, display: "inline-flex", alignItems: "center", gap: 4, fontSize: 10.5 }}
+                        title="Düzenle ve Yeniden Gönder"
+                      >
+                        <Pencil size={11.5} />
+                        <span>Düzenle</span>
+                      </button>
+                    )}
+
+                    {!isUser && (
+                      <>
+                        <button
+                          type="button"
+                          onClick={() => handleSpeak(m.text)}
+                          style={{ background: "transparent", border: "none", color: "#94a3b8", cursor: "pointer", padding: "3px 6px", borderRadius: 8, display: "inline-flex", alignItems: "center", gap: 4, fontSize: 10.5 }}
+                          title="Sesli Oku"
+                        >
+                          <Volume2 size={12} />
+                        </button>
+                        {onRegenerate && prevPrompt && (
+                          <button
+                            type="button"
+                            onClick={() => onRegenerate(prevPrompt)}
+                            style={{ background: "transparent", border: "none", color: "#38bdf8", cursor: "pointer", padding: "3px 6px", borderRadius: 8, display: "inline-flex", alignItems: "center", gap: 4, fontSize: 10.5 }}
+                            title="Yeniden Üret"
+                          >
+                            <RotateCcw size={11.5} />
+                            <span>Tekrar</span>
+                          </button>
+                        )}
+                      </>
+                    )}
+
+                    <button
+                      type="button"
+                      onClick={() => togglePin(pinKey)}
+                      style={{ background: "transparent", border: "none", color: isPinned ? "#fbbf24" : "#94a3b8", cursor: "pointer", padding: "3px 6px", borderRadius: 8, display: "inline-flex", alignItems: "center" }}
+                      title={isPinned ? "Sabitlemeyi Kaldır" : "Sabitle"}
+                    >
+                      <Pin size={11.5} />
+                    </button>
+
+                    {onTruncateMessages && idx < messages.length - 1 && (
+                      <button
+                        type="button"
+                        onClick={() => onTruncateMessages(idx + 1)}
+                        style={{ background: "transparent", border: "none", color: "#94a3b8", cursor: "pointer", padding: "3px 6px", borderRadius: 8, display: "inline-flex", alignItems: "center", gap: 3, fontSize: 10.5 }}
+                        title="Bu mesajdan sonrasını sil ve buradan devam et"
+                      >
+                        <Scissors size={11.5} />
+                      </button>
+                    )}
+
+                    {!isUser && (
+                      <div style={{ marginLeft: "auto", display: "inline-flex", alignItems: "center", gap: 4 }}>
+                        <button
+                          type="button"
+                          onClick={() => setVotes((v) => ({ ...v, [idx]: v[idx] === "up" ? null : "up" }))}
+                          style={{ background: "transparent", border: "none", color: votes[idx] === "up" ? "#10b981" : "#64748b", cursor: "pointer", padding: "3px 5px", display: "inline-flex" }}
+                          title="Beğen"
+                        >
+                          <ThumbsUp size={11.5} />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setVotes((v) => ({ ...v, [idx]: v[idx] === "down" ? null : "down" }))}
+                          style={{ background: "transparent", border: "none", color: votes[idx] === "down" ? "#f43f5e" : "#64748b", cursor: "pointer", padding: "3px 5px", display: "inline-flex" }}
+                          title="Geliştir"
+                        >
+                          <ThumbsDown size={11.5} />
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                )}
               </div>
             </div>
           );
         })}
+
+        {/* Contextual Follow-up Suggestion Chips after latest AI reply */}
+        {!isThinking &&
+          !query &&
+          filterMode === "all" &&
+          onQuickPrompt &&
+          messages.length > 0 &&
+          messages[messages.length - 1]?.role === "assistant" && (() => {
+            const chips = buildFollowUpChips(messages[messages.length - 1]?.text);
+            if (!chips.length) return null;
+            return (
+              <div className="no-scrollbar" style={{ display: "flex", flexWrap: "wrap", gap: 6, paddingTop: 2 }}>
+                {chips.map((c) => (
+                  <button
+                    key={c.label}
+                    type="button"
+                    onClick={() => onQuickPrompt(c.prompt)}
+                    style={{
+                      padding: "6px 11px",
+                      borderRadius: 999,
+                      border: "1px solid rgba(56, 189, 248, 0.28)",
+                      background: "rgba(14, 24, 42, 0.65)",
+                      color: "#cbd5e1",
+                      fontSize: 11,
+                      fontWeight: 600,
+                      cursor: "pointer",
+                      display: "inline-flex",
+                      alignItems: "center",
+                      gap: 5,
+                    }}
+                  >
+                    <Sparkles size={10} color="#38bdf8" />
+                    <span>{c.label}</span>
+                  </button>
+                ))}
+              </div>
+            );
+          })()}
 
         {isThinking && <ThinkingBubble />}
         <div ref={endRef} />
