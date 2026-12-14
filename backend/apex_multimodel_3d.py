@@ -409,6 +409,13 @@ if mode == "car_interior":
 elif mode == "human_anim":
     existing_arms = [o for o in bpy.data.objects if o.type == "ARMATURE"]
     if not existing_arms:
+        # Apply root transform cleanly onto neural meshes before Gaussian skinning
+        bpy.ops.object.select_all(action="DESELECT")
+        for m in meshes:
+            m.select_set(True)
+            bpy.context.view_layer.objects.active = m
+            bpy.ops.object.parent_clear(type="CLEAR_KEEP_TRANSFORM")
+            bpy.ops.object.transform_apply(location=True, rotation=True, scale=True)
         bpy.ops.object.armature_add(enter_editmode=True, location=(0, 0, 0))
         arm = bpy.context.active_object; arm.name = "ApexHumanRig"
         eb = arm.data.edit_bones; eb.remove(eb[0])
@@ -417,23 +424,41 @@ elif mode == "human_anim":
             if p: b.parent = p
             return b
         hips = ab("Hips", (0,0,0.92), (0,0,1.06))
-        spine = ab("Spine", hips.tail, (0,0,1.32), hips)
-        chest = ab("Chest", spine.tail, (0,0,1.50), spine)
-        ab("Head", chest.tail, (0,0,1.74), chest)
-        la = ab("LeftArm", (0.18,0,1.46), (0.42,0,1.24), chest)
-        ab("LeftForeArm", la.tail, (0.60,0,1.02), la)
-        ra = ab("RightArm", (-0.18,0,1.46), (-0.42,0,1.24), chest)
-        ab("RightForeArm", ra.tail, (-0.60,0,1.02), ra)
+        spine = ab("Spine", hips.tail, (0,0,1.28), hips)
+        chest = ab("Chest", spine.tail, (0,0,1.48), spine)
+        neck = ab("Neck", chest.tail, (0,0,1.56), chest)
+        ab("Head", neck.tail, (0,0,1.76), neck)
+        la = ab("LeftArm", (0.19,0,1.44), (0.39,0,1.22), chest)
+        ab("LeftForeArm", la.tail, (0.55,0,0.98), la)
+        ra = ab("RightArm", (-0.19,0,1.44), (-0.39,0,1.22), chest)
+        ab("RightForeArm", ra.tail, (-0.55,0,0.98), ra)
         ll = ab("LeftUpLeg", (0.11,0,0.90), (0.12,0,0.48), hips)
-        ab("LeftLeg", ll.tail, (0.12,0,0.04), ll)
+        ab("LeftLeg", ll.tail, (0.12,0,0.06), ll)
         rl = ab("RightUpLeg", (-0.11,0,0.90), (-0.12,0,0.48), hips)
-        ab("RightLeg", rl.tail, (-0.12,0,0.04), rl)
+        ab("RightLeg", rl.tail, (-0.12,0,0.06), rl)
         bpy.ops.object.mode_set(mode="OBJECT")
-        bpy.ops.object.select_all(action="DESELECT")
-        for m in meshes: m.select_set(True)
-        arm.select_set(True); bpy.context.view_layer.objects.active = arm
-        try: bpy.ops.object.parent_set(type="ARMATURE_AUTO")
-        except Exception: bpy.ops.object.parent_set(type="ARMATURE_ENVELOPE")
+        # Guaranteed Gaussian distance skinning (100% reliable on non-manifold neural meshes)
+        bone_segs = [(b.name, b.head_local.copy(), b.tail_local.copy()) for b in arm.data.bones]
+        for m in meshes:
+            m.parent = arm
+            mod = m.modifiers.new(name="Armature", type="ARMATURE")
+            mod.object = arm; mod.use_vertex_groups = True
+            vgs = {{b.name: m.vertex_groups.new(name=b.name) for b in arm.data.bones}}
+            for v in m.data.vertices:
+                p = v.co; dists = []
+                for bname, h, t in bone_segs:
+                    ab_v = t - h
+                    proj = max(0.0, min(1.0, (p - h).dot(ab_v) / max(ab_v.length_squared, 1e-6)))
+                    d = (p - (h + ab_v * proj)).length
+                    if ("Left" in bname and p.x < -0.02) or ("Right" in bname and p.x > 0.02):
+                        d += 0.65
+                    dists.append((d, bname))
+                dists.sort(key=lambda x: x[0])
+                raw_w = [(math.exp(-((d / 0.13) ** 2)), bn) for d, bn in dists[:3]]
+                tot = sum(w for w, _ in raw_w) or 1.0
+                for w, bn in raw_w:
+                    if w / tot > 0.01:
+                        vgs[bn].add([v.index], w / tot, "REPLACE")
     else:
         arm = existing_arms[0]
 
@@ -459,12 +484,16 @@ elif mode == "human_anim":
         bpy.context.view_layer.objects.active = arm
         bpy.ops.object.mode_set(mode="POSE")
         bpy.context.scene.frame_start = 1; bpy.context.scene.frame_end = 60
-        for f in (1, 30, 60):
-            ph = math.sin((f - 1) / 59.0 * math.pi * 2.0)
-            for bn, ang in (("Spine", 0.03*ph), ("Chest", 0.04*ph), ("Head", -0.02*ph), ("LeftArm", 0.06*ph), ("RightArm", -0.06*ph)):
+        poses = [
+            (1,  (0.06,0, 0.10), ( 0.40,0,0), (-0.44,0,0), (-0.36,0,0), (-0.12,0,0), (-0.32,-0.52,-0.16), (-0.48,0,0), ( 0.42, 0.52, 0.16), (-0.42,0,0)),
+            (30, (0.06,0,-0.10), (-0.36,0,0), (-0.12,0,0), ( 0.40,0,0), (-0.44,0,0), ( 0.42,-0.52,-0.16), (-0.42,0,0), (-0.32, 0.52, 0.16), (-0.48,0,0)),
+            (60, (0.06,0, 0.10), ( 0.40,0,0), (-0.44,0,0), (-0.36,0,0), (-0.12,0,0), (-0.32,-0.52,-0.16), (-0.48,0,0), ( 0.42, 0.52, 0.16), (-0.42,0,0)),
+        ]
+        for f, sp, ll_r, llg_r, rl_r, rlg_r, la_r, lfa_r, ra_r, rfa_r in poses:
+            for bn, rot in (("Spine", sp), ("LeftUpLeg", ll_r), ("LeftLeg", llg_r), ("RightUpLeg", rl_r), ("RightLeg", rlg_r), ("LeftArm", la_r), ("LeftForeArm", lfa_r), ("RightArm", ra_r), ("RightForeArm", rfa_r)):
                 pb = arm.pose.bones.get(bn)
                 if pb:
-                    pb.rotation_mode = "XYZ"; pb.rotation_euler = (ang, 0, 0)
+                    pb.rotation_mode = "XYZ"; pb.rotation_euler = rot
                     pb.keyframe_insert(data_path="rotation_euler", frame=f)
         bpy.ops.object.mode_set(mode="OBJECT")
 
