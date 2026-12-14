@@ -50,6 +50,14 @@ from apex_omni_agent import (
     list_omni_projects,
     start_omni_job,
 )
+from apex_blender_astra import (
+    BLENDER_ASTRA_DIR,
+    cancel_blender_astra_job,
+    get_blender_astra_job,
+    list_blender_astra_projects,
+    open_project_in_blender,
+    start_blender_astra_job,
+)
 from stt_engine import preload_whisper, transcribe_audio
 from system_tools import execute_tool, get_system_telemetry, run_macro_mode, trigger_remote_wake
 from tunnel_manager import TunnelManager, get_lan_ip, get_wake_diagnostics, trigger_wol_admin_setup
@@ -1503,6 +1511,61 @@ async def api_omni_showcase_human() -> FileResponse:
     if not demo.exists():
         raise HTTPException(status_code=404, detail="Human Studio showcase bulunamadi")
     return FileResponse(demo, media_type="text/html")
+
+
+# ── VECTOR-APEX BLENDER ASTRA (Zero-Code Autonomous Blender 5.2 Agent) ───────
+class BlenderAstraStartRequest(BaseModel):
+    prompt: str
+    max_rounds: int = 3
+    use_neural_3d: bool = True
+    use_mocap: bool = True
+    tier_mode: str = "flagship"
+    open_when_done: bool = False
+
+
+@app.post("/api/blender-astra/start", dependencies=[Depends(require_auth)])
+async def api_ba_start(req: BlenderAstraStartRequest) -> dict[str, Any]:
+    return start_blender_astra_job(
+        prompt=req.prompt,
+        max_rounds=req.max_rounds,
+        use_neural_3d=req.use_neural_3d,
+        use_mocap=req.use_mocap,
+        tier_mode=req.tier_mode,
+        open_when_done=req.open_when_done,
+    )
+
+
+@app.get("/api/blender-astra/status/{job_id}", dependencies=[Depends(require_auth)])
+async def api_ba_status(job_id: str) -> dict[str, Any]:
+    j = get_blender_astra_job(job_id)
+    if not j:
+        raise HTTPException(status_code=404, detail="Blender Astra isi bulunamadi")
+    return j
+
+
+@app.post("/api/blender-astra/cancel/{job_id}", dependencies=[Depends(require_auth)])
+async def api_ba_cancel(job_id: str) -> dict[str, Any]:
+    return {"ok": cancel_blender_astra_job(job_id)}
+
+
+@app.get("/api/blender-astra/projects", dependencies=[Depends(require_auth)])
+async def api_ba_projects() -> dict[str, Any]:
+    return {"ok": True, "projects": list_blender_astra_projects()}
+
+
+@app.post("/api/blender-astra/open/{slug}", dependencies=[Depends(require_auth)])
+async def api_ba_open(slug: str) -> dict[str, Any]:
+    return open_project_in_blender(slug)
+
+
+@app.get("/api/blender-astra/file/{slug}/{filename}", dependencies=[Depends(require_auth)])
+async def api_ba_file(slug: str, filename: str) -> FileResponse:
+    safe_slug = re.sub(r"[^a-zA-Z0-9_-]", "", slug)
+    safe_name = re.sub(r"[^a-zA-Z0-9._-]", "", filename)
+    target = (BLENDER_ASTRA_DIR / safe_slug / safe_name).resolve()
+    if BLENDER_ASTRA_DIR.resolve() not in target.parents or not target.exists() or not target.is_file():
+        raise HTTPException(status_code=404, detail="Blender Astra dosyasi bulunamadi")
+    return FileResponse(target)
 
 
 # ── Serve Built React Frontend SPA ───────────────────────────────────────────

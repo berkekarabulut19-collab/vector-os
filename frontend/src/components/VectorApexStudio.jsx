@@ -226,6 +226,16 @@ export default function VectorApexStudio({ onClose }) {
   const [omniProjects, setOmniProjects] = useState([]);
   const [omniPreviewUrl, setOmniPreviewUrl] = useState("");
 
+  const [baPrompt, setBaPrompt] = useState("Siberpunk zırhlı taktik erkek ajan, yürüyüş animasyonlu, karanlık sinema stüdyosu");
+  const [baRounds, setBaRounds] = useState(3);
+  const [baNeural, setBaNeural] = useState(true);
+  const [baMocap, setBaMocap] = useState(true);
+  const [baTier, setBaTier] = useState("free");
+  const [baAutoOpen, setBaAutoOpen] = useState(false);
+  const [baJob, setBaJob] = useState(null);
+  const [baProjects, setBaProjects] = useState([]);
+  const [baMsg, setBaMsg] = useState("");
+
   useEffect(() => {
     const onMsg = (ev) => {
       if (ev.data?.type === "GLB_STATS") {
@@ -261,6 +271,13 @@ export default function VectorApexStudio({ onClose }) {
     } catch {}
   };
 
+  const loadBlenderAstraProjects = async () => {
+    try {
+      const res = await apiFetch("/api/blender-astra/projects");
+      if (res?.ok && Array.isArray(res.projects)) setBaProjects(res.projects);
+    } catch {}
+  };
+
   useEffect(() => {
     if (tab === "cloud") {
       refreshCloudAndLocal();
@@ -268,8 +285,59 @@ export default function VectorApexStudio({ onClose }) {
       loadMultiModelAssets();
     } else if (tab === "omni") {
       loadOmniProjects();
+    } else if (tab === "blender_astra") {
+      loadBlenderAstraProjects();
     }
   }, [tab]);
+
+  useEffect(() => {
+    if (!baJob || baJob.status !== "running") return;
+    const id = setInterval(async () => {
+      try {
+        const st = await apiFetch(`/api/blender-astra/status/${baJob.job_id}`);
+        if (st?.job_id) {
+          setBaJob(st);
+          if (st.status !== "running") loadBlenderAstraProjects();
+        }
+      } catch {}
+    }, 2200);
+    return () => clearInterval(id);
+  }, [baJob?.job_id, baJob?.status]);
+
+  const handleStartBlenderAstra = async () => {
+    if (baJob?.status === "running") {
+      await apiFetch(`/api/blender-astra/cancel/${baJob.job_id}`, { method: "POST" }).catch(() => {});
+      return;
+    }
+    setBaMsg("");
+    try {
+      const res = await apiFetch("/api/blender-astra/start", {
+        method: "POST",
+        body: JSON.stringify({
+          prompt: baPrompt.trim(),
+          max_rounds: baRounds,
+          use_neural_3d: baNeural,
+          use_mocap: baMocap,
+          tier_mode: baTier,
+          open_when_done: baAutoOpen,
+        }),
+      });
+      if (res?.ok) setBaJob(res);
+      else setBaMsg(res?.error || "Başlatılamadı");
+    } catch (e) {
+      setBaMsg(String(e?.message || e));
+    }
+  };
+
+  const handleOpenInBlender = async (slug) => {
+    setBaMsg("Blender 5.2 açılıyor...");
+    try {
+      const res = await apiFetch(`/api/blender-astra/open/${slug}`, { method: "POST" });
+      setBaMsg(res?.ok ? `Blender 5.2 açıldı: ${res.opened}` : (res?.error || "Blender açılamadı"));
+    } catch (e) {
+      setBaMsg(String(e?.message || e));
+    }
+  };
 
   useEffect(() => {
     if (!omniJob || omniJob.status !== "running") return;
@@ -505,6 +573,9 @@ export default function VectorApexStudio({ onClose }) {
         <div style={{ display: "flex", gap: 6, alignItems: "center" }}>
           <button className={`hud-btn ${tab === "glb" ? "active" : ""}`} style={{ padding: "5px 10px", fontSize: 11 }} onClick={() => setTab("glb")}>
             <Box size={13} /> GLB
+          </button>
+          <button className={`hud-btn ${tab === "blender_astra" ? "active" : ""}`} style={{ padding: "5px 10px", fontSize: 11 }} onClick={() => setTab("blender_astra")}>
+            <Sparkles size={13} /> Blender Astra
           </button>
           <button className={`hud-btn ${tab === "omni" ? "active" : ""}`} style={{ padding: "5px 10px", fontSize: 11 }} onClick={() => setTab("omni")}>
             <Zap size={13} /> Omni Agent
@@ -859,6 +930,112 @@ export default function VectorApexStudio({ onClose }) {
                           <a className="hud-btn" style={{ padding: "4px 8px", fontSize: 10, textDecoration: "none" }} href={glbHref} download={a.glb_file}>
                             <Download size={11} /> GLB
                           </a>
+                        </div>
+                      </div>
+                    </div>
+                  );
+                })
+              )}
+            </div>
+          </div>
+        )}
+
+        {tab === "blender_astra" && (
+          <div style={{ flex: 1, minHeight: 0, display: "grid", gridTemplateColumns: "390px 1fr", gap: 12 }}>
+            <div className="scroll-thin" style={{ display: "flex", flexDirection: "column", gap: 8, overflowY: "auto", padding: 12, borderRadius: 8, border: "1px solid var(--border-hud)", background: "rgba(6, 15, 25, 0.72)" }}>
+              <div className="hud-title"><Sparkles size={13} /> BLENDER ASTRA (100% KODSUZ)</div>
+              <div style={{ fontSize: 11, color: "#94a3b8", lineHeight: 1.45 }}>
+                Sadece ne istediğini yaz: Neural 3D (2K PBR) + Bandai Mocap + HDRI + Blender 5.2 otonom inşa + 4 açılı Cycles görsel öz-eleştiri + tek tık `.blend` açma.
+              </div>
+              <textarea
+                className="hud-input"
+                rows={4}
+                style={{ width: "100%", resize: "vertical", padding: 9, fontSize: 11.5 }}
+                value={baPrompt}
+                onChange={(e) => setBaPrompt(e.target.value)}
+                placeholder="Örn: Karanlık yağmurlu sokakta duran spor araba / yürüyen zırhlı savaşçı..."
+              />
+              <div style={{ display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center" }}>
+                <select className="hud-input" style={{ width: "auto", padding: "5px 8px", fontSize: 11 }} value={baRounds} onChange={(e) => setBaRounds(Number(e.target.value))}>
+                  <option value={1}>1 Tur (Hızlı)</option>
+                  <option value={3}>3 Tur (Astra Cila)</option>
+                  <option value={5}>5 Tur (Derin)</option>
+                  <option value={8}>8 Tur (Max)</option>
+                </select>
+                <select className="hud-input" style={{ width: "auto", padding: "5px 8px", fontSize: 11 }} value={baTier} onChange={(e) => setBaTier(e.target.value)}>
+                  <option value="free">0 TL Motor</option>
+                  <option value="flagship">VIP Flagship (Astra)</option>
+                </select>
+              </div>
+              <div style={{ display: "flex", gap: 10, flexWrap: "wrap", fontSize: 10.5, color: "#cbd5e1" }}>
+                <label style={{ display: "inline-flex", alignItems: "center", gap: 4 }}>
+                  <input type="checkbox" checked={baNeural} onChange={(e) => setBaNeural(e.target.checked)} />
+                  Neural 2K PBR
+                </label>
+                <label style={{ display: "inline-flex", alignItems: "center", gap: 4 }}>
+                  <input type="checkbox" checked={baMocap} onChange={(e) => setBaMocap(e.target.checked)} />
+                  Bandai Mocap
+                </label>
+                <label style={{ display: "inline-flex", alignItems: "center", gap: 4 }}>
+                  <input type="checkbox" checked={baAutoOpen} onChange={(e) => setBaAutoOpen(e.target.checked)} />
+                  Bitince Blender&apos;da Aç
+                </label>
+              </div>
+              <button className={`hud-btn ${baJob?.status === "running" ? "danger" : "active"}`} style={{ padding: "8px 12px", fontSize: 11.5 }} onClick={handleStartBlenderAstra}>
+                {baJob?.status === "running" ? <><Square size={12} /> Otonom Blender İnşasını Durdur</> : <><Sparkles size={12} /> Kodsuz Blender&apos;da İnşa Et</>}
+              </button>
+              {baMsg && (
+                <div className="mono" style={{ fontSize: 10.5, color: "#10ffb0", padding: 7, borderRadius: 6, background: "rgba(16,255,176,0.1)" }}>
+                  {baMsg}
+                </div>
+              )}
+              {baJob && (
+                <div style={{ padding: 8, borderRadius: 6, background: "rgba(0,0,0,0.45)", border: "1px solid var(--border-hud)", display: "flex", flexDirection: "column", gap: 5 }}>
+                  <div className="mono" style={{ display: "flex", justifyContent: "space-between", fontSize: 10.5, color: "var(--cyan)" }}>
+                    <span>{baJob.status} ({baJob.phase})</span>
+                    <span>Skor: {baJob.best_score || 0}/10</span>
+                  </div>
+                  <div className="mono scroll-thin" style={{ maxHeight: 145, overflowY: "auto", fontSize: 10, color: "#94a3b8", lineHeight: 1.45 }}>
+                    {(baJob.logs || []).map((l, idx) => <div key={idx}>{l}</div>)}
+                  </div>
+                </div>
+              )}
+            </div>
+
+            <div className="scroll-thin" style={{ minHeight: 0, overflowY: "auto", display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(260px, 1fr))", gap: 10, alignContent: "start" }}>
+              {baProjects.length === 0 ? (
+                <div style={{ gridColumn: "1 / -1", textAlign: "center", color: "#64748b", padding: 40, fontSize: 12 }}>
+                  Henüz Blender Astra projesi yok. Soldan istediğini yaz, tek tıkla Blender 5.2 senin yerine sıfırdan kursun.
+                </div>
+              ) : (
+                baProjects.map((p) => {
+                  const tok = encodeURIComponent(getStoredToken() || "");
+                  const imgSrc = p.quad_url ? `${getApiUrl(p.quad_url)}${tok ? `?token=${tok}` : ""}` : `${getApiUrl(p.preview_url)}${tok ? `?token=${tok}` : ""}`;
+                  const zipHref = p.zip_url ? `${getApiUrl(p.zip_url)}${tok ? `?token=${tok}` : ""}` : "";
+                  return (
+                    <div key={p.slug} style={{ borderRadius: 8, border: "1px solid var(--border-hud)", background: "rgba(4, 10, 18, 0.88)", overflow: "hidden", display: "flex", flexDirection: "column" }}>
+                      {imgSrc && <img src={imgSrc} alt={p.slug} style={{ width: "100%", height: 190, objectFit: "cover", background: "#020617" }} />}
+                      <div style={{ padding: 9, display: "flex", flexDirection: "column", gap: 5 }}>
+                        <div className="mono" style={{ fontSize: 10.5, fontWeight: 700, color: "#fff", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
+                          {p.prompt}
+                        </div>
+                        <div className="mono" style={{ fontSize: 9.5, color: "var(--cyan)" }}>
+                          Skor {p.best_score}/10 · Tur {p.best_round} · {Math.round((p.blend_bytes || 0) / 1024)} KB .blend
+                        </div>
+                        <div style={{ display: "flex", gap: 5, marginTop: 3, flexWrap: "wrap" }}>
+                          <button className="hud-btn emerald" style={{ flex: 1, padding: "5px 7px", fontSize: 10 }} onClick={() => handleOpenInBlender(p.slug)}>
+                            Blender&apos;da Aç
+                          </button>
+                          {p.glb_url && (
+                            <button className="hud-btn active" style={{ padding: "5px 7px", fontSize: 10 }} onClick={() => openRemoteGlbInViewer(p.glb_url, p.glb_file)}>
+                              3D İncele
+                            </button>
+                          )}
+                          {zipHref && (
+                            <a className="hud-btn" style={{ padding: "5px 7px", fontSize: 10, textDecoration: "none" }} href={zipHref} download>
+                              ZIP
+                            </a>
+                          )}
                         </div>
                       </div>
                     </div>
