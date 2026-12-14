@@ -433,42 +433,33 @@ def make_mat(name, col, metal=0.1, rough=0.4, emit=None, emit_str=0.0):
     return m
 
 if mode == "car_interior":
-    # Keep watertight single-mesh neural exteriors 100% artifact-free (no jagged poly cuts or poking cubes)
-    mn_c, mx_c = world_bounds(meshes)
-    h_car = max(mx_c.z - mn_c.z, 0.8)
-    mat_paint = bpy.data.materials.new("Apex_RossoClearcoat")
+    from apex_auto_rigger import get_vehicle_segmenter_bpy_snippet
+    seg_src = get_vehicle_segmenter_bpy_snippet()
+    # Cleanly segment 4 wheel volumes into independent centered objects (WHEEL_FL..RR + CHASSIS_BODY)
+    exec(seg_src, globals())
+    seg_objs = segment_neural_vehicle_wheels(meshes, root)
+    mat_paint = bpy.data.materials.new("Apex_Clearcoat")
     mat_paint.use_nodes = True
     bp = mat_paint.node_tree.nodes.get("Principled BSDF")
-    bp.inputs["Base Color"].default_value = (0.58, 0.022, 0.032, 1.0)
-    bp.inputs["Metallic"].default_value = 0.82
-    bp.inputs["Roughness"].default_value = 0.14
+    bp.inputs["Base Color"].default_value = (0.45, 0.04, 0.05, 1.0)
+    bp.inputs["Metallic"].default_value = 0.80
+    bp.inputs["Roughness"].default_value = 0.16
     if "Coat Weight" in bp.inputs:
         bp.inputs["Coat Weight"].default_value = 1.0
         bp.inputs["Coat Roughness"].default_value = 0.03
-    for m in meshes:
+    for m in [o for o in bpy.data.objects if o.type == "MESH"]:
         has_tex = any(mat and mat.use_nodes and any(n.type == "TEX_IMAGE" for n in mat.node_tree.nodes) for mat in m.data.materials)
         if not has_tex:
             m.data.materials.clear()
             m.data.materials.append(mat_paint)
 
-    # Mechanical 4-wheel + chassis rig (72f spin)
-    arm_data = bpy.data.armatures.new("ApexCarRig")
-    arm = bpy.data.objects.new("ApexCarRig", arm_data)
-    bpy.context.scene.collection.objects.link(arm)
-    bpy.context.view_layer.objects.active = arm
-    bpy.ops.object.mode_set(mode="EDIT")
-    eb = arm_data.edit_bones
-    body_b = eb.new("Body"); body_b.head = (0, 0, h_car * 0.25); body_b.tail = (0, 0, h_car * 0.65)
-    for wname, wx, wy in (("Wheel_FL", -0.82, -1.35), ("Wheel_FR", 0.82, -1.35), ("Wheel_RL", -0.82, 1.35), ("Wheel_RR", 0.82, 1.35)):
-        wb = eb.new(wname); wb.head = (wx, wy, 0.34); wb.tail = (wx + (0.2 if wx > 0 else -0.2), wy, 0.34); wb.parent = body_b
-    bpy.ops.object.mode_set(mode="OBJECT")
+    # Animate segmented wheel pivots directly (72f spin) so wheels actually spin inside .glb!
     bpy.context.scene.frame_start = 1; bpy.context.scene.frame_end = 72
-    bpy.ops.object.mode_set(mode="POSE")
-    for f, ang in ((1, 0), (36, 180), (72, 360)):
-        for wn in ("Wheel_FL", "Wheel_FR", "Wheel_RL", "Wheel_RR"):
-            pb = arm.pose.bones[wn]; pb.rotation_mode = "XYZ"; pb.rotation_euler = (math.radians(ang), 0, 0)
-            pb.keyframe_insert(data_path="rotation_euler", frame=f)
-    bpy.ops.object.mode_set(mode="OBJECT")
+    for w_obj in [o for o in bpy.data.objects if o.name.startswith("WHEEL_")]:
+        w_obj.rotation_mode = "XYZ"
+        for f, ang in ((1, 0), (36, 180), (72, 360)):
+            w_obj.rotation_euler.x = math.radians(ang)
+            w_obj.keyframe_insert(data_path="rotation_euler", frame=f)
 
 elif mode == "human_anim":
     existing_arms = [o for o in bpy.data.objects if o.type == "ARMATURE"]

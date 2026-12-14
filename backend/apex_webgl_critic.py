@@ -14,7 +14,7 @@ import time
 from pathlib import Path
 from typing import Any
 
-from PIL import Image, ImageStat
+from PIL import Image, ImageChops, ImageStat
 
 
 class _QuietHandler(http.server.SimpleHTTPRequestHandler):
@@ -152,6 +152,13 @@ def run_webgl_runtime_audit(
 
     non_blank_ext, std_ext = _analyze_image_non_blank(ext_png)
     non_blank_act, std_act = _analyze_image_non_blank(act_png)
+    motion_delta = 0.0
+    if ext_png.exists() and act_png.exists():
+        try:
+            diff_im = ImageChops.difference(Image.open(ext_png).convert("RGB"), Image.open(act_png).convert("RGB"))
+            motion_delta = round(sum(ImageStat.Stat(diff_im).mean) / 3.0, 2)
+        except Exception:
+            motion_delta = 0.0
     has_canvas = bool(canvas_box.get("found") and canvas_box.get("width", 0) >= 120 and canvas_box.get("height", 0) >= 120)
     ok_runtime = len(page_errors) == 0 and len(console_errors) == 0 and has_canvas and (non_blank_ext or non_blank_act)
 
@@ -172,6 +179,7 @@ def run_webgl_runtime_audit(
         "has_canvas": has_canvas,
         "canvas": canvas_box,
         "non_blank": non_blank_ext or non_blank_act,
+        "motion_delta": motion_delta,
         "pixel_stddev": {"exterior": std_ext, "action": std_act},
         "console_errors": console_errors[:12],
         "page_errors": page_errors[:12],

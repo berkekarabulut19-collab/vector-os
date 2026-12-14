@@ -562,3 +562,21 @@ def harvest_teacher_samples(limit: int = 6, model_id: str = "vector-apex-code") 
                 }, ensure_ascii=False) + "\n")
 
     return {"ok": True, "tried": tried, "accepted": accepted, "sft_path": str(sft_path), "dpo_path": str(dpo_path), "details": results}
+
+
+def record_auto_dpo_pair(prompt: str, chosen_code: str, rejected_code: str, domain: str = "living_3d_auto") -> None:
+    """Persist recovered fail->pass pairs into live DPO dataset so usage continually improves the model."""
+    if not prompt or not chosen_code or not rejected_code or chosen_code.strip() == rejected_code.strip():
+        return
+    dpo_path = DISTILL_DIR / "distill_dpo_live.jsonl"
+    try:
+        with dpo_path.open("a", encoding="utf-8") as df:
+            df.write(json.dumps({
+                "prompt": str(prompt)[:1500],
+                "chosen": str(chosen_code)[:18000],
+                "rejected": str(rejected_code)[:18000],
+                "domain": domain,
+                "ts": int(time.time()),
+            }, ensure_ascii=False) + "\n")
+    except Exception:
+        pass

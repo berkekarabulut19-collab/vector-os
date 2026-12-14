@@ -366,6 +366,362 @@ export class ApexSoundEngine {
 }
 '''
 
+APEX_LIVING_KINEMATICS_JS = r'''// Real-Time Living Kinematics Engine (Zero Canned Meshes):
+// - RiggedVehicleSuspension: 4-wheel spring-damper suspension, pitch/roll weight transfer, thermal brakes, RPM vibration
+// - CharacterLivingRig + AnalyticFootIK: Law-of-Cosines two-bone IK, terrain grounding, look-at neck/spine, breathing
+// - SpringChainRig: Verlet secondary motion for capes, hair, cables, antennas
+// - applyWindSwayMaterial + AtmosphericParticleField: GPU vertex wind + drifting dust/rain particles
+import * as THREE from 'three';
+
+export function solveTwoBoneIKAngles(lenUpper, lenLower, targetDist) {
+  const minD = Math.abs(lenUpper - lenLower) + 0.01;
+  const maxD = Math.max(minD + 0.01, lenUpper + lenLower - 0.005);
+  const d = Math.max(minD, Math.min(maxD, targetDist));
+  const cosHip = Math.max(-1, Math.min(1, (lenUpper * lenUpper + d * d - lenLower * lenLower) / (2 * lenUpper * d)));
+  const cosKnee = Math.max(-1, Math.min(1, (lenUpper * lenUpper + lenLower * lenLower - d * d) / (2 * lenUpper * lenLower)));
+  return {
+    hipBend: Math.acos(cosHip),
+    kneeBend: Math.PI - Math.acos(cosKnee),
+    clampedDist: d,
+  };
+}
+
+export class SpringChainRig {
+  constructor(nodes = [], { stiffness = 18.0, damping = 0.86, gravity = -3.8 } = {}) {
+    this.nodes = nodes.filter(Boolean);
+    this.stiffness = stiffness;
+    this.damping = damping;
+    this.gravity = gravity;
+    this.states = this.nodes.map((n) => ({
+      baseRot: n.rotation.clone(),
+      vel: new THREE.Vector2(0, 0),
+      off: new THREE.Vector2(0, 0),
+    }));
+  }
+
+  update(dt, worldVelocityVec = null, timeSec = 0) {
+    const h = Math.min(0.04, Math.max(0.001, dt));
+    const speedMag = worldVelocityVec ? Math.min(35, worldVelocityVec.length()) : 0;
+    for (let i = 0; i < this.nodes.length; i++) {
+      const st = this.states[i];
+      const windX = Math.sin(timeSec * 3.2 + i * 0.9) * (0.04 + speedMag * 0.008);
+      const dragZ = -speedMag * 0.015 * (1 + i * 0.25);
+      const ax = (windX - st.off.x) * this.stiffness;
+      const az = (dragZ - st.off.y) * this.stiffness + this.gravity * 0.02;
+      st.vel.x = (st.vel.x + ax * h) * this.damping;
+      st.vel.y = (st.vel.y + az * h) * this.damping;
+      st.off.x = Math.max(-0.65, Math.min(0.65, st.off.x + st.vel.x * h));
+      st.off.y = Math.max(-0.75, Math.min(0.75, st.off.y + st.off.y * h));
+      this.nodes[i].rotation.x = st.baseRot.x + st.off.x;
+      this.nodes[i].rotation.z = st.baseRot.z + st.off.y;
+    }
+  }
+}
+
+export class RiggedVehicleSuspension {
+  constructor(vehicleRoot, options = {}) {
+    this.root = vehicleRoot;
+    this.chassis = options.chassis || null;
+    this.steerWheel = options.steerWheel || null;
+    this.brakeDiscs = options.brakeDiscs || [];
+    this.wheels = [];
+    this.wheelRadius = options.wheelRadius || 0.36;
+    this.getGroundY = options.getGroundY || (() => 0);
+
+    // Physics & suspension state
+    this.pitch = 0;
+    this.pitchVel = 0;
+    this.roll = 0;
+    this.rollVel = 0;
+    this.heave = 0;
+    this.heaveVel = 0;
+    this.prevSpeed = 0;
+    this.heat = 0;
+
+    if (Array.isArray(options.wheels) && options.wheels.length > 0) {
+      this.wheels = options.wheels;
+    } else if (vehicleRoot) {
+      this._autoDiscoverParts(vehicleRoot);
+    }
+  }
+
+  _autoDiscoverParts(root) {
+    const tmpBox = new THREE.Box3();
+    root.traverse((obj) => {
+      const nl = String(obj.name || '').toLowerCase();
+      if (nl.includes('wheel_fl') || nl.includes('wheel_fr') || nl.includes('wheel_rl') || nl.includes('wheel_rr') || /^wheel[_-]?(f|r)?(l|r)?/.test(nl)) {
+        const isFront = nl.includes('fl') || nl.includes('fr') || nl.includes('front');
+        if (!obj.userData._apexWheelAdded) {
+          obj.userData._apexWheelAdded = true;
+          this.wheels.push({ node: obj, isFront, baseY: obj.position.y, spinAngle: 0 });
+        }
+      } else if (!this.chassis && (nl.includes('chassis') || nl === 'body' || nl.includes('carbody'))) {
+        this.chassis = obj;
+      } else if (!this.steerWheel && nl.includes('steer')) {
+        this.steerWheel = obj;
+      } else if (nl.includes('brake') || nl.includes('disc') || nl.includes('rotor')) {
+        this.brakeDiscs.push(obj);
+      }
+    });
+    if (!this.chassis && root.children.length > 0) {
+      tmpBox.setFromObject(root);
+      this.chassis = root.children.find((c) => !this.wheels.some((w) => w.node === c)) || null;
+    }
+  }
+
+  update(dt, timeSec, speed, steerInput = 0, throttleInput = 0, braking = false) {
+    const h = Math.min(0.05, Math.max(0.001, dt));
+    const accel = (speed - this.prevSpeed) / h;
+    this.prevSpeed = speed;
+
+    // Longitudinal pitch (squat on accel, dive on brake) + lateral corner roll
+    const targetPitch = Math.max(-0.085, Math.min(0.085, -accel * 0.0042 - (braking ? 0.032 : 0)));
+    const lateralG = (speed * steerInput) * 0.012;
+    const targetRoll = Math.max(-0.095, Math.min(0.095, lateralG));
+
+    const kSpring = 46.0;
+    const cDamper = 8.4;
+    this.pitchVel += ((targetPitch - this.pitch) * kSpring - this.pitchVel * cDamper) * h;
+    this.pitch += this.pitchVel * h;
+    this.rollVel += ((targetRoll - this.roll) * kSpring - this.rollVel * cDamper) * h;
+    this.roll += this.rollVel * h;
+
+    // Ground sample under car + bump heave oscillation
+    const gY = this.getGroundY(this.root.position.x, this.root.position.z);
+    const roadBump = Math.abs(speed) > 1.0 ? Math.sin(timeSec * 22.0 + this.root.position.x * 0.4) * 0.008 * Math.min(1, Math.abs(speed) / 25) : 0;
+    const targetHeave = roadBump;
+    this.heaveVel += ((targetHeave - this.heave) * 58.0 - this.heaveVel * 9.5) * h;
+    this.heave += this.heaveVel * h;
+
+    const rpmVib = Math.sin(timeSec * (26 + Math.abs(speed) * 1.4)) * 0.0018;
+    if (this.chassis) {
+      this.chassis.rotation.z = this.pitch;
+      this.chassis.rotation.x = this.roll;
+      this.chassis.position.y = (this.chassis.userData._baseY ?? this.chassis.position.y) + this.heave + rpmVib;
+      if (this.chassis.userData._baseY === undefined) this.chassis.userData._baseY = this.chassis.position.y - this.heave - rpmVib;
+    } else {
+      this.root.position.y = gY + this.heave + rpmVib;
+      this.root.rotation.z = this.pitch;
+      this.root.rotation.x = this.roll;
+    }
+
+    if (this.steerWheel) {
+      this.steerWheel.rotation.x = steerInput * 0.55;
+    }
+
+    // Independent 4-wheel spin + steering axle turn + individual wheel ground bump follow
+    const omega = speed / Math.max(0.15, this.wheelRadius);
+    const wp = new THREE.Vector3();
+    for (const w of this.wheels) {
+      w.spinAngle = (w.spinAngle || 0) - omega * h;
+      w.node.rotation.order = 'YXZ';
+      if (w.isFront) {
+        w.node.rotation.y = steerInput * 0.42;
+      }
+      w.node.rotation.z = w.spinAngle;
+      w.node.getWorldPosition(wp);
+      const wgY = this.getGroundY(wp.x, wp.z) - gY;
+      w.node.position.y = w.baseY + Math.max(-0.12, Math.min(0.14, wgY - this.heave * 0.4));
+    }
+
+    // Thermal brake rotor glow
+    this.heat = Math.max(0, Math.min(1, this.heat + (braking && Math.abs(speed) > 4 ? h * 1.4 : -h * 0.65)));
+    for (const bd of this.brakeDiscs) {
+      if (bd.material && bd.material.emissive) {
+        bd.material.emissive.setRGB(1.0 * this.heat, 0.28 * this.heat, 0.02 * this.heat);
+        bd.material.emissiveIntensity = this.heat * 2.4;
+      }
+    }
+  }
+}
+
+export class CharacterLivingRig {
+  constructor(root, options = {}) {
+    this.root = root;
+    this.getGroundY = options.getGroundY || (() => 0);
+    this.bones = {};
+    this.springChains = [];
+    this.lookYaw = 0;
+    this.lookPitch = 0;
+    this.legLenUpper = options.legLenUpper || 0.44;
+    this.legLenLower = options.legLenLower || 0.44;
+    this._discoverBones(root);
+  }
+
+  _discoverBones(root) {
+    const mapPatterns = {
+      hips: /^(hips|pelvis|mixamorig:?hips)/i,
+      spine: /^(spine|torso|mixamorig:?spine)$/i,
+      chest: /^(chest|spine1|spine2|upperchest|mixamorig:?spine2)/i,
+      neck: /^(neck|mixamorig:?neck)/i,
+      head: /^(head|mixamorig:?head)/i,
+      armL: /^(leftarm|upperarm_l|arm_l|mixamorig:?leftarm)/i,
+      armR: /^(rightarm|upperarm_r|arm_r|mixamorig:?rightarm)/i,
+      foreL: /^(leftforearm|forearm_l|mixamorig:?leftforearm)/i,
+      foreR: /^(rightforearm|forearm_r|mixamorig:?rightforearm)/i,
+      thighL: /^(leftupleg|thigh_l|upleg_l|mixamorig:?leftupleg)/i,
+      thighR: /^(rightupleg|thigh_r|upleg_r|mixamorig:?rightupleg)/i,
+      shinL: /^(leftleg|shin_l|calf_l|mixamorig:?leftleg)/i,
+      shinR: /^(rightleg|shin_r|calf_r|mixamorig:?rightleg)/i,
+    };
+    const springNodes = [];
+    root.traverse((obj) => {
+      const n = String(obj.name || '');
+      for (const [k, rx] of Object.entries(mapPatterns)) {
+        if (!this.bones[k] && rx.test(n)) {
+          this.bones[k] = obj;
+          obj.userData._baseRot = obj.rotation.clone();
+          obj.userData._basePos = obj.position.clone();
+        }
+      }
+      if (/cape|cloth|hair|tail|antenna|spring/i.test(n)) {
+        springNodes.push(obj);
+      }
+    });
+    if (springNodes.length > 0) {
+      this.springChains.push(new SpringChainRig(springNodes));
+    }
+  }
+
+  update(dt, timeSec, { moveSpeed = 0, lookTarget = null, velocity = null } = {}) {
+    const h = Math.min(0.05, Math.max(0.001, dt));
+    const isMoving = Math.abs(moveSpeed) > 0.12;
+    const freq = isMoving ? 5.2 + Math.min(5.0, Math.abs(moveSpeed) * 0.7) : 1.65;
+    const stride = isMoving ? Math.min(0.75, 0.35 + Math.abs(moveSpeed) * 0.08) : 0.0;
+
+    // 1. Organic Idle Breathing + Hip Weight Shift (never frozen statue)
+    if (this.bones.chest) {
+      const breath = Math.sin(timeSec * 2.1) * 0.025;
+      this.bones.chest.scale.set(1 + breath * 0.4, 1, 1 + breath);
+    }
+    if (this.bones.spine) {
+      const br = this.bones.spine.userData._baseRot;
+      this.bones.spine.rotation.x = br.x + Math.sin(timeSec * 2.1) * 0.035 + (isMoving ? 0.08 : 0);
+      this.bones.spine.rotation.y = br.y + Math.sin(timeSec * freq) * (isMoving ? 0.08 : 0.015);
+    }
+    if (this.bones.hips) {
+      const bp = this.bones.hips.userData._basePos;
+      this.bones.hips.position.y = bp.y + Math.abs(Math.sin(timeSec * freq)) * (isMoving ? 0.055 : 0.008);
+    }
+
+    // 2. Analytic Two-Bone Foot IK & Slope Grounding
+    const gCenter = this.getGroundY(this.root.position.x, this.root.position.z);
+    const gFront = this.getGroundY(this.root.position.x + Math.cos(this.root.rotation.y) * 0.35, this.root.position.z - Math.sin(this.root.rotation.y) * 0.35);
+    const slope = Math.max(-0.35, Math.min(0.35, gFront - gCenter));
+    for (const [side, phase] of [['L', 0], ['R', Math.PI]]) {
+      const thigh = this.bones[`thigh${side}`];
+      const shin = this.bones[`shin${side}`];
+      const swing = Math.sin(timeSec * freq + phase);
+      const lift = Math.max(0, Math.cos(timeSec * freq + phase)) * (isMoving ? 0.22 : 0.0);
+      const ik = solveTwoBoneIKAngles(this.legLenUpper, this.legLenLower, (this.legLenUpper + this.legLenLower) - lift - Math.max(0, slope * swing * 0.5));
+      if (thigh) {
+        const br = thigh.userData._baseRot;
+        thigh.rotation.x = br.x - swing * stride - ik.hipBend * 0.55;
+      }
+      if (shin) {
+        const br = shin.userData._baseRot;
+        shin.rotation.x = br.x + Math.max(0, ik.kneeBend * 0.85 + Math.max(0, -swing) * stride * 0.55);
+      }
+      const arm = this.bones[`arm${side}`];
+      const fore = this.bones[`fore${side}`];
+      if (arm) {
+        const br = arm.userData._baseRot;
+        arm.rotation.x = br.x + swing * stride * 0.72 + Math.sin(timeSec * 1.65 + phase) * 0.03;
+      }
+      if (fore) {
+        const br = fore.userData._baseRot;
+        fore.rotation.x = br.x - (isMoving ? 0.42 : 0.14);
+      }
+    }
+
+    // 3. Natural Look-At Head / Neck Tracking
+    if (lookTarget && this.bones.head) {
+      const wp = new THREE.Vector3();
+      this.bones.head.getWorldPosition(wp);
+      const toTarget = lookTarget.clone().sub(wp);
+      const targetYaw = Math.max(-0.85, Math.min(0.85, Math.atan2(toTarget.x, toTarget.z) - this.root.rotation.y));
+      const targetPitch = Math.max(-0.42, Math.min(0.42, -Math.atan2(toTarget.y, Math.hypot(toTarget.x, toTarget.z))));
+      this.lookYaw += (targetYaw - this.lookYaw) * Math.min(1, h * 6.0);
+      this.lookPitch += (targetPitch - this.lookPitch) * Math.min(1, h * 6.0);
+      const br = this.bones.head.userData._baseRot;
+      this.bones.head.rotation.y = br.y + this.lookYaw * 0.7;
+      this.bones.head.rotation.x = br.x + this.lookPitch * 0.75;
+      if (this.bones.neck) {
+        const nbr = this.bones.neck.userData._baseRot;
+        this.bones.neck.rotation.y = nbr.y + this.lookYaw * 0.3;
+      }
+    }
+
+    // 4. Secondary Spring Physics for Cape / Cloth / Equipment
+    for (const sc of this.springChains) {
+      sc.update(h, velocity, timeSec);
+    }
+  }
+}
+
+export function applyWindSwayMaterial(material, { strength = 0.14, speed = 2.2, heightThreshold = 0.25 } = {}) {
+  if (!material || material.userData._windInjected) return material;
+  material.userData._windInjected = true;
+  material.userData._windTime = { value: 0 };
+  material.onBeforeCompile = (shader) => {
+    shader.uniforms.uWindTime = material.userData._windTime;
+    shader.uniforms.uWindStr = { value: strength };
+    shader.uniforms.uWindSpd = { value: speed };
+    shader.uniforms.uWindH = { value: heightThreshold };
+    shader.vertexShader = 'uniform float uWindTime; uniform float uWindStr; uniform float uWindSpd; uniform float uWindH;\n' + shader.vertexShader;
+    shader.vertexShader = shader.vertexShader.replace(
+      '#include <begin_vertex>',
+      `#include <begin_vertex>
+       float wFactor = max(0.0, transformed.y - uWindH);
+       transformed.x += sin(uWindTime * uWindSpd + position.z * 0.7 + position.y * 0.5) * uWindStr * wFactor;
+       transformed.z += cos(uWindTime * uWindSpd * 0.8 + position.x * 0.7) * uWindStr * 0.6 * wFactor;`
+    );
+  };
+  return material;
+}
+
+export class AtmosphericParticleField {
+  constructor(scene, { count = 240, spread = 46, height = 16, color = 0x93c5fd, size = 0.06, driftSpeed = -9.0 } = {}) {
+    this.count = count;
+    this.spread = spread;
+    this.height = height;
+    this.driftSpeed = driftSpeed;
+    const geo = new THREE.BoxGeometry(size * 0.5, size * 5.0, size * 0.5);
+    const mat = new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.42 });
+    this.mesh = new THREE.InstancedMesh(geo, mat, count);
+    this.mesh.frustumCulled = false;
+    this.pos = new Float32Array(count * 3);
+    for (let i = 0; i < count; i++) {
+      this.pos[i * 3] = (Math.random() - 0.5) * spread;
+      this.pos[i * 3 + 1] = Math.random() * height;
+      this.pos[i * 3 + 2] = (Math.random() - 0.5) * spread;
+    }
+    scene.add(this.mesh);
+    this._dummy = new THREE.Object3D();
+  }
+
+  update(dt, anchorPos) {
+    const h = Math.min(0.05, Math.max(0.001, dt));
+    const ax = anchorPos ? anchorPos.x : 0;
+    const az = anchorPos ? anchorPos.z : 0;
+    for (let i = 0; i < this.count; i++) {
+      this.pos[i * 3 + 1] += this.driftSpeed * h;
+      this.pos[i * 3] += 1.4 * h;
+      if (this.pos[i * 3 + 1] < 0) {
+        this.pos[i * 3 + 1] = this.height;
+        this.pos[i * 3] = (Math.random() - 0.5) * this.spread;
+        this.pos[i * 3 + 2] = (Math.random() - 0.5) * this.spread;
+      }
+      this._dummy.position.set(ax + this.pos[i * 3], this.pos[i * 3 + 1], az + this.pos[i * 3 + 2]);
+      this._dummy.rotation.set(0, 0, -0.14);
+      this._dummy.updateMatrix();
+      this.mesh.setMatrixAt(i, this._dummy.matrix);
+    }
+    this.mesh.instanceMatrix.needsUpdate = true;
+  }
+}
+'''
+
 VAULT_MODULES: dict[str, dict[str, str]] = {
     "apex_shaders.js": {
         "summary": "Pure FBM Wet Asphalt Shader + Canvas PBR Map Generator (Albedo/Roughness/Bump) + Atmospheric Star/Sun SkyDome (0 pre-made meshes)",
@@ -382,6 +738,10 @@ VAULT_MODULES: dict[str, dict[str, str]] = {
     "apex_sound.js": {
         "summary": "Zero-Asset Web Audio V10 Engine & Ambient Synthesizer",
         "code": APEX_SOUND_JS,
+    },
+    "apex_living_kinematics.js": {
+        "summary": "4-Wheel Spring-Damper Vehicle Suspension (Pitch/Roll/Thermal Brakes), Analytic Two-Bone Foot IK + LookAt + Breathing, Verlet SpringChainRig, GPU Wind Vertex Shader & Particle Pool",
+        "code": APEX_LIVING_KINEMATICS_JS,
     },
 }
 

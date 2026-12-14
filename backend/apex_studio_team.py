@@ -57,13 +57,14 @@ def _check_js_file(js_path: Path) -> tuple[bool, str]:
 
 
 def audit_procedural_craft(code: str) -> tuple[bool, list[str]]:
-    """Reject cheap toy capsule-humanoids or brick-only cars before rendering."""
+    """Reject cheap toy capsule-humanoids, brick-only cars, or frozen non-kinematic statues."""
     txt = str(code or "")
     issues: list[str] = []
     capsule_hits = len(re.findall(r"CapsuleGeometry", txt))
     box_hits = len(re.findall(r"BoxGeometry", txt))
     curved_hits = len(re.findall(r"LatheGeometry|ExtrudeGeometry|BufferGeometry|TubeGeometry|loadGeneratedAsset|CatmullRomCurve3", txt))
     pbr_hits = len(re.findall(r"MeshPhysicalMaterial|createProceduralPbrTextures|ShaderMaterial|clearcoat|roughnessMap|normalMap", txt))
+    living_hits = len(re.findall(r"RiggedVehicleSuspension|CharacterLivingRig|SpringChainRig|solveTwoBoneIKAngles|mixer\.update|WHEEL_", txt))
 
     if capsule_hits >= 4 and "loadGeneratedAsset" not in txt:
         issues.append("Kapsul geometrisiyle oyuncak insan dizilmis (`CapsuleGeometry` >= 4). Gercek Neural 3D `.glb` veya cok-eklemli/anatomik yuzey kur.")
@@ -71,16 +72,21 @@ def audit_procedural_craft(code: str) -> tuple[bool, list[str]]:
         issues.append("Cok fazla sade `BoxGeometry` var ve egri karoser/GLB yok (`curved_hits < 2`).")
     if pbr_hits == 0:
         issues.append("PBR materyal/Canvas doku (`MeshPhysicalMaterial` / `createProceduralPbrTextures`) eksik.")
+    if living_hits == 0 and ("update(" in txt):
+        issues.append("Heykel riski: `RiggedVehicleSuspension`, `CharacterLivingRig`, `SpringChainRig` veya kemik/eklem kinematigi baglanmamis.")
     return len(issues) == 0, issues
 
 
 def _build_blueprint(prompt: str) -> dict[str, Any]:
     sys_msg = (
-        "Sen VECTOR-APEX Studio Bas Tasarim Direktorusun. Asla hazir stok varlik kullanilmaz.\n"
-        "Kullanicinin istegini kesin JSON sahne sozlesmesine cevir:\n"
-        '{"title":"...","theme":"alpine|night_city|sunset|studio","hero_type":"vehicle|character|object|scene",'
-        '"hero_prompt":"Detailed studio English prompt for FLUX Multi-View + Neural 3D .glb generation",'
-        '"secondary_character_prompt":"Optional full-body A-pose humanoid prompt if human/character requested else empty",'
+        "Sen VECTOR-APEX Studio Bas Tasarim & Kinematik Direktorusun. ASLA ezber veya sabit kalip kullanma; "
+        "her istegi o projeye ozel sifirdan tasarla ve KESIN JSON kinematik sozlesmesine cevir:\n"
+        '{"title":"...","theme":"alpine|night_city|sunset|studio|custom","hero_type":"vehicle|character|object|scene",'
+        '"surface_wear":"clean|weathered|muddy|battle_scarred","weather":"clear|rain|snow|embers|dust",'
+        '"movable_parts":["Chassis","WHEEL_FL","WHEEL_FR","WHEEL_RL","WHEEL_RR","SteerWheel","CapeSpring"],'
+        '"kinematic_rules":["4-wheel spring-damper pitch/roll","foot IK + breathing + look-at","wind vertex sway"],'
+        '"hero_prompt":"Unique detailed studio English concept prompt tailored strictly to user request",'
+        '"secondary_character_prompt":"Optional bespoke A-pose character prompt if requested else empty",'
         '"motion_keyword":"idle|walk|run|fight|none","ground_y":0.0}\n'
         "Sadece ```json ... ``` ver."
     )
@@ -189,7 +195,7 @@ function tick() {{
     root.position.x += Math.cos(heading) * speed * dt;
     root.position.z -= Math.sin(heading) * speed * dt;
   }}
-  env?.update?.(elapsed);
+  env?.update?.(elapsed, dt, root?.position);
   heroes?.update?.(dt, elapsed, speed, steer);
   sound.updateRpm(0.15 + Math.abs(speed) / 72, accel !== 0);
 
@@ -290,29 +296,31 @@ def _run_studio_team_thread(job_id: str, slug: str, prompt: str, max_rounds: int
 
         def _ask_env(err_hint: str = "") -> str:
             sys_e = (
-                "Sen Studio EnvMaster uzmanisin. YALNIZCA `./vault/apex_shaders.js` (`createProceduralPbrTextures`, `createWetAsphaltShaderMaterial`, `createAtmosphericSkyDome`) "
-                "kullanarak kullanicinin promptuna OZEL atmosfer, sky dome, arazi, yol/su ve cevre detaylari ureten `export async function createEnvironment(scene)` yaz.\n"
-                "Zorunlu donus: `{ update(timeSec) }`. Sadece tek ```js kod blogu ver; placeholder veya TODO birakma."
+                "Sen Studio EnvMaster uzmanisin. ASLA ezbere ayni sahneyi uretme; kullanicinin istegine ve Blueprint'e (weather/surface_wear) ozel "
+                "`./vault/apex_shaders.js` (`createProceduralPbrTextures`, `createWetAsphaltShaderMaterial`, `createAtmosphericSkyDome`) ve "
+                "`./vault/apex_living_kinematics.js` (`applyWindSwayMaterial`, `AtmosphericParticleField`) kullanan `export async function createEnvironment(scene)` yaz.\n"
+                "Bitki/agac/bayrak materyallerine `applyWindSwayMaterial` bagla; hava durumuna uygun `AtmosphericParticleField` ekle ve `update(timeSec, dt, anchorPos)` icinde canli guncelle. Sadece tek ```js kod blogu ver."
             )
             ok, raw, _ = _call_super_brain(
                 [{"role": "system", "content": sys_e}, {"role": "user", "content": f"Blueprint: {bp_json}\nHedef: {prompt}\nTextures: {json.dumps(ph_res.get('files') or {})}" + (f"\nHATA DUZELT:\n{err_hint}" if err_hint else "")}],
                 model_id="vector-apex-code",
-                temperature=0.25,
+                temperature=0.35,
             )
             return _strip_think_and_fence(raw, ("js", "javascript", "mjs")) if ok else ""
 
         def _ask_hero(err_hint: str = "") -> str:
             sys_h = (
-                "Sen Studio Bas 3D Heykeltras & Kokpit Muhendisisin. ASLA hazir model veya basit CapsuleGeometry/BoxGeometry robot/kutu araba yazma!\n"
-                "Kullanicinin istegine ozel gercekci varligi `./vault/apex_shaders.js` (`createProceduralPbrTextures`) ve `./vault/apex_gltf_runtime.js` (`loadGeneratedAsset`) "
-                "kullanarak kuran `export async function createHeroes(scene)` yaz.\n"
-                "Zorunlu donus: `{ root, cockpitEye: new THREE.Vector3(...), cockpitLook: new THREE.Vector3(...), update(dt, timeSec, speed, steer) }`.\n"
-                "Sadece tek ```js kod blogu ver; kesinti veya placeholder birakma."
+                "Sen Studio Bas 3D Heykeltras & Kinematik Muhendisisin. ASLA ezbere sabit model veya heykel gibi kaskati mesh birakma!\n"
+                "`./vault/apex_shaders.js`, `./vault/apex_gltf_runtime.js` (`loadGeneratedAsset`) ve `./vault/apex_living_kinematics.js` (`RiggedVehicleSuspension`, `CharacterLivingRig`, `SpringChainRig`) kullanarak "
+                "istekle birebir uyumlu `export async function createHeroes(scene)` yaz.\n"
+                "Kurallar: 1) Neural GLB yukleniyorsa `RiggedVehicleSuspension` (WHEEL_FL..RR suspanse + pitch/roll + fren isi) veya `CharacterLivingRig` (Foot IK + nefes + look-at + SpringBone) bagla.\n"
+                "2) Prosedurel ciziyorsan asla `CapsuleGeometry` robot veya tek kutu araba yapma; her hareketli parcayi ayri pivot grubunda kurup `RiggedVehicleSuspension`/`CharacterLivingRig` bagla.\n"
+                "Zorunlu donus: `{ root, cockpitEye: new THREE.Vector3(...), cockpitLook: new THREE.Vector3(...), update(dt, timeSec, speed, steer) }`. Sadece tek ```js kod blogu ver."
             )
             ok, raw, _ = _call_super_brain(
                 [{"role": "system", "content": sys_h}, {"role": "user", "content": f"Blueprint: {bp_json}\nHedef: {prompt}\n{glb_hint}" + (f"\nKRITIK KALITE / SYNTAX DUZELTMESI:\n{err_hint}" if err_hint else "")}],
                 model_id="vector-apex-3d",
-                temperature=0.25,
+                temperature=0.35,
             )
             return _strip_think_and_fence(raw, ("js", "javascript", "mjs")) if ok else ""
 
@@ -323,6 +331,7 @@ def _run_studio_team_thread(job_id: str, slug: str, prompt: str, max_rounds: int
         index_path.write_text(_build_scene_entry_html(str(blueprint.get("title") or prompt[:42]), hdri_rel), encoding="utf-8")
 
         env_err, hero_err = "", ""
+        rejected_hero_draft = ""
         qa_res: dict[str, Any] = {}
         for r_idx in range(1, max_rounds + 1):
             if _is_st_cancelled(job_id):
@@ -343,19 +352,30 @@ def _run_studio_team_thread(job_id: str, slug: str, prompt: str, max_rounds: int
             ok_h, err_h = _check_js_file(hero_path)
             craft_ok, craft_issues = audit_procedural_craft(hero_code)
             if not ok_e or not ok_h or not craft_ok or "createEnvironment" not in env_code or "createHeroes" not in hero_code:
+                if not rejected_hero_draft and hero_code:
+                    rejected_hero_draft = hero_code
                 env_err = f"Syntax/Export eksikligi: {err_e}" if (not ok_e or "createEnvironment" not in env_code) else ""
                 hero_err = "; ".join([x for x in (err_h, *craft_issues) if x]) or "createHeroes eksik"
                 _log_st(job_id, f"Tur {r_idx}: Kalite/Syntax denetimi tamire gonderdi -> {hero_err[:140]}")
                 continue
 
             # Phase 4: Real Headless WebGL QA + 0 TL Vision Critic
-            _log_st(job_id, f"Faz 4/5 [StudioQA Tur {r_idx}]: Headless WebGL + Vision denetimi...", {"phase": "qa"})
+            _log_st(job_id, f"Faz 4/5 [StudioQA Tur {r_idx}]: Headless WebGL + Hareket + Vision denetimi...", {"phase": "qa"})
             qa_res = run_webgl_runtime_audit(proj_dir, entry_rel="index.html", out_dir=proj_dir / "qa", goal_prompt=prompt, run_vision=True)
             vis = qa_res.get("vision") or {}
             vis_score = float(vis.get("score") or 0.0)
-            _log_st(job_id, f"QA Tur {r_idx}: runtime={'PASS' if qa_res.get('ok') else 'FAIL'} | vision={vis_score}/10", {"qa": qa_res})
+            m_delta = float(qa_res.get("motion_delta") or 0.0)
+            _log_st(job_id, f"QA Tur {r_idx}: runtime={'PASS' if qa_res.get('ok') else 'FAIL'} | motion_delta={m_delta} | vision={vis_score}/10", {"qa": qa_res})
             if qa_res.get("ok") and (not vis.get("ok") or vis_score >= 7.5):
+                if rejected_hero_draft:
+                    try:
+                        from apex_distill_forge import record_auto_dpo_pair
+                        record_auto_dpo_pair(prompt, hero_code, rejected_hero_draft, domain="studio_living_3d")
+                    except Exception:
+                        pass
                 break
+            if not rejected_hero_draft and hero_code:
+                rejected_hero_draft = hero_code
             hero_err = (
                 f"Runtime Hatalari: {qa_res.get('console_errors')} {qa_res.get('page_errors')}\n"
                 f"Vision Oz-Elestirisi ({vis_score}/10): {vis.get('critique', '')}"
