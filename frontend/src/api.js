@@ -3121,7 +3121,17 @@ export async function listLocalOllamaModels() {
   }
 }
 
-export async function runPersistentForgeLoop({ prompt, mode = "html", rounds = 3, onProgress, signal }) {
+export const UNIFIED_MODEL_ID = "vector-apex";
+
+export function getUnifiedGatewayConfig() {
+  return {
+    baseUrl: `${getSuperBrainBaseUrl()}/v1`,
+    model: UNIFIED_MODEL_ID,
+    aliases: ["vector-apex", "vector-apex-3d", "vector-apex-code", "vector-apex-fast", "vector-apex-free"],
+  };
+}
+
+export async function runPersistentForgeLoop({ prompt, mode = "html", rounds = 3, tierMode = "free", onProgress, signal }) {
   const safePrompt = String(prompt || "").trim();
   if (!safePrompt) {
     return { ok: false, error: "Boş prompt.", code: "", engine: "", roundsCompleted: 0 };
@@ -3129,6 +3139,7 @@ export async function runPersistentForgeLoop({ prompt, mode = "html", rounds = 3
 
   const totalRounds = Math.min(Math.max(Number(rounds) || 3, 1), 6);
   const workerUrl = getSuperBrainBaseUrl();
+  const targetModel = tierMode === "flagship" ? "vector-apex-3d" : "vector-apex-code";
 
   const langSpec =
     mode === "py"
@@ -3193,6 +3204,7 @@ ${codeSlice}
       method: "POST",
       headers: getSuperBrainHeaders(),
       body: JSON.stringify({
+        model: targetModel,
         messages,
         temperature: round === 1 ? 0.35 : 0.25,
         chip: "jarvis",

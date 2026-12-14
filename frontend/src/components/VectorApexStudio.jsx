@@ -19,6 +19,7 @@ import {
 } from "lucide-react";
 import {
   fetchLiveFreeModels,
+  getUnifiedGatewayConfig,
   listLocalOllamaModels,
   readWebUrlMarkdown,
   runPersistentForgeLoop,
@@ -184,6 +185,7 @@ export default function VectorApexStudio({ onClose }) {
   );
   const [forgeMode, setForgeMode] = useState("html"); // html | py | gd
   const [forgeRounds, setForgeRounds] = useState(3);
+  const [forgeTierMode, setForgeTierMode] = useState("free"); // free | flagship
   const [forgeRunning, setForgeRunning] = useState(false);
   const [forgeLog, setForgeLog] = useState([]);
   const [forgeCode, setForgeCode] = useState("");
@@ -253,6 +255,7 @@ export default function VectorApexStudio({ onClose }) {
         prompt: forgePrompt,
         mode: forgeMode,
         rounds: forgeRounds,
+        tierMode: forgeTierMode,
         signal: ctrl.signal,
         onProgress: ({ round, totalRounds, phase, engine, chars, code }) => {
           setForgeEngine(engine || "");
@@ -445,6 +448,10 @@ export default function VectorApexStudio({ onClose }) {
                   <option value={3}>3 Tur (Dengeli)</option>
                   <option value={5}>5 Tur (Maksimum Kalite)</option>
                 </select>
+                <select className="hud-input" style={{ width: "auto", padding: "6px 8px", fontSize: 11 }} value={forgeTierMode} onChange={(e) => setForgeTierMode(e.target.value)}>
+                  <option value="free">0 TL Kod Motoru (vector-apex-code)</option>
+                  <option value="flagship">VIP Flagship (vector-apex-3d · Astra/Fable)</option>
+                </select>
                 <button className={`hud-btn ${forgeRunning ? "danger" : "active"}`} style={{ padding: "6px 12px", fontSize: 11 }} onClick={handleStartForge}>
                   {forgeRunning ? <><Square size={12} /> Durdur</> : <><Flame size={12} /> Persistent İnşa Başlat (0 TL)</>}
                 </button>
@@ -494,8 +501,33 @@ export default function VectorApexStudio({ onClose }) {
 
         {tab === "cloud" && (
           <div className="scroll-thin" style={{ flex: 1, minHeight: 0, overflowY: "auto", display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 }}>
-            {/* Left: Colab 0 TL Factories + Local Ollama */}
+            {/* Left: Unified vector-apex Gateway + Colab 0 TL Factories + Local Ollama */}
             <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+              <div style={{ padding: 12, borderRadius: 8, border: "1px solid var(--cyan)", background: "rgba(6, 182, 212, 0.08)", display: "flex", flexDirection: "column", gap: 6 }}>
+                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+                  <div className="hud-title">TEK MODEL KONTROLÜ: vector-apex</div>
+                  <button
+                    className="hud-btn active"
+                    style={{ padding: "3px 8px", fontSize: 10 }}
+                    onClick={() => {
+                      navigator.clipboard?.writeText(getUnifiedGatewayConfig().baseUrl);
+                      setCopied(true);
+                      setTimeout(() => setCopied(false), 1500);
+                    }}
+                  >
+                    <Copy size={11} /> {copied ? "Kopyalandı" : "Base URL Kopyala"}
+                  </button>
+                </div>
+                <div className="mono" style={{ fontSize: 10.5, color: "#e2e8f0" }}>
+                  Base URL: {getUnifiedGatewayConfig().baseUrl}
+                </div>
+                <div className="mono" style={{ fontSize: 10, color: "#94a3b8", lineHeight: 1.45 }}>
+                  Modeller: {getUnifiedGatewayConfig().aliases.join(" · ")}
+                  <br />
+                  Kontrol Etiketleri: [3d] (Astra/Fable/Kimi) · [kod] (0 TL) · [hızlı] · [serbest]
+                </div>
+              </div>
+
               <div style={{ padding: 12, borderRadius: 8, border: "1px solid var(--border-hud)", background: "rgba(6, 15, 25, 0.65)", display: "flex", flexDirection: "column", gap: 8 }}>
                 <div className="hud-title">COLAB PRO 0 TL FABRİKALARI</div>
                 {[

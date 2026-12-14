@@ -1,5 +1,5 @@
 // language: JavaScript, file: cloudflare_worker/worker.js, target: Cloudflare Workers (100,000 free req/day)
-// A.E.G.I.S. OS Super-Brain v20.0 — VIP/Guest Dual-Tier Vault Lock, ClawLabs Auto-Sync, Jina Reader, Pollinations & Multi-Key Failover
+// A.E.G.I.S. / VECTOR-APEX Super-Brain v21.0 — Unified Single-Model OpenAI Gateway + Sandbase AI + ClawLabs + Jina + Pollinations
 // All API keys and AEGIS_VIP_KEY live ONLY as encrypted Cloudflare Secrets (NEVER inside APK or Git).
 
 const CLAWLABS_URL = "https://raw.githubusercontent.com/ClawLabsAI/free-ai-models/main/data/models.json";
@@ -234,6 +234,37 @@ function classifyAgentRole(messages, chip, isFreeChat = false) {
   return "FAST_CONVERSATIONALIST";
 }
 
+function resolveUnifiedModelRole(requestedModel, messages, chip, isFreeChat = false) {
+  const modelId = String(requestedModel || "").trim().toLowerCase();
+  const cleanMessages = Array.isArray(messages) ? messages.map((m) => ({ ...m })) : [];
+  let tagRole = null;
+
+  for (let i = cleanMessages.length - 1; i >= 0; i--) {
+    if (cleanMessages[i]?.role === "user" && typeof cleanMessages[i]?.content === "string") {
+      const m = cleanMessages[i].content.match(/^\s*\[(3d|flagship|kod|code|h[ıi]zl[ıi]|fast|serbest|free)\]\s*/i);
+      if (m) {
+        const tag = m[1].toLowerCase();
+        cleanMessages[i].content = cleanMessages[i].content.slice(m[0].length).trim() || cleanMessages[i].content;
+        if (tag === "3d" || tag === "flagship") tagRole = "CLAUDE_EXPLICIT";
+        else if (tag === "kod" || tag === "code") tagRole = "CODE_ARCHITECT";
+        else if (tag.startsWith("h") || tag === "fast") tagRole = "FAST_CONVERSATIONALIST";
+        else if (tag === "serbest" || tag === "free") tagRole = "FREE_CHAT";
+      }
+      break;
+    }
+  }
+
+  let role = tagRole;
+  if (!role) {
+    if (modelId === "vector-apex-3d") role = "CLAUDE_EXPLICIT";
+    else if (modelId === "vector-apex-code") role = "CODE_ARCHITECT";
+    else if (modelId === "vector-apex-fast") role = "FAST_CONVERSATIONALIST";
+    else if (modelId === "vector-apex-free") role = "FREE_CHAT";
+    else role = classifyAgentRole(cleanMessages, chip, isFreeChat);
+  }
+  return { role, cleanMessages, requestedModel: String(requestedModel || "vector-apex") };
+}
+
 function splitKeys(raw) {
   return String(raw || "")
     .split(/[,\n\s]+/)
@@ -265,6 +296,7 @@ function buildAgentRoster(role, env, isVip = false, dynamicOrFreeModels = []) {
   const cbKeys = splitKeys(env.CEREBRAS_API_KEY);
   const msKeys = splitKeys(env.MISTRAL_API_KEY);
   const chKeys = splitKeys(env.COHERE_API_KEY);
+  const sandKeys = splitKeys(env.SANDBASE_API_KEY);
 
   const CT_URL = "https://api.cantrustai.xyz/v1/chat/completions";
   const UNO_URL = "https://api.unorouter.com/v1/chat/completions";
@@ -288,6 +320,7 @@ function buildAgentRoster(role, env, isVip = false, dynamicOrFreeModels = []) {
   const CB_URL = "https://api.cerebras.ai/v1/chat/completions";
   const MS_URL = "https://api.mistral.ai/v1/chat/completions";
   const CH_URL = "https://api.cohere.com/compatibility/v1/chat/completions";
+  const SANDBASE_URL = "https://api.sandbase.ai/v1/chat/completions";
 
   const roster = [];
   const pushPool = (prefix, keys, name, url, model, timeoutMs, extraBody = null, perModelCooldown = false) => {
@@ -357,6 +390,8 @@ function buildAgentRoster(role, env, isVip = false, dynamicOrFreeModels = []) {
     pushPool("orca", orcaKeys, "orca-hy4-preview", ORCA_URL, "tencent/hy4-preview-free", 8500, null, true);
     pushPool("orca", orcaKeys, "orca-deepseek-v4.1", ORCA_URL, "deepseek/deepseek-v4.1-flash-free", 8500, null, true);
     pushPool("orca", orcaKeys, "orca-glm-5.3", ORCA_URL, "z-ai/glm-5.3-flash-free", 8500, null, true);
+    pushPool("sandbase", sandKeys, "sandbase-dsv4.1-flash", SANDBASE_URL, "deepseek/deepseek-v4.1-flash", 9500, null, true);
+    pushPool("sandbase", sandKeys, "sandbase-glm-5.3-flash", SANDBASE_URL, "z-ai/glm-5.3-flash", 9500, null, true);
     pushNewZeroCostPools(false);
     appendClawLabsFreePool();
     pushPool("oc_standby", ocKeys, "oc-big-pickle", OC_URL, "big-pickle", 7500);
@@ -397,6 +432,8 @@ function buildAgentRoster(role, env, isVip = false, dynamicOrFreeModels = []) {
     pushPool("orca", orcaKeys, "orca-hy4-preview", ORCA_URL, "tencent/hy4-preview-free", 8500, null, true);
     pushPool("orca", orcaKeys, "orca-deepseek-v4.1", ORCA_URL, "deepseek/deepseek-v4.1-flash-free", 8500, null, true);
     pushPool("orca", orcaKeys, "orca-glm-5.3", ORCA_URL, "z-ai/glm-5.3-flash-free", 8500, null, true);
+    pushPool("sandbase", sandKeys, "sandbase-dsv4.1-flash", SANDBASE_URL, "deepseek/deepseek-v4.1-flash", 9500, null, true);
+    pushPool("sandbase", sandKeys, "sandbase-glm-5.3-flash", SANDBASE_URL, "z-ai/glm-5.3-flash", 9500, null, true);
     pushNewZeroCostPools(false);
     appendClawLabsFreePool();
     pushPool("oc_standby", ocKeys, "oc-big-pickle", OC_URL, "big-pickle", 7500);
@@ -414,6 +451,10 @@ function buildAgentRoster(role, env, isVip = false, dynamicOrFreeModels = []) {
   // VIP Tier: 0-Credit-Burn Lock enabled — CanTrust (Opus/Sonnet/Haiku) NEVER burned unless explicitly requested!
   const ctPaidKeys = ctKeys.slice(0, 3);
   if (role === "CLAUDE_EXPLICIT") {
+    pushPool("sandbase", sandKeys, "sandbase-gpt-6.2-astra", SANDBASE_URL, "openai/gpt-6.2-astra", 14000, null, true);
+    pushPool("sandbase", sandKeys, "sandbase-fable-5.2", SANDBASE_URL, "anthropic/claude-fable-5.2", 14000, null, true);
+    pushPool("sandbase", sandKeys, "sandbase-kimi-k3.1-pro", SANDBASE_URL, "moonshotai/kimi-k3.1-pro", 13000, null, true);
+    pushPool("sandbase", sandKeys, "sandbase-gemini-4-neon", SANDBASE_URL, "google/gemini-4-neon", 11000, null, true);
     pushPool("ct_paid", ctPaidKeys, "claude-opus-5.5", CT_URL, "anthropic/claude-opus-5.5", 14000, null, true);
     pushPool("ct_paid", ctPaidKeys, "claude-sonnet-5.5", CT_URL, "anthropic/claude-sonnet-5.5", 12000, null, true);
     pushPool("ct_paid", ctPaidKeys, "gpt-6.1-sol", CT_URL, "openai/gpt-6.1-sol", 11000, null, true);
@@ -423,6 +464,9 @@ function buildAgentRoster(role, env, isVip = false, dynamicOrFreeModels = []) {
     pushPool("gq", gqKeys, "groq-120b", GQ_URL, "openai/gpt-oss-120b", 9500);
     pushPool("or", orKeys, "or-nemotron-550b", OR_URL, "nvidia/nemotron-3-ultra-550b-a55b:free", 11000, null, true);
     pushPool("gq", gqKeys, "groq-qwen38-27b", GQ_URL, "qwen/qwen3.8-27b", 8500);
+    pushPool("sandbase", sandKeys, "sandbase-dsv4.1-flash", SANDBASE_URL, "deepseek/deepseek-v4.1-flash", 10500, null, true);
+    pushPool("sandbase", sandKeys, "sandbase-kimi-k3.1-pro", SANDBASE_URL, "moonshotai/kimi-k3.1-pro", 12000, null, true);
+    pushPool("sandbase", sandKeys, "sandbase-glm-5.3-flash", SANDBASE_URL, "z-ai/glm-5.3-flash", 10500, null, true);
     pushPool("tr", trKeys, "tr-deepseek-v4.1-flash", TR_URL, "deepseek-v4.1-flash-free", 10000, null, true);
     pushPool("tr", trKeys, "tr-glm-5.3-flash", TR_URL, "glm-5.3-flash-free", 10000, null, true);
     pushPool("tr", trKeys, "tr-glm-5.2", TR_URL, "glm-5.2-free", 10500, null, true);
@@ -453,6 +497,9 @@ function buildAgentRoster(role, env, isVip = false, dynamicOrFreeModels = []) {
   } else if (role === "DEEP_ANALYST") {
     pushPool("gq", gqKeys, "groq-120b", GQ_URL, "openai/gpt-oss-120b", 9500);
     pushPool("or", orKeys, "or-nemotron-550b", OR_URL, "nvidia/nemotron-3-ultra-550b-a55b:free", 11000, null, true);
+    pushPool("sandbase", sandKeys, "sandbase-kimi-k3.1-pro", SANDBASE_URL, "moonshotai/kimi-k3.1-pro", 12000, null, true);
+    pushPool("sandbase", sandKeys, "sandbase-dsv4.1-flash", SANDBASE_URL, "deepseek/deepseek-v4.1-flash", 10500, null, true);
+    pushPool("sandbase", sandKeys, "sandbase-gemini-4-neon", SANDBASE_URL, "google/gemini-4-neon", 10500, null, true);
     pushPool("tr", trKeys, "tr-deepseek-v4.1-flash", TR_URL, "deepseek-v4.1-flash-free", 10000, null, true);
     pushPool("tr", trKeys, "tr-glm-5.3-flash", TR_URL, "glm-5.3-flash-free", 10000, null, true);
     pushPool("tr", trKeys, "tr-glm-5.2", TR_URL, "glm-5.2-free", 10500, null, true);
@@ -499,6 +546,8 @@ function buildAgentRoster(role, env, isVip = false, dynamicOrFreeModels = []) {
     pushPool("tr", trKeys, "tr-grok-4.20-fast", TR_URL, "grok-4.20-fast", 9500, null, true);
     pushPool("xkiro", xkiroKeys, "xkiro-qwen38-omni", XKIRO_URL, "qwen/qwen3.8-omni-flash:free", 11000, null, true);
     pushPool("bf16", bf16Keys, "bf16-qwen4-uncensored", BF16_URL, "qwen/qwen4-35b-a3b-uncensored", 9000, null, true);
+    pushPool("sandbase", sandKeys, "sandbase-dsv4.1-flash", SANDBASE_URL, "deepseek/deepseek-v4.1-flash", 9500, null, true);
+    pushPool("sandbase", sandKeys, "sandbase-glm-5.3-flash", SANDBASE_URL, "z-ai/glm-5.3-flash", 9500, null, true);
   } else {
     // Casual VIP Chat: strictly 0-credit-burn fluent Turkish vaults first!
     pushPool("gq", gqKeys, "groq-120b", GQ_URL, "openai/gpt-oss-120b", 7500);
@@ -506,6 +555,8 @@ function buildAgentRoster(role, env, isVip = false, dynamicOrFreeModels = []) {
     pushPool("gm", gmKeys, "gemini-3.6-flash", GM_URL, "gemini-3.6-flash", 8000, null, true);
     pushPool("sb", sbKeys, "samba-gemma-4-31b", SB_URL, "gemma-4-31B-it", 8500);
     pushPool("gq", gqKeys, "groq-qwen38-27b", GQ_URL, "qwen/qwen3.8-27b", 7000);
+    pushPool("sandbase", sandKeys, "sandbase-dsv4.1-flash", SANDBASE_URL, "deepseek/deepseek-v4.1-flash", 9000, null, true);
+    pushPool("sandbase", sandKeys, "sandbase-glm-5.3-flash", SANDBASE_URL, "z-ai/glm-5.3-flash", 9000, null, true);
     pushPool("tr", trKeys, "tr-deepseek-v4.1-flash", TR_URL, "deepseek-v4.1-flash-free", 8500, null, true);
     pushPool("tr", trKeys, "tr-glm-5.3-flash", TR_URL, "glm-5.3-flash-free", 8500, null, true);
     pushPool("or", orKeys, "or-nemotron-550b", OR_URL, "nvidia/nemotron-3-ultra-550b-a55b:free", 9500, null, true);
@@ -733,13 +784,14 @@ export default {
       const cbKeys = splitKeys(env.CEREBRAS_API_KEY);
       const msKeys = splitKeys(env.MISTRAL_API_KEY);
       const chKeys = splitKeys(env.COHERE_API_KEY);
+      const sandKeys = splitKeys(env.SANDBASE_API_KEY);
       const clawModels = await getClawLabsFreeModels(request.url);
       const now = Date.now();
       const coolingVaults = [];
       for (const [vid, until] of vaultCooldownUntil.entries()) {
         if (now < until) coolingVaults.push(vid);
       }
-      const extraKeys = gmKeys.length + zaiKeys.length + sbKeys.length + unoKeys.length + blKeys.length + cbKeys.length + msKeys.length + chKeys.length;
+      const extraKeys = gmKeys.length + zaiKeys.length + sbKeys.length + unoKeys.length + blKeys.length + cbKeys.length + msKeys.length + chKeys.length + sandKeys.length;
       const totalKeySlots =
         ctKeys.length + gqKeys.length + nvKeys.length + guestNvKeys.length + orKeys.length +
         ehKeys.length + rwKeys.length + extraKeys + orcaKeys.length + ocKeys.length +
@@ -748,7 +800,8 @@ export default {
       return new Response(
         JSON.stringify({
           ok: true,
-          version: "v20.0",
+          version: "v21.0",
+          unified_model: "vector-apex",
           tier,
           vip: isVip,
           total_key_slots: totalKeySlots,
@@ -757,9 +810,10 @@ export default {
           guest_rate_limit: "30 istek/dk (sohbet) · 8 görsel/10dk · 15 sayfa/dk",
           vip_rate_limit: "Sınırsız (VIP kasa kilidi açık)",
           coding_stack: isVip
-            ? "Groq 120B -> 4x OR 550B -> Qwen 27B -> TokenReply (DSv4.1 + GLM 5.3/5.2) -> Gemini 3.6/3.5 -> Agnes/Naga/Kilo/xKiro/BF16 -> Cerebras/Mistral/ClawLabs -> Pollinations"
-            : "Groq 120B -> Gemini 3.1/3.6 -> 2x Gemma 4 -> TokenReply (DSv4.1 + GLM 5.3) -> 4x OR 550B -> Agnes/Naga/Kilo/xKiro -> Cerebras/Mistral/ClawLabs -> Pollinations",
+            ? "Groq 120B -> 4x OR 550B -> Qwen 27B -> Sandbase (DSv4.1 + Kimi K3.1 + GLM 5.3) -> TokenReply -> Gemini 3.6/3.5 -> Agnes/Naga/Kilo/xKiro/BF16 -> Cerebras/Mistral/ClawLabs -> Pollinations"
+            : "Groq 120B -> Gemini 3.1/3.6 -> 2x Gemma 4 -> Sandbase (DSv4.1 + GLM 5.3) -> TokenReply -> 4x OR 550B -> Agnes/Naga/Kilo/xKiro -> Cerebras/Mistral/ClawLabs -> Pollinations",
           vaults: [
+            { id: "sandbase", name: "Sandbase AI (GPT-6.2-Astra + Fable-5.2 + Kimi-K3.1 + DSv4.1 + GLM-5.3)", keys: sandKeys.length, limit: "Aktif VIP 3D/Kod + Ücretsiz Flash Havuzu", tier: "vip" },
             { id: "cantrust", name: "CanTrust (Claude/DeepSeek)", keys: ctKeys.length, limit: "3x VIP (3D + 'opus/claude ile' + Ekip)", tier: "vip" },
             { id: "openrouter", name: "OpenRouter (550B + Muse + ClawLabs Auto)", keys: orKeys.length, limit: `${orKeys.length * 50} ücretsiz istek/gün`, tier: "free" },
             { id: "groq", name: "Groq (Qwen 27B + 120B + Whisper)", keys: gqKeys.length, limit: `~${(gqKeys.length * 14400).toLocaleString("en-US")} istek/gün (0.2s)`, tier: "free" },
@@ -874,18 +928,35 @@ export default {
       }
     }
 
+    // OpenAI-Compatible Unified Single-Model List (GET /v1/models)
+    if (request.method === "GET" && url.pathname === "/v1/models") {
+      const created = 1797200000;
+      const unifiedModels = [
+        { id: "vector-apex", object: "model", created, owned_by: "vector-os", description: "Birlesik tek model: istege gore otomatik 3D/Kod/Hizli/Serbest yonlendirme + [3d]/[kod]/[hizli]/[serbest] etiket kontrolu" },
+        { id: "vector-apex-3d", object: "model", created, owned_by: "vector-os", description: "Amiral gemisi 3D/Oyun modu (GPT-6.2-Astra, Claude Fable 5.2, Kimi K3.1 Pro, Opus 5.5)" },
+        { id: "vector-apex-code", object: "model", created, owned_by: "vector-os", description: "0 TL Kod & 3D mimari havuzu (Groq 120B, DSv4.1, Kimi K3.1, Nemotron 550B, ClawLabs)" },
+        { id: "vector-apex-fast", object: "model", created, owned_by: "vector-os", description: "Ultra hizli Turkce sohbet havuzu (0.2s Groq / Gemini / Sandbase Flash)" },
+        { id: "vector-apex-free", object: "model", created, owned_by: "vector-os", description: "Sifir kredi, acik agirlik serbest sohbet havuzu" },
+      ];
+      return new Response(
+        JSON.stringify({ object: "list", data: unifiedModels }),
+        { headers: { ...CORS_HEADERS, "Content-Type": "application/json", "X-Aegis-Tier": tier } }
+      );
+    }
+
     // Health & Active Specialist Roster
     if (url.pathname === "/health" || request.method === "GET") {
       return new Response(
         JSON.stringify({
           ok: true,
-          service: "A.E.G.I.S. Super-Brain v20.0 (ClawLabs Auto-Sync + Jina Reader + Pollinations Zero-Key + Cerebras/Mistral/Cohere + TokenReply DSv4.1 + xKiro + Kilo + Naga + Agnes + 3D Opus/Sonnet)",
+          service: "VECTOR-APEX Super-Brain v21.0 (Unified vector-apex + Sandbase AI GPT-6.2-Astra/Fable-5.2/Kimi-K3.1 + ClawLabs + Jina + Pollinations + Cerebras/Mistral/Cohere)",
+          unified_model: "vector-apex",
           vip_lock_enabled: Boolean(String(env.AEGIS_VIP_KEY || "").trim()),
           caller_tier: tier,
           agents: {
-            CLAUDE_EXPLICIT: "3x claude-opus-5.5 -> 3x claude-sonnet-5.5 -> 3x gpt-6.1-sol (3D + İstekle)",
-            CODE_ARCHITECT: "groq-120b -> 4x or-nemotron-550b -> groq-qwen38-27b -> tr-deepseek-v4.1 + tr-glm-5.3/5.2 -> gemini-3.6/3.5 -> xkiro/kilo/naga/agnes -> cerebras/mistral -> clawlabs -> pollinations",
-            DEEP_ANALYST: "groq-120b -> 4x or-nemotron-550b -> tr-deepseek-v4.1 + tr-glm-5.3/5.2 -> gemini-3.6/3.5 -> xkiro/kilo/naga/agnes -> cerebras/mistral -> clawlabs -> pollinations",
+            CLAUDE_EXPLICIT: "sandbase-gpt-6.2-astra -> sandbase-fable-5.2 -> sandbase-kimi-k3.1-pro -> 3x claude-opus-5.5 -> 3x claude-sonnet-5.5 -> 3x gpt-6.1-sol",
+            CODE_ARCHITECT: "groq-120b -> 4x or-nemotron-550b -> groq-qwen38-27b -> sandbase-dsv4.1/kimi-k3.1/glm-5.3 -> tr-dsv4.1/glm-5.3 -> gemini -> xkiro/kilo/naga/agnes -> cerebras/mistral -> clawlabs -> pollinations",
+            DEEP_ANALYST: "groq-120b -> 4x or-nemotron-550b -> sandbase-kimi-k3.1/dsv4.1/gemini-4-neon -> tr-dsv4.1/glm-5.3 -> gemini -> xkiro/kilo/naga/agnes -> cerebras/mistral -> clawlabs -> pollinations",
             VOID_STRIKER: "groq-120b -> rw-gemma4-26b-darksoul -> groq-qwen38-27b -> tr-dsv4.1/glm5.3 -> agnes/naga/kilo/xkiro -> bf16-qwen4 -> clawlabs",
             FREE_CHAT: "groq-qwen38-27b -> rw-gemma4-26b -> samba-gemma-4-31b -> agnes -> naga -> kilo -> tr-dsv4.1/glm5.3 -> xkiro -> bf16 (VIP) -> clawlabs",
             FAST_CONVERSATIONALIST: "groq-120b (0.5s) -> gemini-3.1 (0.7s) -> gemini-3.6 -> 2x samba -> tr-deepseek-v4.1 + tr-glm-5.3 -> agnes -> naga -> kilo -> xkiro -> cerebras/mistral",
@@ -918,6 +989,7 @@ export default {
             kilo_keys: splitKeys(env.KILO_API_KEY).length,
             xkiro_keys: splitKeys(env.XKIRO_API_KEY).length,
             tokenreply_keys: splitKeys(env.TOKENREPLY_API_KEY).length,
+            sandbase_keys: splitKeys(env.SANDBASE_API_KEY).length,
             cerebras_keys: splitKeys(env.CEREBRAS_API_KEY).length,
             mistral_keys: splitKeys(env.MISTRAL_API_KEY).length,
             cohere_keys: splitKeys(env.COHERE_API_KEY).length,
@@ -1254,7 +1326,10 @@ export default {
         const nvKeys = splitKeys(env.NVIDIA_API_KEY);
         const gqKeys = splitKeys(env.GROQ_API_KEY);
         const gmKeys = splitKeys(env.GEMINI_API_KEY);
+        const sbApiKeys = splitKeys(env.SANDBASE_API_KEY);
         const squadArch = [
+          ...(sbApiKeys[0] ? [{ vault: "sq_sb_astra", name: "sandbase-gpt-6.2-astra", url: "https://api.sandbase.ai/v1/chat/completions", key: sbApiKeys[0], model: "openai/gpt-6.2-astra", timeoutMs: 12000 }] : []),
+          ...(sbApiKeys[0] ? [{ vault: "sq_sb_fable", name: "sandbase-fable-5.2", url: "https://api.sandbase.ai/v1/chat/completions", key: sbApiKeys[0], model: "anthropic/claude-fable-5.2", timeoutMs: 12000 }] : []),
           ...(ctKeys[0] ? [{ vault: "sq_opus", name: "claude-opus-5.5#1", url: "https://api.cantrustai.xyz/v1/chat/completions", key: ctKeys[0], model: "anthropic/claude-opus-5.5", timeoutMs: 11000 }] : []),
           ...(ctKeys[1] ? [{ vault: "sq_opus_2", name: "claude-opus-5.5#2", url: "https://api.cantrustai.xyz/v1/chat/completions", key: ctKeys[1], model: "anthropic/claude-opus-5.5", timeoutMs: 11000 }] : []),
           ...(ctKeys[0] ? [{ vault: "sq_sonnet", name: "claude-sonnet-5.5#1", url: "https://api.cantrustai.xyz/v1/chat/completions", key: ctKeys[0], model: "anthropic/claude-sonnet-5.5", timeoutMs: 10000 }] : []),
@@ -1352,19 +1427,25 @@ export default {
           });
         }
 
-        const role = classifyAgentRole(messages, chip, isFreeChat);
-        const guardedMessages = enforceTurkishChatLock(messages, isFreeChat);
+        const { role, cleanMessages, requestedModel } = resolveUnifiedModelRole(body?.model, messages, chip, isFreeChat);
+        const guardedMessages = enforceTurkishChatLock(cleanMessages, role === "FREE_CHAT" || isFreeChat);
+        const makeOpenAiChatJson = (replyText, engineName) =>
+          JSON.stringify({
+            id: `chatcmpl-apex-${Date.now()}`,
+            object: "chat.completion",
+            created: Math.floor(Date.now() / 1000),
+            model: requestedModel,
+            ok: true,
+            tier,
+            agent: role,
+            engine: engineName,
+            choices: [{ index: 0, message: { role: "assistant", content: replyText }, finish_reason: "stop" }],
+          });
         if (isVip && body?.force_cf_ai === true) {
           const cfDirect = await callCloudflareWorkersAI(env, guardedMessages, temp, maxTokens);
           if (cfDirect) {
             return new Response(
-              JSON.stringify({
-                ok: true,
-                tier,
-                agent: role,
-                engine: cfDirect.engine,
-                choices: [{ message: { role: "assistant", content: cfDirect.reply } }],
-              }),
+              makeOpenAiChatJson(cfDirect.reply, cfDirect.engine),
               {
                 headers: {
                   ...CORS_HEADERS,
@@ -1436,13 +1517,7 @@ export default {
           const reply = await callAgentOnce(ag, guardedMessages, temp, maxTokens);
           if (reply) {
             return new Response(
-              JSON.stringify({
-                ok: true,
-                tier,
-                agent: role,
-                engine: ag.name,
-                choices: [{ message: { role: "assistant", content: reply } }],
-              }),
+              makeOpenAiChatJson(reply, ag.name),
               {
                 headers: {
                   ...CORS_HEADERS,
@@ -1460,13 +1535,7 @@ export default {
         const cfFallback = await callCloudflareWorkersAI(env, guardedMessages, temp, maxTokens);
         if (cfFallback) {
           return new Response(
-            JSON.stringify({
-              ok: true,
-              tier,
-              agent: role,
-              engine: cfFallback.engine,
-              choices: [{ message: { role: "assistant", content: cfFallback.reply } }],
-            }),
+            makeOpenAiChatJson(cfFallback.reply, cfFallback.engine),
             {
               headers: {
                 ...CORS_HEADERS,
@@ -1483,13 +1552,7 @@ export default {
         const polFallback = await callPollinationsTextFallback(guardedMessages, temp, maxTokens);
         if (polFallback) {
           return new Response(
-            JSON.stringify({
-              ok: true,
-              tier,
-              agent: role,
-              engine: polFallback.engine,
-              choices: [{ message: { role: "assistant", content: polFallback.reply } }],
-            }),
+            makeOpenAiChatJson(polFallback.reply, polFallback.engine),
             {
               headers: {
                 ...CORS_HEADERS,

@@ -32,6 +32,7 @@ import {
   Paperclip,
   Flame,
   Code2,
+  Box,
 } from "lucide-react";
 import JarvisCoreCanvas from "../components/JarvisCoreCanvas.jsx";
 import LiveVoiceWave from "../components/LiveVoiceWave.jsx";
@@ -41,6 +42,7 @@ import InAppBrowser from "../components/InAppBrowser.jsx";
 import PcControlCenter from "../components/PcControlCenter.jsx";
 import MobileSuperHub from "../components/MobileSuperHub.jsx";
 import MobileCodeStudio from "../components/MobileCodeStudio.jsx";
+import VectorApexStudio from "../components/VectorApexStudio.jsx";
 import {
   APP_CLIENT_VERSION,
   addMobileMemory,
@@ -105,6 +107,7 @@ export default function MobileCompanion({
   const [freeChat, setFreeChat] = useState(() => isFreeChatMode());
   const [analyzingFile, setAnalyzingFile] = useState(false);
   const [studioMode, setStudioMode] = useState("code");
+  const [showStudio3D, setShowStudio3D] = useState(false);
   const lastSeenMsgCountRef = useRef(messages.length);
   const [installedApps, setInstalledApps] = useState([]);
   const [appSearch, setAppSearch] = useState("");
@@ -367,6 +370,14 @@ export default function MobileCompanion({
           </div>
 
           <div style={{ display: "flex", alignItems: "center", gap: 6, flexShrink: 0 }}>
+            <button
+              className={`hud-btn ${showStudio3D ? "active" : ""}`}
+              style={{ padding: "6px 8px", borderRadius: 999 }}
+              onClick={() => { buzz(); setShowStudio3D(true); }}
+              title="VECTOR-APEX 3D Stüdyo"
+            >
+              <Box size={13} />
+            </button>
             <button
               className="hud-btn emerald"
               style={{ padding: "6px 8px", borderRadius: 999 }}
@@ -1375,6 +1386,7 @@ export default function MobileCompanion({
           })}
         </div>
       </nav>
+      {showStudio3D && <VectorApexStudio onClose={() => setShowStudio3D(false)} />}
     </div>
   );
 }
