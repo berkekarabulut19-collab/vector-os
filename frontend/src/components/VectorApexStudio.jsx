@@ -17,6 +17,8 @@ import {
   X,
   Copy,
   Layers,
+  Zap,
+  Package,
 } from "lucide-react";
 import {
   apiFetch,
@@ -212,7 +214,17 @@ export default function VectorApexStudio({ onClose }) {
   const [mmBusy, setMmBusy] = useState(false);
   const [mmError, setMmError] = useState("");
   const [mmAssets, setMmAssets] = useState([]);
+  const [mmOptMsg, setMmOptMsg] = useState("");
   const pendingGlbRef = useRef(null);
+
+  const [omniPrompt, setOmniPrompt] = useState("24 km Alp geçidinde ıslak asfaltlı, eldivenli kokpitli, canlı navigasyonlu, kırık cam/alev hasarlı ve V10 sesli hiper-araba yarışı");
+  const [omniGenre, setOmniGenre] = useState("alpine_racing");
+  const [omniRounds, setOmniRounds] = useState(4);
+  const [omniTier, setOmniTier] = useState("free");
+  const [omniGen3D, setOmniGen3D] = useState(false);
+  const [omniJob, setOmniJob] = useState(null);
+  const [omniProjects, setOmniProjects] = useState([]);
+  const [omniPreviewUrl, setOmniPreviewUrl] = useState("");
 
   useEffect(() => {
     const onMsg = (ev) => {
@@ -242,13 +254,81 @@ export default function VectorApexStudio({ onClose }) {
     } catch {}
   };
 
+  const loadOmniProjects = async () => {
+    try {
+      const res = await apiFetch("/api/omni/projects");
+      if (res?.ok && Array.isArray(res.projects)) setOmniProjects(res.projects);
+    } catch {}
+  };
+
   useEffect(() => {
     if (tab === "cloud") {
       refreshCloudAndLocal();
     } else if (tab === "multimodel") {
       loadMultiModelAssets();
+    } else if (tab === "omni") {
+      loadOmniProjects();
     }
   }, [tab]);
+
+  useEffect(() => {
+    if (!omniJob || omniJob.status !== "running") return;
+    const id = setInterval(async () => {
+      try {
+        const st = await apiFetch(`/api/omni/status/${omniJob.job_id}`);
+        if (st?.job_id) {
+          setOmniJob(st);
+          if (st.status !== "running") {
+            loadOmniProjects();
+            if (st.play_url) {
+              const tok = encodeURIComponent(getStoredToken() || "");
+              setOmniPreviewUrl(`${getApiUrl(st.play_url)}${tok ? `?token=${tok}` : ""}`);
+            }
+          }
+        }
+      } catch {}
+    }, 2200);
+    return () => clearInterval(id);
+  }, [omniJob?.job_id, omniJob?.status]);
+
+  const handleStartOmni = async () => {
+    if (omniJob?.status === "running") {
+      await apiFetch(`/api/omni/cancel/${omniJob.job_id}`, { method: "POST" }).catch(() => {});
+      return;
+    }
+    try {
+      const res = await apiFetch("/api/omni/start", {
+        method: "POST",
+        body: JSON.stringify({
+          prompt: omniPrompt.trim(),
+          genre: omniGenre,
+          max_rounds: omniRounds,
+          tier_mode: omniTier,
+          generate_3d_assets: omniGen3D,
+        }),
+      });
+      if (res?.ok) setOmniJob(res);
+    } catch (e) {
+      setOmniJob({ status: "failed", logs: [String(e?.message || e)] });
+    }
+  };
+
+  const handleOptimizeDraco = async (slug, glbFile) => {
+    setMmOptMsg(`Draco + 3-LOD çalışıyor: ${glbFile}...`);
+    try {
+      const r = await apiFetch("/api/apex3d/optimize", {
+        method: "POST",
+        body: JSON.stringify({ slug, glb_file: glbFile, target_tris: 30000 }),
+      });
+      if (r?.ok) {
+        setMmOptMsg(`Draco TAMAM: ${(r.orig_bytes / 1024).toFixed(0)} KB → ${(r.lod0_bytes / 1024).toFixed(0)} KB (%${r.compression_saving_pct} tasarruf, 3 LOD)`);
+      } else {
+        setMmOptMsg(`Draco hata: ${r?.error || "başarısız"}`);
+      }
+    } catch (e) {
+      setMmOptMsg(`Draco hata: ${e?.message || e}`);
+    }
+  };
 
   const flushPendingGlb = () => {
     const pending = pendingGlbRef.current;
@@ -424,16 +504,19 @@ export default function VectorApexStudio({ onClose }) {
         </div>
         <div style={{ display: "flex", gap: 6, alignItems: "center" }}>
           <button className={`hud-btn ${tab === "glb" ? "active" : ""}`} style={{ padding: "5px 10px", fontSize: 11 }} onClick={() => setTab("glb")}>
-            <Box size={13} /> GLB Önizleyici
+            <Box size={13} /> GLB
+          </button>
+          <button className={`hud-btn ${tab === "omni" ? "active" : ""}`} style={{ padding: "5px 10px", fontSize: 11 }} onClick={() => setTab("omni")}>
+            <Zap size={13} /> Omni Agent
           </button>
           <button className={`hud-btn ${tab === "multimodel" ? "active" : ""}`} style={{ padding: "5px 10px", fontSize: 11 }} onClick={() => setTab("multimodel")}>
             <Layers size={13} /> Gerçekçi 3D
           </button>
           <button className={`hud-btn ${tab === "forge" ? "active" : ""}`} style={{ padding: "5px 10px", fontSize: 11 }} onClick={() => setTab("forge")}>
-            <Flame size={13} /> Persistent Forge
+            <Flame size={13} /> Forge
           </button>
           <button className={`hud-btn ${tab === "cloud" ? "active" : ""}`} style={{ padding: "5px 10px", fontSize: 11 }} onClick={() => setTab("cloud")}>
-            <Sparkles size={13} /> 0 TL Fabrikalar & Modeller
+            <Sparkles size={13} /> 0 TL
           </button>
           <button className="hud-btn" style={{ padding: "5px 8px" }} onClick={onClose} title="Kapat">
             <X size={14} />
@@ -739,6 +822,11 @@ export default function VectorApexStudio({ onClose }) {
                   {mmError}
                 </div>
               )}
+              {mmOptMsg && (
+                <div className="mono" style={{ fontSize: 10.5, color: "#10ffb0", padding: 8, borderRadius: 6, background: "rgba(16,255,176,0.1)" }}>
+                  {mmOptMsg}
+                </div>
+              )}
             </div>
 
             <div className="scroll-thin" style={{ minHeight: 0, overflowY: "auto", display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(230px, 1fr))", gap: 10, alignContent: "start" }}>
@@ -765,6 +853,9 @@ export default function VectorApexStudio({ onClose }) {
                           <button className="hud-btn active" style={{ flex: 1, padding: "4px 6px", fontSize: 10 }} onClick={() => openRemoteGlbInViewer(a.glb_url, a.glb_file)}>
                             <Box size={11} /> 3D Aç
                           </button>
+                          <button className="hud-btn" style={{ padding: "4px 6px", fontSize: 10 }} onClick={() => handleOptimizeDraco(a.slug, a.glb_file)} title="Blender Draco + 3 LOD sıkıştır">
+                            <Zap size={11} /> Draco
+                          </button>
                           <a className="hud-btn" style={{ padding: "4px 8px", fontSize: 10, textDecoration: "none" }} href={glbHref} download={a.glb_file}>
                             <Download size={11} /> GLB
                           </a>
@@ -773,6 +864,121 @@ export default function VectorApexStudio({ onClose }) {
                     </div>
                   );
                 })
+              )}
+            </div>
+          </div>
+        )}
+
+        {tab === "omni" && (
+          <div style={{ flex: 1, minHeight: 0, display: "grid", gridTemplateColumns: "390px 1fr", gap: 12 }}>
+            <div className="scroll-thin" style={{ display: "flex", flexDirection: "column", gap: 8, overflowY: "auto", padding: 12, borderRadius: 8, border: "1px solid var(--border-hud)", background: "rgba(6, 15, 25, 0.72)" }}>
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+                <div className="hud-title"><Zap size={13} /> VECTOR-APEX OMNI AGENT</div>
+                <button
+                  className="hud-btn emerald"
+                  style={{ padding: "4px 8px", fontSize: 10 }}
+                  onClick={() => {
+                    const tok = encodeURIComponent(getStoredToken() || "");
+                    setOmniPreviewUrl(`${getApiUrl("/api/omni/showcase/strada")}${tok ? `?token=${tok}` : ""}`);
+                  }}
+                >
+                  ▶ Strada Apex GT Oyna
+                </button>
+              </div>
+              <div style={{ fontSize: 11, color: "#94a3b8", lineHeight: 1.45 }}>
+                Otonom Astra Döngüsü: 4-Kanal PBR Doku → Opsiyonel Neural 3D + Draco LOD → Çok Turlu Kod &amp; Doğrulama → Auto-Checkpoint/Rollback → .ZIP Paket.
+              </div>
+              <select className="hud-input" style={{ padding: "6px 8px", fontSize: 11 }} value={omniGenre} onChange={(e) => setOmniGenre(e.target.value)}>
+                <option value="alpine_racing">Alpine-to-Coast Yarış (Strada-Grade)</option>
+                <option value="cyberpunk_city">Cyberpunk Açık Dünya Şehir</option>
+                <option value="tactical_fps">Taktik 3D FPS Arena</option>
+                <option value="action_rpg">Action RPG Dövüş</option>
+                <option value="custom">Serbest Özel 3D Proje</option>
+              </select>
+              <textarea
+                className="hud-input"
+                rows={4}
+                style={{ width: "100%", resize: "vertical", padding: 9, fontSize: 11.5 }}
+                value={omniPrompt}
+                onChange={(e) => setOmniPrompt(e.target.value)}
+              />
+              <div style={{ display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center" }}>
+                <select className="hud-input" style={{ width: "auto", padding: "5px 8px", fontSize: 11 }} value={omniRounds} onChange={(e) => setOmniRounds(Number(e.target.value))}>
+                  <option value={2}>2 Tur (Hızlı)</option>
+                  <option value={4}>4 Tur (Dengeli)</option>
+                  <option value={8}>8 Tur (Derin Cila)</option>
+                  <option value={10}>10 Tur (Persistent)</option>
+                </select>
+                <select className="hud-input" style={{ width: "auto", padding: "5px 8px", fontSize: 11 }} value={omniTier} onChange={(e) => setOmniTier(e.target.value)}>
+                  <option value="free">0 TL (vector-apex-code)</option>
+                  <option value="flagship">VIP Flagship (Astra/Fable)</option>
+                </select>
+                <label style={{ display: "inline-flex", alignItems: "center", gap: 5, fontSize: 10.5, color: "#cbd5e1" }}>
+                  <input type="checkbox" checked={omniGen3D} onChange={(e) => setOmniGen3D(e.target.checked)} />
+                  Neural 3D + Draco
+                </label>
+              </div>
+              <button className={`hud-btn ${omniJob?.status === "running" ? "danger" : "active"}`} style={{ padding: "8px 12px", fontSize: 11.5 }} onClick={handleStartOmni}>
+                {omniJob?.status === "running" ? <><Square size={12} /> Otonom İnşayı Durdur</> : <><Zap size={12} /> Otonom Omni İnşayı Başlat</>}
+              </button>
+
+              {omniJob && (
+                <div style={{ padding: 8, borderRadius: 6, background: "rgba(0,0,0,0.45)", border: "1px solid var(--border-hud)", display: "flex", flexDirection: "column", gap: 5 }}>
+                  <div className="mono" style={{ display: "flex", justifyContent: "space-between", fontSize: 10.5, color: "var(--cyan)" }}>
+                    <span>Durum: {omniJob.status} ({omniJob.phase})</span>
+                    <span>Skor: {omniJob.best_score || 0}/10</span>
+                  </div>
+                  <div className="mono scroll-thin" style={{ maxHeight: 135, overflowY: "auto", fontSize: 10, color: "#94a3b8", lineHeight: 1.45 }}>
+                    {(omniJob.logs || []).map((l, idx) => <div key={idx}>{l}</div>)}
+                  </div>
+                  {omniJob.zip_url && (
+                    <a
+                      className="hud-btn emerald"
+                      style={{ textDecoration: "none", justifyContent: "center", padding: "5px 8px", fontSize: 11 }}
+                      href={`${getApiUrl(omniJob.zip_url)}?token=${encodeURIComponent(getStoredToken() || "")}`}
+                    >
+                      <Package size={12} /> Tam Proje Paketi (.ZIP) İndir
+                    </a>
+                  )}
+                </div>
+              )}
+
+              {omniProjects.length > 0 && (
+                <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+                  <div className="hud-title" style={{ fontSize: 10 }}>KAYITLI OMNI PROJELERİ ({omniProjects.length})</div>
+                  {omniProjects.slice(0, 6).map((p) => {
+                    const tok = encodeURIComponent(getStoredToken() || "");
+                    return (
+                      <div key={p.slug} style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 6, padding: "5px 7px", borderRadius: 5, background: "rgba(255,255,255,0.03)", border: "1px solid var(--border-hud)" }}>
+                        <div className="mono" style={{ fontSize: 10, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                          {p.slug} · <span style={{ color: "var(--cyan)" }}>{p.best_score}/10</span>
+                        </div>
+                        <div style={{ display: "flex", gap: 4, flexShrink: 0 }}>
+                          <button className="hud-btn active" style={{ padding: "2px 6px", fontSize: 9.5 }} onClick={() => setOmniPreviewUrl(`${getApiUrl(p.play_url)}?token=${tok}`)}>
+                            Oyna
+                          </button>
+                          <a className="hud-btn" style={{ padding: "2px 6px", fontSize: 9.5, textDecoration: "none" }} href={`${getApiUrl(p.zip_url)}?token=${tok}`}>
+                            ZIP
+                          </a>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+
+            <div style={{ display: "flex", flexDirection: "column", minHeight: 0, borderRadius: 8, border: "1px solid var(--border-hud)", overflow: "hidden", background: "#020617" }}>
+              <div className="mono" style={{ padding: "6px 10px", fontSize: 10.5, color: "var(--cyan)", background: "rgba(6,15,25,0.9)", borderBottom: "1px solid var(--border-hud)", display: "flex", justifyContent: "space-between" }}>
+                <span>CANLI OMNI OYUN &amp; BENCHMARK SAHNESİ</span>
+                {omniPreviewUrl && <a href={omniPreviewUrl} target="_blank" rel="noreferrer" style={{ color: "#38bdf8", textDecoration: "none" }}>Yeni Sekmede Aç ↗</a>}
+              </div>
+              {omniPreviewUrl ? (
+                <iframe title="Omni Live Play" src={omniPreviewUrl} style={{ flex: 1, width: "100%", border: "none" }} />
+              ) : (
+                <div style={{ flex: 1, display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: 10, color: "#64748b", fontSize: 12 }}>
+                  <div>Soldan Otonom Omni İnşayı başlat veya "▶ Strada Apex GT Oyna" ile benchmark'ı hemen test et.</div>
+                </div>
               )}
             </div>
           </div>

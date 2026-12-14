@@ -41,6 +41,15 @@ from native_audio_live import NativeAudioLiveEngine
 from screen_stream import capture_jpeg_frame, get_current_desktop_name, list_monitors
 from web_intel import get_weather
 from apex_multimodel_3d import APEX_3D_DIR, generate_multimodel_3d_asset, list_multimodel_3d_assets
+from apex_pbr_draco import generate_procedural_pbr_pack, optimize_glb_with_blender
+from apex_omni_agent import (
+    OMNI_GENRE_PRESETS,
+    OMNI_PROJECTS_DIR,
+    cancel_omni_job,
+    get_omni_job,
+    list_omni_projects,
+    start_omni_job,
+)
 from stt_engine import preload_whisper, transcribe_audio
 from system_tools import execute_tool, get_system_telemetry, run_macro_mode, trigger_remote_wake
 from tunnel_manager import TunnelManager, get_lan_ip, get_wake_diagnostics, trigger_wol_admin_setup
@@ -1366,6 +1375,20 @@ class Apex3DGenerateRequest(BaseModel):
     asset_name: str = ""
 
 
+class Apex3DOptimizeRequest(BaseModel):
+    slug: str
+    glb_file: str
+    target_tris: int = 30000
+
+
+class OmniStartRequest(BaseModel):
+    prompt: str
+    genre: str = "alpine_racing"
+    max_rounds: int = 3
+    tier_mode: str = "free"
+    generate_3d_assets: bool = False
+
+
 # ── VECTOR-APEX Multi-Model 3D Studio Endpoints (0 TL) ─────────────────────
 @app.post("/api/apex3d/generate", dependencies=[Depends(require_auth)])
 async def api_apex3d_generate(req: Apex3DGenerateRequest) -> dict[str, Any]:
@@ -1375,6 +1398,22 @@ async def api_apex3d_generate(req: Apex3DGenerateRequest) -> dict[str, Any]:
         req.mode,
         req.motion_prompt,
         req.asset_name,
+    )
+
+
+@app.post("/api/apex3d/optimize", dependencies=[Depends(require_auth)])
+async def api_apex3d_optimize(req: Apex3DOptimizeRequest) -> dict[str, Any]:
+    safe_slug = re.sub(r"[^a-zA-Z0-9_-]", "", req.slug)
+    safe_file = re.sub(r"[^a-zA-Z0-9._-]", "", req.glb_file)
+    target = (APEX_3D_DIR / safe_slug / safe_file).resolve()
+    if APEX_3D_DIR.resolve() not in target.parents or not target.exists():
+        raise HTTPException(status_code=404, detail="GLB bulunamadi")
+    return await asyncio.to_thread(
+        optimize_glb_with_blender,
+        target,
+        target.parent / "draco_lods",
+        req.target_tris,
+        True,
     )
 
 
@@ -1394,6 +1433,68 @@ async def api_apex3d_file(slug: str, filename: str) -> FileResponse:
     if base not in target.parents or not target.exists() or not target.is_file():
         raise HTTPException(status_code=404, detail="Dosya bulunamadi")
     return FileResponse(target)
+
+
+# ── VECTOR-APEX OMNI (Astra Persistent Loop + ZIP + Strada Showcase) ────────
+@app.get("/api/omni/presets", dependencies=[Depends(require_auth)])
+async def api_omni_presets() -> dict[str, Any]:
+    return {"ok": True, "presets": OMNI_GENRE_PRESETS}
+
+
+@app.post("/api/omni/start", dependencies=[Depends(require_auth)])
+async def api_omni_start(req: OmniStartRequest) -> dict[str, Any]:
+    return start_omni_job(
+        prompt=req.prompt,
+        genre=req.genre,
+        max_rounds=req.max_rounds,
+        tier_mode=req.tier_mode,
+        generate_3d_assets=req.generate_3d_assets,
+    )
+
+
+@app.get("/api/omni/status/{job_id}", dependencies=[Depends(require_auth)])
+async def api_omni_status(job_id: str) -> dict[str, Any]:
+    j = get_omni_job(job_id)
+    if not j:
+        raise HTTPException(status_code=404, detail="Omni isi bulunamadi")
+    return j
+
+
+@app.post("/api/omni/cancel/{job_id}", dependencies=[Depends(require_auth)])
+async def api_omni_cancel(job_id: str) -> dict[str, Any]:
+    return {"ok": cancel_omni_job(job_id)}
+
+
+@app.get("/api/omni/projects", dependencies=[Depends(require_auth)])
+async def api_omni_projects() -> dict[str, Any]:
+    return {"ok": True, "projects": list_omni_projects()}
+
+
+@app.get("/api/omni/download/{slug}", dependencies=[Depends(require_auth)])
+async def api_omni_download(slug: str) -> FileResponse:
+    safe_slug = re.sub(r"[^a-zA-Z0-9_-]", "", slug)
+    zp = (OMNI_PROJECTS_DIR / safe_slug / f"{safe_slug}.zip").resolve()
+    if OMNI_PROJECTS_DIR.resolve() not in zp.parents or not zp.exists():
+        raise HTTPException(status_code=404, detail="ZIP paketi bulunamadi")
+    return FileResponse(zp, filename=zp.name, media_type="application/zip")
+
+
+@app.get("/api/omni/file/{slug}/{filename}", dependencies=[Depends(require_auth)])
+async def api_omni_file(slug: str, filename: str) -> FileResponse:
+    safe_slug = re.sub(r"[^a-zA-Z0-9_-]", "", slug)
+    safe_name = re.sub(r"[^a-zA-Z0-9._-]", "", filename)
+    target = (OMNI_PROJECTS_DIR / safe_slug / safe_name).resolve()
+    if OMNI_PROJECTS_DIR.resolve() not in target.parents or not target.exists() or not target.is_file():
+        raise HTTPException(status_code=404, detail="Proje dosyasi bulunamadi")
+    return FileResponse(target)
+
+
+@app.get("/api/omni/showcase/strada", dependencies=[Depends(require_auth)])
+async def api_omni_showcase_strada() -> FileResponse:
+    demo = (PROJECT_ROOT / "aegis_3d_studio" / "strada_apex_gt.html").resolve()
+    if not demo.exists():
+        raise HTTPException(status_code=404, detail="Strada showcase bulunamadi")
+    return FileResponse(demo, media_type="text/html")
 
 
 # ── Serve Built React Frontend SPA ───────────────────────────────────────────
