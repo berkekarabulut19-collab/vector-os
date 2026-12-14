@@ -40,6 +40,7 @@ from memory_store import list_active_reminders
 from native_audio_live import NativeAudioLiveEngine
 from screen_stream import capture_jpeg_frame, get_current_desktop_name, list_monitors
 from web_intel import get_weather
+from apex_multimodel_3d import APEX_3D_DIR, generate_multimodel_3d_asset, list_multimodel_3d_assets
 from stt_engine import preload_whisper, transcribe_audio
 from system_tools import execute_tool, get_system_telemetry, run_macro_mode, trigger_remote_wake
 from tunnel_manager import TunnelManager, get_lan_ip, get_wake_diagnostics, trigger_wol_admin_setup
@@ -1356,6 +1357,43 @@ async def ws_gemini_live(
         broadcast_browser=lambda u: hub.broadcast({"type": "open_browser", "url": u}),
         source=source,
     )
+
+
+class Apex3DGenerateRequest(BaseModel):
+    prompt: str
+    mode: str = "car_interior"  # car_interior | human_anim | realistic_object
+    motion_prompt: str = "natural breathing idle combat stance"
+    asset_name: str = ""
+
+
+# ── VECTOR-APEX Multi-Model 3D Studio Endpoints (0 TL) ─────────────────────
+@app.post("/api/apex3d/generate", dependencies=[Depends(require_auth)])
+async def api_apex3d_generate(req: Apex3DGenerateRequest) -> dict[str, Any]:
+    return await asyncio.to_thread(
+        generate_multimodel_3d_asset,
+        req.prompt,
+        req.mode,
+        req.motion_prompt,
+        req.asset_name,
+    )
+
+
+@app.get("/api/apex3d/assets", dependencies=[Depends(require_auth)])
+async def api_apex3d_assets() -> dict[str, Any]:
+    return {"ok": True, "assets": list_multimodel_3d_assets()}
+
+
+@app.get("/api/apex3d/file/{slug}/{filename}", dependencies=[Depends(require_auth)])
+async def api_apex3d_file(slug: str, filename: str) -> FileResponse:
+    safe_slug = re.sub(r"[^a-zA-Z0-9_-]", "", slug)
+    safe_name = re.sub(r"[^a-zA-Z0-9._-]", "", filename)
+    if not safe_slug or not safe_name:
+        raise HTTPException(status_code=400, detail="Gecersiz dosya yolu")
+    target = (APEX_3D_DIR / safe_slug / safe_name).resolve()
+    base = APEX_3D_DIR.resolve()
+    if base not in target.parents or not target.exists() or not target.is_file():
+        raise HTTPException(status_code=404, detail="Dosya bulunamadi")
+    return FileResponse(target)
 
 
 # ── Serve Built React Frontend SPA ───────────────────────────────────────────

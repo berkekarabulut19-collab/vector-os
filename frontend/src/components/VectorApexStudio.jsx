@@ -16,9 +16,13 @@ import {
   Upload,
   X,
   Copy,
+  Layers,
 } from "lucide-react";
 import {
+  apiFetch,
   fetchLiveFreeModels,
+  getApiUrl,
+  getStoredToken,
   getUnifiedGatewayConfig,
   listLocalOllamaModels,
   readWebUrlMarkdown,
@@ -202,6 +206,14 @@ export default function VectorApexStudio({ onClose }) {
   const [urlBusy, setUrlBusy] = useState(false);
   const [copied, setCopied] = useState(false);
 
+  const [mmMode, setMmMode] = useState("car_interior"); // car_interior | human_anim | realistic_object
+  const [mmPrompt, setMmPrompt] = useState("Metallic volcano orange futuristic hypercar, aggressive aero splitter, carbon trim");
+  const [mmMotionPrompt, setMmMotionPrompt] = useState("heroic combat idle breathing and ready stance");
+  const [mmBusy, setMmBusy] = useState(false);
+  const [mmError, setMmError] = useState("");
+  const [mmAssets, setMmAssets] = useState([]);
+  const pendingGlbRef = useRef(null);
+
   useEffect(() => {
     const onMsg = (ev) => {
       if (ev.data?.type === "GLB_STATS") {
@@ -223,11 +235,75 @@ export default function VectorApexStudio({ onClose }) {
     setOllamaModels(ol.models || []);
   };
 
+  const loadMultiModelAssets = async () => {
+    try {
+      const res = await apiFetch("/api/apex3d/assets");
+      if (res?.ok && Array.isArray(res.assets)) setMmAssets(res.assets);
+    } catch {}
+  };
+
   useEffect(() => {
     if (tab === "cloud") {
       refreshCloudAndLocal();
+    } else if (tab === "multimodel") {
+      loadMultiModelAssets();
     }
   }, [tab]);
+
+  const flushPendingGlb = () => {
+    const pending = pendingGlbRef.current;
+    if (pending && glbFrameRef.current?.contentWindow) {
+      pendingGlbRef.current = null;
+      glbFrameRef.current.contentWindow.postMessage(
+        { type: "LOAD_GLB", buffer: pending.buffer, name: pending.name },
+        "*",
+        [pending.buffer]
+      );
+    }
+  };
+
+  const handleGenerateMultiModel = async () => {
+    if (!mmPrompt.trim() || mmBusy) return;
+    setMmBusy(true);
+    setMmError("");
+    try {
+      const res = await apiFetch("/api/apex3d/generate", {
+        method: "POST",
+        body: JSON.stringify({
+          prompt: mmPrompt.trim(),
+          mode: mmMode,
+          motion_prompt: mmMotionPrompt.trim(),
+        }),
+      });
+      if (!res?.ok) {
+        setMmError(res?.error || "3D üretim başarısız.");
+      } else {
+        await loadMultiModelAssets();
+      }
+    } catch (e) {
+      setMmError(String(e?.message || e));
+    } finally {
+      setMmBusy(false);
+    }
+  };
+
+  const openRemoteGlbInViewer = async (glbUrl, name) => {
+    try {
+      const tok = encodeURIComponent(getStoredToken() || "");
+      const sep = glbUrl.includes("?") ? "&" : "?";
+      const r = await fetch(`${getApiUrl(glbUrl)}${tok ? `${sep}token=${tok}` : ""}`);
+      if (!r.ok) {
+        setMmError(`GLB indirilemedi (HTTP ${r.status})`);
+        return;
+      }
+      const buffer = await r.arrayBuffer();
+      pendingGlbRef.current = { buffer, name: name || "apex_asset.glb" };
+      setTab("glb");
+      setTimeout(flushPendingGlb, 350);
+    } catch (e) {
+      setMmError(String(e?.message || e));
+    }
+  };
 
   const loadGlbFile = async (file) => {
     if (!file || !glbFrameRef.current?.contentWindow) return;
@@ -350,6 +426,9 @@ export default function VectorApexStudio({ onClose }) {
           <button className={`hud-btn ${tab === "glb" ? "active" : ""}`} style={{ padding: "5px 10px", fontSize: 11 }} onClick={() => setTab("glb")}>
             <Box size={13} /> GLB Önizleyici
           </button>
+          <button className={`hud-btn ${tab === "multimodel" ? "active" : ""}`} style={{ padding: "5px 10px", fontSize: 11 }} onClick={() => setTab("multimodel")}>
+            <Layers size={13} /> Gerçekçi 3D
+          </button>
           <button className={`hud-btn ${tab === "forge" ? "active" : ""}`} style={{ padding: "5px 10px", fontSize: 11 }} onClick={() => setTab("forge")}>
             <Flame size={13} /> Persistent Forge
           </button>
@@ -420,6 +499,7 @@ export default function VectorApexStudio({ onClose }) {
                 ref={glbFrameRef}
                 title="GLB Viewer"
                 srcDoc={GLB_VIEWER_SRCDOC}
+                onLoad={() => setTimeout(flushPendingGlb, 150)}
                 style={{ width: "100%", height: "100%", border: "none" }}
               />
             </div>
@@ -617,6 +697,82 @@ export default function VectorApexStudio({ onClose }) {
                     </div>
                   ))}
                 </div>
+              )}
+            </div>
+          </div>
+        )}
+
+        {tab === "multimodel" && (
+          <div style={{ flex: 1, minHeight: 0, display: "grid", gridTemplateColumns: "360px 1fr", gap: 12 }}>
+            <div style={{ display: "flex", flexDirection: "column", gap: 8, padding: 12, borderRadius: 8, border: "1px solid var(--border-hud)", background: "rgba(6, 15, 25, 0.65)" }}>
+              <div className="hud-title"><Layers size={13} /> 0 TL MULTİ-MODEL 3D MOTORU</div>
+              <div style={{ fontSize: 11, color: "#94a3b8", lineHeight: 1.45 }}>
+                FLUX Konsept → Neural PBR 3D (TRELLIS / Hunyuan3D) → Blender 5.2 Kokpit/UniRig + MoMask Animasyon.
+              </div>
+              <select className="hud-input" style={{ padding: "7px 8px", fontSize: 11.5 }} value={mmMode} onChange={(e) => setMmMode(e.target.value)}>
+                <option value="car_interior">İç Detaylı Gerçekçi Araba (Kokpit + Direksiyon + Rig)</option>
+                <option value="human_anim">Gerçekçi İnsan + UniRig + Hareket Animasyonu</option>
+                <option value="realistic_object">Gerçekçi Obje / Silah / Yaratık / Bina</option>
+              </select>
+              <textarea
+                className="hud-input"
+                rows={4}
+                style={{ width: "100%", resize: "vertical", padding: 9, fontSize: 11.5 }}
+                value={mmPrompt}
+                onChange={(e) => setMmPrompt(e.target.value)}
+                placeholder="Üretilecek gerçekçi 3D varlığı tarif et..."
+              />
+              {mmMode === "human_anim" && (
+                <input
+                  className="hud-input"
+                  style={{ padding: "7px 9px", fontSize: 11.5 }}
+                  value={mmMotionPrompt}
+                  onChange={(e) => setMmMotionPrompt(e.target.value)}
+                  placeholder="Hareket animasyonu (ör. walking forward, sword slash, idle)"
+                />
+              )}
+              <button className="hud-btn active" style={{ padding: "8px 12px", fontSize: 11.5 }} onClick={handleGenerateMultiModel} disabled={mmBusy}>
+                {mmBusy ? "Üretiliyor (FLUX -> Neural 3D -> Blender)..." : "0 TL Multi-Model 3D Üret"}
+              </button>
+              {mmError && (
+                <div className="mono" style={{ fontSize: 10.5, color: "#f87171", padding: 8, borderRadius: 6, background: "rgba(239,68,68,0.12)" }}>
+                  {mmError}
+                </div>
+              )}
+            </div>
+
+            <div className="scroll-thin" style={{ minHeight: 0, overflowY: "auto", display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(230px, 1fr))", gap: 10, alignContent: "start" }}>
+              {mmAssets.length === 0 ? (
+                <div style={{ gridColumn: "1 / -1", textAlign: "center", color: "#64748b", padding: 32, fontSize: 12 }}>
+                  Henüz Multi-Model .glb varlık üretilmedi. Soldan mod seçip başlat.
+                </div>
+              ) : (
+                mmAssets.map((a) => {
+                  const tok = encodeURIComponent(getStoredToken() || "");
+                  const prevSrc = `${getApiUrl(a.preview_url)}${tok ? `?token=${tok}` : ""}`;
+                  const glbHref = `${getApiUrl(a.glb_url)}${tok ? `?token=${tok}` : ""}`;
+                  return (
+                    <div key={a.slug} style={{ borderRadius: 8, border: "1px solid var(--border-hud)", background: "rgba(4, 10, 18, 0.85)", overflow: "hidden", display: "flex", flexDirection: "column" }}>
+                      <img src={prevSrc} alt={a.slug} style={{ width: "100%", height: 155, objectFit: "cover", background: "#020617" }} />
+                      <div style={{ padding: 9, display: "flex", flexDirection: "column", gap: 5 }}>
+                        <div className="mono" style={{ fontSize: 10.5, fontWeight: 700, color: "#fff", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
+                          {a.prompt}
+                        </div>
+                        <div className="mono" style={{ fontSize: 9.5, color: "var(--cyan)" }}>
+                          {a.mode} · {a.verts ? `${a.verts.toLocaleString()} verts` : `${Math.round((a.glb_bytes || 0) / 1024)} KB`} · {a.bones || 0} kemik
+                        </div>
+                        <div style={{ display: "flex", gap: 5, marginTop: 3 }}>
+                          <button className="hud-btn active" style={{ flex: 1, padding: "4px 6px", fontSize: 10 }} onClick={() => openRemoteGlbInViewer(a.glb_url, a.glb_file)}>
+                            <Box size={11} /> 3D Aç
+                          </button>
+                          <a className="hud-btn" style={{ padding: "4px 8px", fontSize: 10, textDecoration: "none" }} href={glbHref} download={a.glb_file}>
+                            <Download size={11} /> GLB
+                          </a>
+                        </div>
+                      </div>
+                    </div>
+                  );
+                })
               )}
             </div>
           </div>
