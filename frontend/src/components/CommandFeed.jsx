@@ -28,6 +28,7 @@ import {
   Gamepad2,
   Code2,
   Globe,
+  Scissors,
 } from "lucide-react";
 import { getStoredToken, saveAndOpenProjectOnPc } from "../api.js";
 
@@ -539,11 +540,13 @@ const CommandFeed = React.memo(function CommandFeed({
   onSpeakText = null,
   onEditPrompt = null,
   onQuickPrompt = null,
+  onTruncateMessages = null,
   modelLabel = "VECTOR-APEX MOTOR",
 }) {
   const motorLabel = chip === "ultron" ? "VECTOR-APEX · VOID" : chip === "friday" ? "VECTOR-APEX · NOVA" : modelLabel;
   const scrollRef = useRef(null);
   const endRef = useRef(null);
+  const userScrolledUpRef = useRef(false);
   const [sandboxHtml, setSandboxHtml] = useState("");
   const [showToolsBar, setShowToolsBar] = useState(false);
   const [query, setQuery] = useState("");
@@ -552,18 +555,21 @@ const CommandFeed = React.memo(function CommandFeed({
   const [copiedMsgIdx, setCopiedMsgIdx] = useState(-1);
   const [votes, setVotes] = useState({});
   const [showScrollBtn, setShowScrollBtn] = useState(false);
+  const lastMsgTextLen = messages.length ? String(messages[messages.length - 1]?.text || "").length : 0;
 
   useEffect(() => {
-    if (!query && filterMode === "all") {
-      endRef.current?.scrollIntoView({ behavior: "smooth" });
+    if (!query && filterMode === "all" && !userScrolledUpRef.current) {
+      endRef.current?.scrollIntoView({ behavior: isThinking ? "auto" : "smooth" });
     }
-  }, [messages.length, isThinking, query, filterMode]);
+  }, [messages.length, lastMsgTextLen, isThinking, query, filterMode]);
 
   const handleScroll = () => {
     const el = scrollRef.current;
     if (!el) return;
     const distFromBottom = el.scrollHeight - el.scrollTop - el.clientHeight;
-    setShowScrollBtn(distFromBottom > 140);
+    const farUp = distFromBottom > 120;
+    userScrolledUpRef.current = farUp;
+    setShowScrollBtn(farUp);
   };
 
   const togglePin = (key) => {
@@ -840,6 +846,16 @@ const CommandFeed = React.memo(function CommandFeed({
                     >
                       {copiedMsgIdx === idx ? <Check size={11} color="#10ffb0" /> : <Copy size={11} />}
                     </button>
+                    {onTruncateMessages && idx < messages.length - 1 && (
+                      <button
+                        type="button"
+                        onClick={() => onTruncateMessages(idx + 1)}
+                        style={{ background: "transparent", border: "none", color: "#94a3b8", cursor: "pointer", padding: 0, display: "inline-flex" }}
+                        title="Bu mesajdan sonrasını sil ve buradan devam et"
+                      >
+                        <Scissors size={10.5} />
+                      </button>
+                    )}
                     <button
                       type="button"
                       onClick={() => togglePin(pinKey)}
@@ -933,7 +949,11 @@ const CommandFeed = React.memo(function CommandFeed({
       {showScrollBtn && (
         <button
           type="button"
-          onClick={() => endRef.current?.scrollIntoView({ behavior: "smooth" })}
+          onClick={() => {
+            userScrolledUpRef.current = false;
+            setShowScrollBtn(false);
+            endRef.current?.scrollIntoView({ behavior: "smooth" });
+          }}
           style={{
             position: "absolute",
             right: 12,

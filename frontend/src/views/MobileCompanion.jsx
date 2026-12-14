@@ -41,6 +41,11 @@ import {
   Download,
   Sparkles,
   ArrowUp,
+  Square,
+  Pencil,
+  Check,
+  Eraser,
+  WifiOff,
 } from "lucide-react";
 import JarvisCoreCanvas from "../components/JarvisCoreCanvas.jsx";
 import LiveVoiceWave from "../components/LiveVoiceWave.jsx";
@@ -110,7 +115,11 @@ export default function MobileCompanion({
   onSelectThread,
   onDeleteThread,
   onTogglePinThread,
+  onRenameThread,
   onExportThread,
+  onResetAllChats,
+  onStopGeneration,
+  onTruncateMessages,
   voice,
   handsFree = false,
   setHandsFree,
@@ -128,6 +137,15 @@ export default function MobileCompanion({
   const [deepThink, setDeepThink] = useState(isDeepThinkEnabled);
   const [threadsOpen, setThreadsOpen] = useState(false);
   const [threadQuery, setThreadQuery] = useState("");
+  const [editingThreadId, setEditingThreadId] = useState("");
+  const [editingTitle, setEditingTitle] = useState("");
+  const [resetPanelOpen, setResetPanelOpen] = useState(false);
+  const [resetClearMem, setResetClearMem] = useState(false);
+  const [pendingImage, setPendingImage] = useState(null); // { name, dataUrl }
+  const [isNetOnline, setIsNetOnline] = useState(() => (typeof navigator === "undefined" ? true : navigator.onLine !== false));
+  const [viewportHeight, setViewportHeight] = useState(() =>
+    typeof window !== "undefined" && window.visualViewport ? Math.round(window.visualViewport.height) : null
+  );
   const [volume, setVolume] = useState(50);
   const [toast, setToast] = useState("");
   const chatFileRef = useRef(null);
@@ -152,6 +170,31 @@ export default function MobileCompanion({
   const [memInput, setMemInput] = useState("");
   const [homeAddr, setHomeAddr] = useState(() => localStorage.getItem("vector_home_addr") || "");
   const [clockText, setClockText] = useState(() => new Date().toLocaleTimeString("tr-TR", { hour: "2-digit", minute: "2-digit" }));
+
+  useEffect(() => {
+    const onOn = () => {
+      setIsNetOnline(true);
+      notify("Bağlantı geri geldi · Bulut motoru aktif");
+    };
+    const onOff = () => {
+      setIsNetOnline(false);
+      notify("Çevrimdışı · Yerel AI yedek devrede");
+    };
+    window.addEventListener("online", onOn);
+    window.addEventListener("offline", onOff);
+    return () => {
+      window.removeEventListener("online", onOn);
+      window.removeEventListener("offline", onOff);
+    };
+  }, []);
+
+  useEffect(() => {
+    const vv = typeof window !== "undefined" ? window.visualViewport : null;
+    if (!vv) return;
+    const syncVv = () => setViewportHeight(Math.round(vv.height));
+    vv.addEventListener("resize", syncVv);
+    return () => vv.removeEventListener("resize", syncVv);
+  }, []);
 
   useEffect(() => {
     const id = setInterval(() => {
@@ -225,8 +268,33 @@ export default function MobileCompanion({
     el.style.height = `${Math.min(el.scrollHeight, 116)}px`;
   };
 
-  const sendMobileChatPrompt = (raw) => {
+  const sendMobileChatPrompt = async (raw) => {
     const clean = String(raw || "").trim();
+    if (pendingImage) {
+      const snap = pendingImage;
+      setPendingImage(null);
+      setAnalyzingFile(true);
+      const userQuestion = clean || "Bu görseli veya ekran görüntüsünü detaylı incele. İçinde hata, kod, soru veya metin varsa net Türkçe çözümünü ver.";
+      notify("120B Vision görseli inceliyor...");
+      try {
+        const res = await analyzeCameraFrameWithGemini(snap.dataUrl, userQuestion, chip);
+        const items = [
+          { role: "user", text: `${clean ? `${clean}\n` : ""}📎 ${snap.name}\n[[IMG:${snap.dataUrl}]]`, ts: Date.now() },
+          { role: "assistant", text: res?.reply || "Görsel incelenemedi.", mode: "chat-vision", ts: Date.now() },
+        ];
+        if (typeof onAppendMessages === "function") {
+          onAppendMessages(items);
+        } else {
+          onSendCommand(`Görseli inceledin: ${res?.reply || ""}`, "mobile");
+        }
+      } catch {
+        notify("Görsel okunamadı.");
+      } finally {
+        setAnalyzingFile(false);
+      }
+      if (mobileInputRef.current) mobileInputRef.current.style.height = "auto";
+      return;
+    }
     if (!clean) return;
     const tagged = clean.startsWith("/") ? clean : applySelectedModelTag(clean, selectedModel, deepThink);
     onSendCommand(tagged, "mobile");
@@ -235,7 +303,13 @@ export default function MobileCompanion({
 
   const handleSubmit = (e) => {
     e.preventDefault();
-    if (!input.trim()) return;
+    if (aiState === "thinking") {
+      buzz();
+      onStopGeneration?.();
+      notify("Yanıt durduruldu");
+      return;
+    }
+    if (!input.trim() && !pendingImage) return;
     sendMobileChatPrompt(input.trim());
     setInput("");
   };
@@ -330,7 +404,7 @@ export default function MobileCompanion({
       className="hud-bg"
       style={{
         width: "100%",
-        height: "100dvh",
+        height: viewportHeight ? `${viewportHeight}px` : "100dvh",
         maxWidth: "100vw",
         overflow: "hidden",
         display: "grid",
@@ -387,6 +461,25 @@ export default function MobileCompanion({
             <span className="hud-badge" style={{ fontSize: 8.5, padding: "2px 6px", flexShrink: 0, borderRadius: 999 }}>
               {geminiLive?.connected ? "LIVE" : isZeroKeyLive ? "CANLI" : pcOnline ? "PC" : `v${APP_CLIENT_VERSION.split(".").slice(0, 2).join(".")}`}
             </span>
+            {!isNetOnline && (
+              <span
+                className="hud-badge"
+                style={{
+                  fontSize: 8.5,
+                  padding: "2px 6px",
+                  flexShrink: 0,
+                  borderRadius: 999,
+                  color: "#fb7185",
+                  borderColor: "rgba(251,113,133,0.5)",
+                  background: "rgba(244,63,94,0.14)",
+                  display: "inline-flex",
+                  alignItems: "center",
+                  gap: 3,
+                }}
+              >
+                <WifiOff size={9} /> ÇEVRİMDIŞI
+              </span>
+            )}
             {isVipActive() && (
               <span
                 className="hud-badge"
@@ -1098,9 +1191,18 @@ export default function MobileCompanion({
                   gap: 8,
                 }}
               >
-                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 6 }}>
                   <span className="hud-title">SOHBET GEÇMİŞİ ({threads.length})</span>
                   <div style={{ display: "flex", gap: 5 }}>
+                    <button
+                      type="button"
+                      className={`hud-btn ${resetPanelOpen ? "danger" : ""}`}
+                      style={{ padding: "4px 8px", fontSize: 10.5 }}
+                      onClick={() => { buzz(); setResetPanelOpen((v) => !v); }}
+                      title="Eski Sohbetleri Sıfırla (Yerel + Bulut + PC)"
+                    >
+                      <Eraser size={12} /> Sıfırla
+                    </button>
                     <button
                       type="button"
                       className="hud-btn active"
@@ -1109,11 +1211,70 @@ export default function MobileCompanion({
                     >
                       <Plus size={12} /> Yeni
                     </button>
-                    <button type="button" className="hud-btn" style={{ padding: "4px 8px" }} onClick={() => setThreadsOpen(false)}>
+                    <button type="button" className="hud-btn" style={{ padding: "4px 8px" }} onClick={() => { setThreadsOpen(false); setResetPanelOpen(false); }}>
                       <X size={13} />
                     </button>
                   </div>
                 </div>
+
+                {resetPanelOpen && (
+                  <div
+                    style={{
+                      padding: 10,
+                      borderRadius: 12,
+                      background: "rgba(244, 63, 94, 0.08)",
+                      border: "1px solid rgba(244, 63, 94, 0.35)",
+                      display: "flex",
+                      flexDirection: "column",
+                      gap: 8,
+                    }}
+                  >
+                    <div style={{ fontSize: 11.5, fontWeight: 700, color: "#fda4af" }}>
+                      Eski Sohbetleri Sıfırla (Yerel + Bulut Sync + PC)
+                    </div>
+                    <label style={{ display: "flex", alignItems: "center", gap: 7, fontSize: 11, color: "#cbd5e1", cursor: "pointer" }}>
+                      <input
+                        type="checkbox"
+                        checked={resetClearMem}
+                        onChange={(e) => setResetClearMem(e.target.checked)}
+                      />
+                      <span>Kalıcı hafıza kayıtlarını da sıfırla</span>
+                    </label>
+                    <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 6 }}>
+                      <button
+                        type="button"
+                        className="hud-btn"
+                        style={{ padding: "7px 8px", fontSize: 10.5, borderRadius: 10 }}
+                        onClick={async () => {
+                          buzz();
+                          const r = await onResetAllChats?.({ keepPinned: true, clearMemory: resetClearMem });
+                          if (resetClearMem) setMemories([]);
+                          setResetPanelOpen(false);
+                          setThreadsOpen(false);
+                          notify(`Sabitli ${r?.keptCount || 0} sohbet korundu, eskiler sıfırlandı`);
+                        }}
+                      >
+                        ★ Sabitlileri Koru
+                      </button>
+                      <button
+                        type="button"
+                        className="hud-btn danger"
+                        style={{ padding: "7px 8px", fontSize: 10.5, borderRadius: 10 }}
+                        onClick={async () => {
+                          buzz();
+                          await onResetAllChats?.({ keepPinned: false, clearMemory: resetClearMem });
+                          if (resetClearMem) setMemories([]);
+                          setResetPanelOpen(false);
+                          setThreadsOpen(false);
+                          notify("Tüm eski sohbetler yerel + bulutta sıfırlandı!");
+                        }}
+                      >
+                        <Trash2 size={11} /> Tümünü Sıfırla
+                      </button>
+                    </div>
+                  </div>
+                )}
+
                 <input
                   className="hud-input"
                   style={{ padding: "6px 10px", fontSize: 11.5 }}
@@ -1126,6 +1287,7 @@ export default function MobileCompanion({
                     .filter((t) => !threadQuery.trim() || String(t.title || "").toLowerCase().includes(threadQuery.trim().toLowerCase()))
                     .map((t) => {
                       const isCur = t.id === activeThreadId;
+                      const isEditing = editingThreadId === t.id;
                       return (
                         <div
                           key={t.id}
@@ -1139,18 +1301,54 @@ export default function MobileCompanion({
                             background: isCur ? "rgba(14, 116, 144, 0.24)" : "rgba(255,255,255,0.03)",
                           }}
                         >
-                          <button
-                            type="button"
-                            onClick={() => { onSelectThread?.(t.id); setThreadsOpen(false); }}
-                            style={{ flex: 1, textAlign: "left", background: "transparent", border: "none", color: "#f8fafc", cursor: "pointer", minWidth: 0 }}
-                          >
-                            <div style={{ fontSize: 12, fontWeight: 700, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
-                              {t.pinned ? "★ " : ""}{t.title || "Yeni Sohbet"}
-                            </div>
-                            <div className="mono" style={{ fontSize: 9.5, color: "#94a3b8" }}>
-                              {(t.messages || []).length} mesaj
-                            </div>
-                          </button>
+                          {isEditing ? (
+                            <form
+                              style={{ flex: 1, display: "flex", alignItems: "center", gap: 5, minWidth: 0 }}
+                              onSubmit={(ev) => {
+                                ev.preventDefault();
+                                onRenameThread?.(t.id, editingTitle);
+                                setEditingThreadId("");
+                              }}
+                            >
+                              <input
+                                className="hud-input"
+                                style={{ flex: 1, minWidth: 0, padding: "4px 7px", fontSize: 11.5 }}
+                                value={editingTitle}
+                                onChange={(ev) => setEditingTitle(ev.target.value)}
+                                autoFocus
+                              />
+                              <button type="submit" className="hud-btn active" style={{ padding: "4px 6px" }} title="Kaydet">
+                                <Check size={11} />
+                              </button>
+                            </form>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={() => { onSelectThread?.(t.id); setThreadsOpen(false); }}
+                              style={{ flex: 1, textAlign: "left", background: "transparent", border: "none", color: "#f8fafc", cursor: "pointer", minWidth: 0 }}
+                            >
+                              <div style={{ fontSize: 12, fontWeight: 700, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
+                                {t.pinned ? "★ " : ""}{t.title || "Yeni Sohbet"}
+                              </div>
+                              <div className="mono" style={{ fontSize: 9.5, color: "#94a3b8" }}>
+                                {(t.messages || []).length} mesaj
+                              </div>
+                            </button>
+                          )}
+                          {!isEditing && (
+                            <button
+                              type="button"
+                              className="hud-btn"
+                              style={{ padding: "4px 6px" }}
+                              onClick={() => {
+                                setEditingThreadId(t.id);
+                                setEditingTitle(t.title || "Yeni Sohbet");
+                              }}
+                              title="Yeniden Adlandır"
+                            >
+                              <Pencil size={11} />
+                            </button>
+                          )}
                           <button type="button" className="hud-btn" style={{ padding: "4px 6px" }} onClick={() => onTogglePinThread?.(t.id)} title="Sabitle">
                             <Pin size={11} color={t.pinned ? "#fbbf24" : "#94a3b8"} />
                           </button>
@@ -1177,6 +1375,7 @@ export default function MobileCompanion({
                 onRegenerate={(prev) => sendMobileChatPrompt(prev)}
                 onEditPrompt={(txt) => setInput(txt)}
                 onQuickPrompt={(p) => sendMobileChatPrompt(p)}
+                onTruncateMessages={onTruncateMessages}
               />
             </div>
 
@@ -1228,8 +1427,6 @@ export default function MobileCompanion({
                   const isPdf = file.type === "application/pdf" || /\.pdf$/i.test(fname);
 
                   if (isImage) {
-                    setAnalyzingFile(true);
-                    notify("📷 120B Vision görseli inceliyor...");
                     try {
                       const rawUrl = await new Promise((resolve, reject) => {
                         const r = new FileReader();
@@ -1258,24 +1455,11 @@ export default function MobileCompanion({
                         img.onerror = () => resolve(rawUrl);
                         img.src = rawUrl;
                       });
-                      const res = await analyzeCameraFrameWithGemini(
-                        jpegUrl,
-                        "Bu görseli veya ekran görüntüsünü detaylı incele. İçinde hata, kod, soru veya metin varsa net Türkçe çözümünü ver.",
-                        chip
-                      );
-                      const items = [
-                        { role: "user", text: `📎 ${fname}\n[[IMG:${jpegUrl}]]` },
-                        { role: "assistant", text: res?.reply || "Görsel incelenemedi.", mode: "chat-vision" },
-                      ];
-                      if (typeof onAppendMessages === "function") {
-                        onAppendMessages(items);
-                      } else {
-                        onSendCommand(`Görseli inceledin: ${res?.reply || ""}`, "mobile");
-                      }
+                      setPendingImage({ name: fname || "gorsel.jpg", dataUrl: jpegUrl });
+                      mobileInputRef.current?.focus();
+                      notify("Görsel eklendi · İstersen sorunu yazıp gönder");
                     } catch {
-                      notify("Görsel okunamadı.");
-                    } finally {
-                      setAnalyzingFile(false);
+                      notify("Görsel hazırlanamadı.");
                     }
                     return;
                   }
@@ -1324,6 +1508,40 @@ export default function MobileCompanion({
                   reader.readAsText(file);
                 }}
               />
+              {pendingImage && (
+                <div
+                  style={{
+                    display: "flex",
+                    alignItems: "center",
+                    gap: 8,
+                    padding: "5px 8px",
+                    borderRadius: 12,
+                    background: "rgba(56, 189, 248, 0.1)",
+                    border: "1px solid rgba(56, 189, 248, 0.3)",
+                  }}
+                >
+                  <img
+                    src={pendingImage.dataUrl}
+                    alt={pendingImage.name}
+                    style={{ width: 38, height: 38, objectFit: "cover", borderRadius: 8, flexShrink: 0 }}
+                  />
+                  <div style={{ flex: 1, minWidth: 0 }}>
+                    <div style={{ fontSize: 11, fontWeight: 700, color: "#e2e8f0", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
+                      {pendingImage.name}
+                    </div>
+                    <div style={{ fontSize: 9.5, color: "#94a3b8" }}>120B Vision · Sorunu yaz veya doğrudan gönder</div>
+                  </div>
+                  <button
+                    type="button"
+                    className="hud-btn"
+                    style={{ width: 24, height: 24, padding: 0, borderRadius: "50%", justifyContent: "center" }}
+                    onClick={() => setPendingImage(null)}
+                    title="Görseli kaldır"
+                  >
+                    <X size={12} />
+                  </button>
+                </div>
+              )}
               <textarea
                 ref={mobileInputRef}
                 rows={1}
@@ -1343,7 +1561,7 @@ export default function MobileCompanion({
                   overflowY: "auto",
                   fontFamily: "inherit",
                 }}
-                placeholder="VECTOR-APEX MOTOR'a sor..."
+                placeholder={pendingImage ? "Bu görselle ilgili sorunu yaz (veya doğrudan gönder)..." : "VECTOR-APEX MOTOR'a sor..."}
                 value={input}
                 onChange={(e) => {
                   setInput(e.target.value);
@@ -1352,7 +1570,8 @@ export default function MobileCompanion({
                 onKeyDown={(e) => {
                   if (e.key === "Enter" && !e.shiftKey) {
                     e.preventDefault();
-                    if (input.trim()) {
+                    if (aiState === "thinking") return;
+                    if (input.trim() || pendingImage) {
                       sendMobileChatPrompt(input.trim());
                       setInput("");
                     }
@@ -1422,23 +1641,28 @@ export default function MobileCompanion({
                   </button>
                   <button
                     type="submit"
-                    disabled={!input.trim()}
+                    disabled={aiState !== "thinking" && !input.trim() && !pendingImage}
                     style={{
                       width: 34,
                       height: 34,
                       borderRadius: "50%",
                       border: "none",
-                      background: input.trim() ? "linear-gradient(135deg, #06b6d4, #2563eb)" : "rgba(148, 163, 184, 0.16)",
-                      color: input.trim() ? "#fff" : "#64748b",
+                      background:
+                        aiState === "thinking"
+                          ? "linear-gradient(135deg, #f43f5e, #e11d48)"
+                          : input.trim() || pendingImage
+                          ? "linear-gradient(135deg, #06b6d4, #2563eb)"
+                          : "rgba(148, 163, 184, 0.16)",
+                      color: aiState === "thinking" || input.trim() || pendingImage ? "#fff" : "#64748b",
                       display: "flex",
                       alignItems: "center",
                       justifyContent: "center",
-                      cursor: input.trim() ? "pointer" : "default",
+                      cursor: aiState === "thinking" || input.trim() || pendingImage ? "pointer" : "default",
                       transition: "all 0.16s ease",
                     }}
-                    title="Gönder"
+                    title={aiState === "thinking" ? "Yanıtı Durdur" : "Gönder"}
                   >
-                    <ArrowUp size={16} strokeWidth={2.5} />
+                    {aiState === "thinking" ? <Square size={13} fill="#fff" /> : <ArrowUp size={16} strokeWidth={2.5} />}
                   </button>
                 </div>
               </div>

@@ -736,7 +736,7 @@ export default {
         try {
           const saved = await env.SYNC_KV.get("riot_sync_v1", "json");
           return new Response(
-            JSON.stringify({ ok: true, tier: "vip", data: saved || { messages: [], memories: [], notes: [], updated_at: 0 } }),
+            JSON.stringify({ ok: true, tier: "vip", data: saved || { messages: [], memories: [], notes: [], updated_at: 0, reset_ts: 0 } }),
             { headers: { ...CORS_HEADERS, "Content-Type": "application/json", "X-Aegis-Tier": tier } }
           );
         } catch (e) {
@@ -746,12 +746,17 @@ export default {
       if (request.method === "POST") {
         try {
           const b = await request.json();
-          const rawMsgs = Array.isArray(b?.messages) ? b.messages.slice(-30) : [];
+          const prevSaved = (await env.SYNC_KV.get("riot_sync_v1", "json").catch(() => null)) || {};
+          const clearAll = Boolean(b?.clear_messages);
+          const incomingResetTs = Number(b?.reset_ts || 0);
+          const effectiveResetTs = Math.max(Number(prevSaved?.reset_ts || 0), incomingResetTs, clearAll ? Date.now() : 0);
+          const rawMsgs = clearAll ? [] : (Array.isArray(b?.messages) ? b.messages.slice(-30) : []);
           const cleanMsgs = rawMsgs
             .map((m) => ({
               role: m?.role === "user" ? "user" : "assistant",
               text: sanitizeMessageText(m?.text).slice(0, 1800),
               mode: String(m?.mode || "sync").slice(0, 40),
+              ts: Number(m?.ts || 0) || Date.now(),
             }))
             .filter((m) => m.text.length > 0);
           const cleanMems = (Array.isArray(b?.memories) ? b.memories.slice(0, 30) : [])
@@ -769,6 +774,7 @@ export default {
             memories: cleanMems,
             notes: cleanNotes,
             updated_at: Number(b?.updated_at) || Date.now(),
+            reset_ts: effectiveResetTs,
           };
           await env.SYNC_KV.put("riot_sync_v1", JSON.stringify(payload));
           return new Response(
@@ -776,6 +782,8 @@ export default {
               ok: true,
               tier: "vip",
               updated_at: payload.updated_at,
+              reset_ts: payload.reset_ts,
+              cleared: clearAll,
               counts: { messages: cleanMsgs.length, memories: cleanMems.length, notes: cleanNotes.length },
             }),
             { headers: { ...CORS_HEADERS, "Content-Type": "application/json", "X-Aegis-Tier": tier } }

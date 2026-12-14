@@ -1289,6 +1289,13 @@ export function removeMobileMemory(idx) {
   return prev;
 }
 
+export function clearMobileMemories() {
+  try {
+    localStorage.removeItem(MOBILE_MEM_KEY);
+  } catch {}
+  return [];
+}
+
 const GEMINI_UNRESTRICTED_SAFETY = [
   { category: "HARM_CATEGORY_HARASSMENT", threshold: "BLOCK_NONE" },
   { category: "HARM_CATEGORY_HATE_SPEECH", threshold: "BLOCK_NONE" },
@@ -1871,7 +1878,7 @@ function sanitizeHistoryForLLM(history, currentUserText = "", limit = 24) {
   return items;
 }
 
-export async function sendStandaloneMobileAI(userText, history = [], chipMode = null, onToken = null) {
+export async function sendStandaloneMobileAI(userText, history = [], chipMode = null, onToken = null, externalSignal = null) {
   const low = userText.replace(/İ/g, "i").replace(/I/g, "ı").toLowerCase().trim();
   const w = getWakeConfig();
   const activeChip = String(chipMode || w.chip_mode || "jarvis").toLowerCase();
@@ -2280,13 +2287,25 @@ export async function sendStandaloneMobileAI(userText, history = [], chipMode = 
     });
   }
   const sharpTemp = activeChip === "ultron" ? 0.78 : activeChip === "friday" ? 0.7 : 0.6;
-  // Priority 0 (ZERO API KEY FOR USERS!): Built-in A.E.G.I.S. 120B Cloudflare Super-Brain Proxy (GPT-OSS 120B + Qwen 3.8 27B + GPT-OSS 20B)
+  const activeUnifiedModel = getSelectedUnifiedModel();
+  // Offline Auto-Fallback: if browser reports offline, jump immediately to local Ollama / loaded Heretic 4B!
+  if (typeof navigator !== "undefined" && navigator.onLine === false) {
+    if (isLocalAiReady()) {
+      const offRes = await generateWithLocalQwen(finalUserPrompt, history, activeChip, personaSys, onToken);
+      if (offRes?.reply) return { ...offRes, reply: extractAndRunInlineActions(offRes.reply), mode: `offline-local-${activeChip}` };
+    }
+    return {
+      reply: "İnternet bağlantısı şu an yok kral. Çevrimdışı devam etmek için Merkez → Çevrimdışı AI (Heretic 4B) motorunu aktif edebilirsin; ağ gelince otomatik buluta geçerim.",
+      mode: "offline-notice",
+    };
+  }
+  // Priority 0 (ZERO API KEY FOR USERS!): Built-in VECTOR-APEX Cloudflare Super-Brain Proxy
   const superBrainUrl = (w.aegis_super_brain_url || localStorage.getItem("aegis_super_brain_url") || DEFAULT_SUPER_BRAIN_URL).trim();
   if (superBrainUrl && superBrainUrl.startsWith("https://")) {
     endpoints.unshift({
       url: superBrainUrl.replace(/\/+$/, "") + "/v1/chat/completions",
       headers: getSuperBrainHeaders({ "X-Aegis-Chip": activeChip }),
-      body: { model: "aegis-120b", chip: activeChip, free_chat: isFreeChatMode(), messages, temperature: sharpTemp },
+      body: { model: activeUnifiedModel, chip: activeChip, free_chat: isFreeChatMode(), messages, temperature: sharpTemp },
       mode: `aegis-superbrain-${activeChip}`,
     });
   }
@@ -2333,9 +2352,22 @@ export async function sendStandaloneMobileAI(userText, history = [], chipMode = 
     return false;
   };
 
+  const bindAbort = (ctrl) => {
+    if (!externalSignal) return () => {};
+    if (externalSignal.aborted) {
+      ctrl.abort();
+      return () => {};
+    }
+    const onAbort = () => ctrl.abort();
+    externalSignal.addEventListener("abort", onAbort, { once: true });
+    return () => externalSignal.removeEventListener("abort", onAbort);
+  };
+
   let bestFallback = "";
   const callEp = async (ep) => {
+    if (externalSignal?.aborted) throw new DOMException("Aborted", "AbortError");
     const ctrl = new AbortController();
+    const unbind = bindAbort(ctrl);
     const tid = setTimeout(() => ctrl.abort(), ep.mode.startsWith("aegis-superbrain") ? 24000 : 7500);
     try {
       const r = await fetch(ep.url, {
@@ -2356,17 +2388,18 @@ export async function sendStandaloneMobileAI(userText, history = [], chipMode = 
       return { reply: extractAndRunInlineActions(txt), mode: ep.mode };
     } finally {
       clearTimeout(tid);
+      unbind();
     }
   };
 
-  // Priority -2 (DIRECT 120B SUPER-BRAIN FIRST WITH REAL-TIME SSE STREAMING!):
-  // Streams 120B/27B tokens live word-by-word -> App.jsx speaks sentence #1 in ~0.3s!
+  // Priority -2 (DIRECT VECTOR-APEX SUPER-BRAIN FIRST WITH REAL-TIME SSE STREAMING + INSTANT STOP!):
   if (!w.openrouter_api_key && !w.groq_api_key && endpoints.length > 0 && endpoints[0].mode.startsWith("aegis-superbrain")) {
     const sbEp = endpoints[0];
     if (typeof onToken === "function") {
+      const ctrl = new AbortController();
+      const unbind = bindAbort(ctrl);
+      const tid = setTimeout(() => ctrl.abort(), 30000);
       try {
-        const ctrl = new AbortController();
-        const tid = setTimeout(() => ctrl.abort(), 24000);
         const rStream = await fetch(sbEp.url, {
           method: "POST",
           headers: sbEp.headers,
@@ -2380,6 +2413,10 @@ export async function sendStandaloneMobileAI(userText, history = [], chipMode = 
           let buf = "";
           let full = "";
           while (true) {
+            if (externalSignal?.aborted) {
+              try { await reader.cancel(); } catch {}
+              break;
+            }
             const { value, done } = await reader.read();
             if (done) break;
             buf += decoder.decode(value, { stream: true });
@@ -2406,16 +2443,31 @@ export async function sendStandaloneMobileAI(userText, history = [], chipMode = 
             }
           }
           const finalClean = full.replace(/<think>[\s\S]*?<\/think>/gi, "").trim();
+          if (externalSignal?.aborted) {
+            return { reply: finalClean || "Yanıt durduruldu.", mode: `${sbEp.mode}-stopped`, streamed: true, aborted: true };
+          }
           if (finalClean && !isWeakOrRefusal(finalClean)) {
             return { reply: extractAndRunInlineActions(finalClean), mode: `${sbEp.mode}-sse`, streamed: true };
           }
         }
-      } catch {}
+      } catch (err) {
+        if (externalSignal?.aborted || err?.name === "AbortError") {
+          return { reply: "", mode: "aborted", aborted: true };
+        }
+      } finally {
+        clearTimeout(tid);
+        unbind();
+      }
     }
+    if (externalSignal?.aborted) return { reply: "", mode: "aborted", aborted: true };
     try {
       const sbWin = await callEp(sbEp);
       if (sbWin?.reply) return sbWin;
-    } catch {}
+    } catch (err) {
+      if (externalSignal?.aborted || err?.name === "AbortError") {
+        return { reply: "", mode: "aborted", aborted: true };
+      }
+    }
   }
 
   // Priority -1 (ANDROID APK ZERO-CORS 5-ENGINE SMART PARALLEL RACE): Races 5 live cloud engines natively in Java with ZERO WebView CORS overhead!
@@ -2673,7 +2725,14 @@ export async function syncCloudStatePull() {
   }
 }
 
-export async function syncCloudStatePush({ messages = [], memories = [], notes = [], updated_at = Date.now() } = {}) {
+export async function syncCloudStatePush({
+  messages = [],
+  memories = [],
+  notes = [],
+  updated_at = Date.now(),
+  clear_messages = false,
+  reset_ts = 0,
+} = {}) {
   if (!isVipActive()) return { ok: false };
   const ctrl = new AbortController();
   const tid = setTimeout(() => ctrl.abort(), 6000);
@@ -2682,7 +2741,7 @@ export async function syncCloudStatePush({ messages = [], memories = [], notes =
       method: "POST",
       headers: getSuperBrainHeaders(),
       signal: ctrl.signal,
-      body: JSON.stringify({ messages, memories, notes, updated_at }),
+      body: JSON.stringify({ messages, memories, notes, updated_at, clear_messages, reset_ts }),
     });
     if (!r.ok) return { ok: false };
     return await r.json();
@@ -3151,6 +3210,7 @@ export const CHAT_SLASH_COMMANDS = [
   { cmd: "/oku https://", label: "/oku", desc: "Web sayfasını canlı okuyup özetle" },
   { cmd: "/derin ", label: "/derin", desc: "VECTOR-APEX MAX Derin Düşünme moduyla çöz" },
   { cmd: "/temizle", label: "/temizle", desc: "Aktif sohbeti temizle" },
+  { cmd: "/sifirla", label: "/sifirla", desc: "Tüm eski sohbetleri yerel + bulutta sıfırla" },
 ];
 
 export function isDeepThinkEnabled() {

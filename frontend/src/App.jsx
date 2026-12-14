@@ -6,6 +6,7 @@ import {
   apiFetch,
   bootstrapNativeDefaults,
   checkGitHubUpdate,
+  clearMobileMemories,
   executeChatSlashCommand,
   executeClientAction,
   fireDirectMobileWake,
@@ -38,12 +39,16 @@ import {
 import { useJarvisVoice } from "./useJarvisVoice.js";
 import { useGeminiLive } from "./useGeminiLive.js";
 import {
+  clearAllThreads,
   createNewThread,
   deleteThreadById,
   exportThreadAsJson,
+  getLastResetTs,
   getStoredActiveThreadId,
+  hydrateMessagesMedia,
   loadThreads,
   renameThreadById,
+  setLastResetTs,
   setStoredActiveThreadId,
   togglePinThreadById,
   updateThreadMessages,
@@ -308,17 +313,84 @@ export default function App() {
   });
 
   const wsRef = useRef(null);
+  const activeAbortRef = useRef(null);
   const messagesRef = useRef(messages);
   const syncPullDoneRef = useRef(false);
+
+  // Hydrate any IndexedDB-offloaded images in the active thread on boot or switch
+  useEffect(() => {
+    let alive = true;
+    const hasIdb = messages.some((m) => String(m?.text || "").includes("[[IMG:idb:"));
+    if (!hasIdb) return;
+    hydrateMessagesMedia(messages).then((hydrated) => {
+      if (alive && hydrated !== messages) {
+        setMessages(hydrated);
+      }
+    });
+    return () => {
+      alive = false;
+    };
+  }, [activeThreadId, messages]);
+
   useEffect(() => {
     messagesRef.current = messages;
-    try {
-      localStorage.setItem("vector_chat_history_v1", JSON.stringify(messages.slice(-80)));
-    } catch {}
     if (activeThreadId) {
       setThreads((prev) => updateThreadMessages(prev, activeThreadId, messages));
     }
   }, [messages, activeThreadId]);
+
+  const handleStopGeneration = useCallback(() => {
+    try {
+      activeAbortRef.current?.abort?.();
+    } catch {}
+    activeAbortRef.current = null;
+    try {
+      voicePlayer.stop();
+    } catch {}
+    setAiState("idle");
+  }, []);
+
+  const handleTruncateMessages = useCallback((upToIndex) => {
+    setMessages((prev) => prev.slice(0, Math.max(0, upToIndex)));
+  }, []);
+
+  const handleResetAllChats = useCallback(
+    async ({ keepPinned = false, clearMemory = false } = {}) => {
+      handleStopGeneration();
+      let resetTs = Date.now();
+      let keptCount = 0;
+      setThreads((prev) => {
+        const res = clearAllThreads(prev, { keepPinned });
+        resetTs = res.resetTs;
+        keptCount = res.keptCount;
+        setActiveThreadId(res.activeId);
+        setMessages([]);
+        return res.threads;
+      });
+      if (clearMemory) {
+        clearMobileMemories();
+      }
+      if (isVipActive()) {
+        let notes = [];
+        try {
+          notes = JSON.parse(localStorage.getItem("vector_mobile_notes_v1") || "[]");
+        } catch {}
+        syncCloudStatePush({
+          messages: [],
+          memories: clearMemory ? [] : getMobileMemories(),
+          notes,
+          updated_at: resetTs,
+          clear_messages: true,
+          reset_ts: resetTs,
+        }).catch(() => {});
+      }
+      if (pcOnline) {
+        apiFetch("/api/memory/clear", { method: "POST" }).catch(() => {});
+      }
+      return { ok: true, resetTs, keptCount, clearMemory };
+    },
+    [handleStopGeneration, pcOnline]
+  );
 
   const handleNewThread = useCallback(() => {
     setThreads((prev) => {
@@ -380,6 +452,19 @@ export default function App() {
         if (cancelled || !res?.ok || !res?.data) return;
         const d = res.data;
         const localTs = Number(localStorage.getItem("aegis_sync_ts") || 0);
+        const localResetTs = getLastResetTs();
+        const remoteResetTs = Number(d.reset_ts || 0);
+        if (remoteResetTs > localResetTs) {
+          setLastResetTs(remoteResetTs);
+          setThreads((prev) => {
+            const cleared = clearAllThreads(prev, { keepPinned: true });
+            setActiveThreadId(cleared.activeId);
+            setMessages([]);
+            return cleared.threads;
+          });
+          localStorage.setItem("aegis_sync_ts", String(Math.max(Number(d.updated_at || 0), remoteResetTs)));
+          return;
+        }
         if (Array.isArray(d.memories)) {
           for (const mem of d.memories) {
             if (mem) addMobileMemory(mem);
@@ -396,9 +481,10 @@ export default function App() {
             localStorage.setItem("vector_mobile_notes_v1", JSON.stringify(merged.slice(0, 30)));
           } catch {}
         }
-        if (Array.isArray(d.messages) && d.messages.length > 0 && Number(d.updated_at || 0) > localTs) {
+        const remoteUpdated = Number(d.updated_at || 0);
+        if (Array.isArray(d.messages) && d.messages.length > 0 && remoteUpdated > Math.max(localTs, localResetTs)) {
           setMessages((prev) => (prev.length <= 1 || d.messages.length >= prev.length ? d.messages : prev));
-          localStorage.setItem("aegis_sync_ts", String(d.updated_at));
+          localStorage.setItem("aegis_sync_ts", String(remoteUpdated));
         }
       })
       .catch(() => {
@@ -769,32 +855,45 @@ export default function App() {
         setAiState("thinking");
         let streamIdx = -1;
         let earlySpoke = false;
+        const reqAbort = new AbortController();
+        activeAbortRef.current = reqAbort;
         try {
-          const res = await sendStandaloneMobileAI(text, messagesRef.current, chip, (partial) => {
-            setMessages((prev) => {
-              if (streamIdx === -1) {
-                streamIdx = prev.length;
-                return [...prev, { role: "assistant", text: partial, mode: `mobile-stream-${chip}` }];
+          const res = await sendStandaloneMobileAI(
+            text,
+            messagesRef.current,
+            chip,
+            (partial) => {
+              setMessages((prev) => {
+                if (streamIdx === -1) {
+                  streamIdx = prev.length;
+                  return [...prev, { role: "assistant", text: partial, mode: `mobile-stream-${chip}`, ts: Date.now() }];
+                }
+                const next = prev.slice();
+                if (next[streamIdx]) next[streamIdx] = { ...next[streamIdx], text: partial };
+                return next;
+              });
+              if (!earlySpoke && partial.length >= 32 && !partial.includes("```")) {
+                const mSent = partial.match(/^([^.!?]{24,220}[.!?])\s/);
+                if (mSent) {
+                  earlySpoke = true;
+                  speakBrowserLocal(mSent[1], () => setAiState("speaking"), () => {}, chip);
+                }
               }
-              const next = prev.slice();
-              if (next[streamIdx]) next[streamIdx] = { ...next[streamIdx], text: partial };
-              return next;
-            });
-            if (!earlySpoke && partial.length >= 32 && !partial.includes("```")) {
-              const mSent = partial.match(/^([^.!?]{24,220}[.!?])\s/);
-              if (mSent) {
-                earlySpoke = true;
-                speakBrowserLocal(mSent[1], () => setAiState("speaking"), () => {}, chip);
-              }
-            }
-          });
+            },
+            reqAbort.signal
+          );
+          if (activeAbortRef.current === reqAbort) activeAbortRef.current = null;
+          if (res?.aborted) {
+            setAiState("idle");
+            return;
+          }
           setMessages((prev) => {
             if (streamIdx !== -1 && prev[streamIdx]) {
               const next = prev.slice();
-              next[streamIdx] = { role: "assistant", text: res.reply, mode: res.mode };
+              next[streamIdx] = { role: "assistant", text: res.reply, mode: res.mode, ts: Date.now() };
               return next;
             }
-            return [...prev, { role: "assistant", text: res.reply, mode: res.mode }];
+            return [...prev, { role: "assistant", text: res.reply, mode: res.mode, ts: Date.now() }];
           });
           const onDone = () => {
             setAiState("idle");
@@ -1036,26 +1135,39 @@ export default function App() {
         setAiState("thinking");
         let streamIdx = -1;
         let earlySpoke = false;
+        const reqAbort = new AbortController();
+        activeAbortRef.current = reqAbort;
         try {
-          const res = await sendStandaloneMobileAI(text, messagesRef.current, chip, (partial) => {
-            setMessages((prev) => {
-              if (streamIdx === -1) {
-                streamIdx = prev.length;
-                return [...prev, { role: "assistant", text: partial, mode: `mobile-stream-${chip}` }];
+          const res = await sendStandaloneMobileAI(
+            text,
+            messagesRef.current,
+            chip,
+            (partial) => {
+              setMessages((prev) => {
+                if (streamIdx === -1) {
+                  streamIdx = prev.length;
+                  return [...prev, { role: "assistant", text: partial, mode: `mobile-stream-${chip}`, ts: Date.now() }];
+                }
+                const next = prev.slice();
+                if (next[streamIdx]) next[streamIdx] = { ...next[streamIdx], text: partial };
+                return next;
+              });
+              // Streaming-to-Speech: speak sentence #1 the millisecond it finishes!
+              if (!earlySpoke && partial.length >= 32) {
+                const mSent = partial.match(/^([^.!?]{24,220}[.!?])\s/);
+                if (mSent) {
+                  earlySpoke = true;
+                  speakBrowserLocal(mSent[1], () => setAiState("speaking"), () => {}, chip);
+                }
               }
-              const next = prev.slice();
-              if (next[streamIdx]) next[streamIdx] = { ...next[streamIdx], text: partial };
-              return next;
-            });
-            // Streaming-to-Speech: speak sentence #1 the millisecond it finishes!
-            if (!earlySpoke && partial.length >= 32) {
-              const mSent = partial.match(/^([^.!?]{24,220}[.!?])\s/);
-              if (mSent) {
-                earlySpoke = true;
-                speakBrowserLocal(mSent[1], () => setAiState("speaking"), () => {}, chip);
-              }
-            }
-          });
+            },
+            reqAbort.signal
+          );
+          if (activeAbortRef.current === reqAbort) activeAbortRef.current = null;
+          if (res?.aborted) {
+            setAiState("idle");
+            return;
+          }
           if (res.holo_route) {
             playPanelFocus();
             setHoloRoute(res.holo_route);
@@ -1241,6 +1353,10 @@ export default function App() {
         setMessages([]);
         return;
       }
+      if (/^\/s[ıi]f[ıi]rla$/i.test(clean)) {
+        await handleResetAllChats({ keepPinned: false, clearMemory: false });
+        return;
+      }
       if (/^\/(blender|oyun|3d|oku)\s+/i.test(clean)) {
         setMessages((prev) => [...prev, { role: "user", text: clean, ts: Date.now() }]);
         setAiState("thinking");
@@ -1261,7 +1377,7 @@ export default function App() {
       if (geminiLive.connected && !clean.startsWith("/") && geminiLive.sendLiveText(clean)) return;
       handleSendCommand(clean, src || "mobile");
     },
-    [mode, hasGeminiLive, pcOnline, geminiLive, handleSendCommand]
+    [mode, hasGeminiLive, pcOnline, geminiLive, handleSendCommand, handleResetAllChats]
   );
 
   // Desktop uses DIRECT Python PortAudio 24kHz Native Live Engine (zero WebView2 autoplay/mic issues!)
@@ -1399,6 +1515,9 @@ export default function App() {
           onTogglePinThread={handleTogglePinThread}
           onRenameThread={handleRenameThread}
           onExportThread={handleExportThread}
+          onResetAllChats={handleResetAllChats}
+          onStopGeneration={handleStopGeneration}
+          onTruncateMessages={handleTruncateMessages}
           voice={voice}
           handsFree={handsFree}
           setHandsFree={setHandsFree}
@@ -1472,6 +1591,9 @@ export default function App() {
           onTogglePinThread={handleTogglePinThread}
           onRenameThread={handleRenameThread}
           onExportThread={handleExportThread}
+          onResetAllChats={handleResetAllChats}
+          onStopGeneration={handleStopGeneration}
+          onTruncateMessages={handleTruncateMessages}
           onAppendMessages={(items) => setMessages((prev) => [...prev, ...items.map((x) => ({ ts: Date.now(), ...x }))])}
           voice={voice}
           handsFree={handsFree}
