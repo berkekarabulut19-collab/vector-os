@@ -838,8 +838,8 @@ export default {
           guest_rate_limit: "30 istek/dk (sohbet) · 8 görsel/10dk · 15 sayfa/dk",
           vip_rate_limit: "Sınırsız (VIP kasa kilidi açık)",
           coding_stack: isVip
-            ? "Groq 120B -> 4x OR 550B -> Qwen 27B -> Sandbase (DSv4.1 + Kimi K3.1 + GLM 5.3) -> TokenReply -> Gemini 3.6/3.5 -> Agnes/Naga/Kilo/xKiro/BF16 -> Cerebras/Mistral/ClawLabs -> Pollinations"
-            : "Groq 120B -> Gemini 3.1/3.6 -> 2x Gemma 4 -> Sandbase (DSv4.1 + GLM 5.3) -> TokenReply -> 4x OR 550B -> Agnes/Naga/Kilo/xKiro -> Cerebras/Mistral/ClawLabs -> Pollinations",
+            ? "Groq 120B -> 4x OR 550B -> NVIDIA NIM Kimi K3.1 Pro (FREE) -> Qwen 27B -> Sandbase DSv4.1 (:free) -> TokenReply -> Gemini 3.6/3.5 -> Agnes/Naga/Kilo/xKiro/BF16 -> Cerebras/Mistral/ClawLabs -> Pollinations"
+            : "Groq 120B -> Gemini 3.1/3.6 -> 2x Gemma 4 -> NVIDIA NIM Kimi K3.1 Pro (FREE) -> Sandbase DSv4.1 (:free) -> TokenReply -> 4x OR 550B -> Agnes/Naga/Kilo/xKiro -> Cerebras/Mistral/ClawLabs -> Pollinations",
           vaults: [
             { id: "sandbase", name: "Sandbase AI (Sadece 0-Kredi deepseek-v4.1-flash:free)", keys: sandKeys.length, limit: "0 TL (:free kilitli — kredi yakmaz)", tier: "free" },
             { id: "cantrust", name: "CanTrust (Claude/DeepSeek)", keys: ctKeys.length, limit: "3x VIP (3D + 'opus/claude ile' + Ekip)", tier: "vip" },
