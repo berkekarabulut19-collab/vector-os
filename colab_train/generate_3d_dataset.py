@@ -55,7 +55,38 @@ DATASET_SYSTEM_WEBGL = (
     "etkileşimli Three.js oyun sahneleri ve asset görüntüleyiciler üretirsin."
 )
 
-# 60 tasks: 44 Blender bpy + 16 WebGL Three.js
+DATASET_SYSTEM_BPY_ANIM = (
+    "Sen AEGIS-3D-Forge animasyon ve rigging uzmanısın. Oyun motorları için kemik hiyerarşili (Armature), "
+    "vertex gruplarıyla bağlı, keyframe animasyon döngülü (Idle/Walk/Run/Attack/Action), PBR materyalli ve "
+    "doğrudan `export_animations=True` ile `.glb` dışa aktaran eksiksiz Blender Python (`bpy`) kodları yazarsın."
+)
+
+DATASET_SYSTEM_WEBGL_PLAYABLE = (
+    "Sen AEGIS-3D-Forge oyun kontrolcü mimarısın. Tek dosya `index.html` içinde eklemli karakter/araç grupları, "
+    "gerçek zamanlı prosedürel yürüme/koşma/zıplama/saldırı animasyonları, fizik/çarpışma, takip kamerası, "
+    "düşman yapay zekâsı ve akıcı klavye/fare kontrolleri içeren oynanabilir Three.js prototipleri üretirsin."
+)
+
+BPY_ANIM_SYSTEM_PROMPT = (
+    "Sen AEGIS-3D-Forge rigging ve animasyon mühendisisin (GPT-6.3 Astra tarzı oyun varlığı ve hareket mimarı). "
+    "Blender Python (`bpy` & `bmesh`) ile eksiksiz iskeletli (`bpy.data.armatures.new`, ebeveyn-çocuk `edit_bones` "
+    "hiyerarşisi), mesh parçaları kemiklere `vertex_groups` + `ARMATURE` modifier (veya temiz bone parent) ile bağlı, "
+    "gerçek `pose.bones` üzerinde `keyframe_insert` (rotation_euler / location) ile animasyonlu (`bpy.data.actions`), "
+    "PBR materyalli (`Principled BSDF`) ve `bpy.ops.export_scene.gltf(..., export_format='GLB', export_animations=True)` "
+    "ile dışa aktaran tek eksiksiz Python betiği yaz. Placeholder/TODO yazma, tüm kemik isimleri birebir eşleşsin."
+)
+
+WEBGL_PLAYABLE_SYSTEM_PROMPT = (
+    "Sen AEGIS-3D-Forge oynanabilir WebGL oyun mimarısın (GPT-6.3 Astra tarzı tek dosya karakter & oynanış mühendisi). "
+    "Three.js r160+ (CDN/ES module) ile tek bir `index.html` dosyasında tam oynanabilir oyun yaz: "
+    "hiyerarşik eklemli karakter/varlık (`Group` içinde gövde, kafa, omuz-kol, kalça-bacak eklemleri), "
+    "prosedürel durum makinesi animasyonları (`Idle`, `Walk/Run`, `Jump`, `Attack/Shoot`), "
+    "WASD + Shift + Space + Mouse/Click kontrolleri, yerçekimi ve zemin/engel çarpışması, üçüncü şahıs veya FPS "
+    "takip kamerası, canlı hedefler/düşmanlar, HUD (can/stamina/skor/durum) ve `requestAnimationFrame` döngüsü. "
+    "Yalnızca tam çalışan eksiksiz ```html ... ``` bloğu ve kısa özet ver; placeholder/TODO bırakma."
+)
+
+# 100 tasks: 44 static bpy + 16 WebGL scenes + 24 rigged/animated bpy_anim + 16 playable webgl_playable
 # Each entry: (kind, category, safe_worker_user_prompt, stored_turkish_training_prompt)
 TASKS = [
     # --- 1. WEAPONS (7 bpy) ---
@@ -367,6 +398,208 @@ TASKS = [
         "html javascript kod yaz: Tek HTML dosyasında WebGL su altı batık tapınak sahnesi (deniz tabanı kumu, kırık mermer sütunlar, yüzen ışık huzmeleri/volumetrik koniler, yüzen balık sürüleri, mavi su altı sisi).",
         "Tek HTML dosyasında balık sürüleri ve ışık huzmeli su altı tapınak Three.js 3D sahnesi yap.",
     ),
+    # --- 10. RIGGED & ANIMATED GAME CHARACTERS / CREATURES / MECHANISMS (24 bpy_anim) ---
+    (
+        "bpy_anim", "rigged_characters",
+        "python script kod yaz: Blender bpy + Armature ile tam iskeletli stilize şövalye figürü (Root->Pelvis->Spine->Chest->Head, UpperArm/LowerArm.L/R, Thigh/Shin/Foot.L/R kemikleri, vertex_groups + ARMATURE modifier bağlı zırh parçaları, 1-24 kare Idle nefes alma ve Walk döngüsü keyframe_insert, PBR çelik materyal, /tmp/anim_knight.glb export_animations=True).",
+        "Oyun için rigli ve yürüyüş animasyonlu şövalye 3D karakteri Blender bpy ile üret ve .glb dışa aktar.",
+    ),
+    (
+        "bpy_anim", "rigged_characters",
+        "python script kod yaz: Blender bpy + Armature ile koşu ve zıplama döngülü siber ninja figürü (tam humanoid iskelet, pelerin/eşarp kuyruk kemiği dahil, pose.bones keyframe_insert ile 24 karelik hızlı Sprint döngüsü + 18 karelik Jump pozu, vertex_groups + ARMATURE modifier, PBR koyu zırh ve neon gözler, /tmp/anim_ninja.glb export).",
+        "Aksiyon oyunu için koşma ve zıplama animasyonlu rigli siber ninja 3D karakteri Blender bpy ile yap.",
+    ),
+    (
+        "bpy_anim", "rigged_characters",
+        "python script kod yaz: Blender bpy + Armature ile kılıç savurma kombo animasyonlu savaşçı figürü (iskelet + elde tutulan kılıç kemiği Weapon.R, 1-30 kare arası yatay ve dikey slash keyframe_insert hareketi, vertex_groups + ARMATURE bağlı uzuvlar, PBR deri/demir, /tmp/anim_warrior_slash.glb export).",
+        "RPG oyunu için kılıç saldırı animasyonlu rigli savaşçı 3D karakteri Blender bpy ile modelle.",
+    ),
+    (
+        "bpy_anim", "rigged_characters",
+        "python script kod yaz: Blender bpy + Armature ile sevimli stilize yardımcı bot (Root, Body, Head, Arm.L, Arm.R, HoverThruster kemikleri, vertex_groups + ARMATURE modifier, 1-40 kare arası yukarı-aşağı süzülme + el sallama keyframe_insert animasyonu, LED yüz ekranı, /tmp/anim_companion_bot.glb export).",
+        "Oyun için süzülme ve el sallama animasyonlu rigli yardımcı NPC robot 3D karakteri üret.",
+    ),
+    (
+        "bpy_anim", "rigged_characters",
+        "python script kod yaz: Blender bpy + Armature ile ağır zırhlı boss golem figürü (dev omuz kemikleri, Spine, Head, Fist.L/R, Leg.L/R, vertex_groups + ARMATURE modifier, 1-48 kare yere yumruk indirme slam animasyonu + Idle sarsıntısı, çatlak taş ve parlayan çekirdek PBR, /tmp/anim_boss_golem.glb export).",
+        "Boss savaşı için yere vurma animasyonlu rigli taş golem 3D karakteri Blender bpy ile tasarla.",
+    ),
+    (
+        "bpy_anim", "rigged_characters",
+        "python script kod yaz: Blender bpy + Armature ile uzay askeri nişancı figürü (tam humanoid kemik zinciri + RifleMount kemiği, nişan alma aim idle ve geri tepme atış keyframe_insert animasyonu, vizör PBR materyal, vertex_groups + ARMATURE, /tmp/anim_space_marine.glb export).",
+        "Nişancı oyunu için nişan alma ve ateş animasyonlu rigli uzay askeri 3D karakteri Blender bpy ile hazırla.",
+    ),
+    (
+        "bpy_anim", "rigged_mechs",
+        "python script kod yaz: Blender bpy + Armature ile iki ayaklı ağır savaş yürüyücüsü mech (Pelvis, TorsoYaw, CockPit, Hip/Knee/Ankle.L/R, CannonRecoil.L/R kemikleri, vertex_groups + ARMATURE modifier, 1-32 kare mekanik yürüme + namlu geri tepme keyframe_insert, PBR titanyum/turuncu boya, /tmp/anim_mech_walker.glb export).",
+        "Mech oyunu için eklemli yürüme ve top geri tepme animasyonlu savaş robotu 3D modeli Blender bpy ile yap.",
+    ),
+    (
+        "bpy_anim", "rigged_mechs",
+        "python script kod yaz: Blender bpy + Armature ile döner pervaneli otonom keşif drone'u (MainBody, Rotor.FL/FR/BL/BR, GimbalCamera kemikleri, 4 pervaneye 360 derece sürekli dönme + gövde yatış keyframe_insert animasyonu, vertex_groups + ARMATURE, /tmp/anim_quad_drone.glb export).",
+        "Oyun içi uçan ve pervaneleri dönen rigli keşif drone 3D modeli Blender bpy ile üret.",
+    ),
+    (
+        "bpy_anim", "rigged_mechs",
+        "python script kod yaz: Blender bpy + Armature ile savunma lazer tareti (Base, TurretYaw, BarrelPitch, RecoilTip kemikleri, 1-60 kare tarama dönüşü + hedefe kilitlenip geri tepme keyframe_insert animasyonu, vertex_groups + ARMATURE, PBR metal/emissive, /tmp/anim_defense_turret.glb export).",
+        "Kule savunma oyunu için dönen ve ateş eden rigli taret 3D modeli Blender bpy ile oluştur.",
+    ),
+    (
+        "bpy_anim", "rigged_mechs",
+        "python script kod yaz: Blender bpy + Armature ile hidrolik siber kapı ve yük asansörü mekanizması (Frame, DoorLeft, DoorRight, LockBar kemikleri, açılma/kapanma 1-36 kare kayma ve kilit dönüş keyframe_insert animasyonu, PBR endüstriyel sarı/gri, /tmp/anim_scifi_door.glb export).",
+        "Bilimkurgu haritası için açılıp kapanan rigli hidrolik kapı 3D mekanizması Blender bpy ile yap.",
+    ),
+    (
+        "bpy_anim", "rigged_creatures",
+        "python script kod yaz: Blender bpy + Armature ile kanat çırpan stilize ejderha yaratığı (Spine01-04, Neck, Jaw, Tail01-03, WingInner/Outer.L/R kemikleri, vertex_groups + ARMATURE modifier, 1-30 kare kanat çırpma ve çene kükreme keyframe_insert animasyonu, PBR pul materyal, /tmp/anim_dragon.glb export).",
+        "Fantastik oyun için kanat çırpma ve kükreme animasyonlu rigli ejderha 3D yaratığı Blender bpy ile tasarla.",
+    ),
+    (
+        "bpy_anim", "rigged_creatures",
+        "python script kod yaz: Blender bpy + Armature ile dört ayaklı kurt/panter binek yaratığı (Root, Spine01-03, Neck, Head, FrontLeg/BackLeg üst-alt.L/R, Tail01-02 kemikleri, 1-24 kare dörtnala koşma keyframe_insert animasyonu, vertex_groups + ARMATURE, /tmp/anim_wolf_mount.glb export).",
+        "RPG oyunu için koşma animasyonlu rigli dört ayaklı kurt 3D yaratığı Blender bpy ile üret.",
+    ),
+    (
+        "bpy_anim", "rigged_creatures",
+        "python script kod yaz: Blender bpy + Armature ile 6 bacaklı siber örümcek botu (BodyCore, her bacak için Coxa/Femur/Tibia kemikleri, senkronize tripodal yürüme keyframe_insert döngüsü, vertex_groups + ARMATURE, parlayan kırmızı göz PBR, /tmp/anim_spider_bot.glb export).",
+        "Oyun düşmanı için yürüme animasyonlu rigli 6 bacaklı örümcek robot 3D modeli Blender bpy ile yap.",
+    ),
+    (
+        "bpy_anim", "rigged_creatures",
+        "python script kod yaz: Blender bpy + Armature ile yüzen deniz canlısı / köpekbalığı (Head, Body01-03, TailFin, Pectoral.L/R kemikleri, vertex_groups + ARMATURE modifier, S-dalgası yüzme keyframe_insert animasyonu, PBR ıslak deri, /tmp/anim_shark.glb export).",
+        "Su altı oyunu için yüzme animasyonlu rigli köpekbalığı 3D modeli Blender bpy ile oluştur.",
+    ),
+    (
+        "bpy_anim", "rigged_fps_props",
+        "python script kod yaz: Blender bpy + Armature ile birinci şahıs kolları + saldırı tüfeği görünüm rigi (Arm.L/R, Forearm.L/R, WeaponRoot, BoltSlide, Magazine kemikleri, ateş etme geri tepme + sürgü hareketi keyframe_insert animasyonu, /tmp/anim_fps_rifle_rig.glb export).",
+        "FPS oyunu için ateş ve şarjör hareketli rigli birinci şahıs silah + kol 3D modeli Blender bpy ile yaz.",
+    ),
+    (
+        "bpy_anim", "rigged_fps_props",
+        "python script kod yaz: Blender bpy + Armature ile açılan büyülü hazine sandığı (Base, LidHinge, LockLatch, GlowCrystal kemikleri, 1-40 kare kapağın yaylanarak açılması ve iç kristalin yükselip dönmesi keyframe_insert animasyonu, PBR ahşap/altın, /tmp/anim_loot_chest.glb export).",
+        "Oyun içi açılma animasyonlu rigli hazine sandığı 3D varlığı Blender bpy ile üret.",
+    ),
+    (
+        "bpy_anim", "rigged_fps_props",
+        "python script kod yaz: Blender bpy + Armature ile süspansiyonlu ve dönen tekerlekli yarış aracı (Chassis, SuspensionSpring, Wheel.FL/FR/BL/BR, Spoiler kemikleri, tekerlek dönme + viraj yatışı keyframe_insert animasyonu, PBR karbon/boya, /tmp/anim_racer_rig.glb export).",
+        "Yarış oyunu için tekerlek dönüşü ve süspansiyon animasyonlu rigli spor araba 3D modeli Blender bpy ile yap.",
+    ),
+    (
+        "bpy_anim", "rigged_fps_props",
+        "python script kod yaz: Blender bpy + Armature ile dönen rüzgar türbini ve enerji kristali kulesi (TowerBase, RotorHub, CrystalFloat, EnergyRing kemikleri, sürekli dönme ve salınım keyframe_insert animasyonu, PBR + emissive, /tmp/anim_energy_pylon.glb export).",
+        "Harita içi dönen enerji kulesi rigli ve animasyonlu 3D varlığı Blender bpy ile oluştur.",
+    ),
+    (
+        "bpy_anim", "rigged_characters",
+        "python script kod yaz: Blender bpy + Armature ile hasar alma ve yere düşme/ölüm animasyonlu iskelet savaşçı (tam humanoid kemik zinciri, vertex_groups + ARMATURE, 1-16 kare darbe sendelemesi + 20-45 kare yere yıkılma keyframe_insert animasyonu, PBR kemik/kalkan, /tmp/anim_skeleton_hit.glb export).",
+        "Oyun düşmanı için darbe alma ve düşme animasyonlu rigli iskelet savaşçı 3D karakteri Blender bpy ile yap.",
+    ),
+    (
+        "bpy_anim", "rigged_characters",
+        "python script kod yaz: Blender bpy + Armature ile büyü yapma animasyonlu cübbeli büyücü figürü (tam kemik hiyerarşisi + StaffBone.R, iki eli yukarı kaldırıp asa parlatma ve ileri fırlatma keyframe_insert animasyonu, vertex_groups + ARMATURE, /tmp/anim_mage_cast.glb export).",
+        "RPG oyunu için büyü atma animasyonlu rigli büyücü 3D karakteri Blender bpy ile modelle.",
+    ),
+    (
+        "bpy_anim", "rigged_characters",
+        "python script kod yaz: Blender bpy + Armature ile kaçınma taklası (dodge roll) animasyonlu avcı figürü (Root->Pelvis->Spine->Head, kollar ve bacaklar tam ARMATURE bağlı, 1-24 kare öne eğilip takla atma keyframe_insert hareketi, /tmp/anim_hunter_dodge.glb export).",
+        "Aksiyon oyunu için dodge takla animasyonlu rigli avcı 3D karakteri Blender bpy ile üret.",
+    ),
+    (
+        "bpy_anim", "rigged_mechs",
+        "python script kod yaz: Blender bpy + Armature ile açılıp kapanan katlanır iniş takımlı uzay mekiği (Hull, Wing.L/R, LandingGear.F/L/R, ThrusterFlap kemikleri, 1-45 kare kanat açılıp iniş takımının kapanma keyframe_insert animasyonu, /tmp/anim_shuttle_rig.glb export).",
+        "Uzay oyunu için kanat ve iniş takımı hareketli rigli uzay gemisi 3D modeli Blender bpy ile yap.",
+    ),
+    (
+        "bpy_anim", "rigged_props",
+        "python script kod yaz: Blender bpy + Armature ile sallanan ortaçağ sancağı ve dönen su değirmeni paketi (FlagPole + WindBone01-03 dalgalanma, WaterWheel.Axle sürekli dönüş keyframe_insert animasyonları, PBR kumaş/ahşap, /tmp/anim_env_motion.glb export).",
+        "Oyun haritası için rüzgarda sallanan bayrak ve dönen su çarkı rigli 3D çevre seti Blender bpy ile oluştur.",
+    ),
+    (
+        "bpy_anim", "rigged_characters",
+        "python script kod yaz: Blender bpy + Armature ile çift bıçaklı suikastçı figürü (Spine, Shoulder.L/R, Elbow.L/R, Dagger.L/R, Leg.L/R kemikleri, çapraz X saldırı ve gizli çömelme crouch idle keyframe_insert döngüsü, vertex_groups + ARMATURE, /tmp/anim_assassin.glb export).",
+        "Gizlilik oyunu için çömelme ve çift bıçak saldırı animasyonlu rigli suikastçı 3D karakteri üret.",
+    ),
+    # --- 11. PLAYABLE WEBGL CHARACTER CONTROLLERS & ACTION PROTOTYPES (16 webgl_playable) ---
+    (
+        "webgl_playable", "playable_action",
+        "html javascript kod yaz: Tek HTML dosyasında WebGL r160 kütüphanesi ile tam oynanabilir üçüncü şahıs şövalye aksiyon prototipi (eklemli Group karakter: baş, gövde, omuz/kol/kılıç, kalça/bacak; Idle nefes, WASD yürüme/koşma kol-bacak salınımı, Space zıplama fiziği, Sol tık kılıç savurma animasyonu ve düşman küp/golemlere vurma, takip kamerası, can/stamina/skor HUD).",
+        "Three.js ile tam eklemli şövalye, yürüme-koşma-zıplama-kılıç saldırısı ve düşman AI içeren oynanabilir 3D aksiyon oyunu yaz.",
+    ),
+    (
+        "webgl_playable", "playable_action",
+        "html javascript kod yaz: Tek HTML dosyasında WebGL ile üçüncü şahıs siber ninja parkour ve dash oyunu (eklemli karakter, Shift ile hızlı dash + arkada iz, Space ile çift zıplama, hareketli/yüksek neon platformlar üstünde zemin çarpışması, kılıç/shuriken atışı, akıcı takip kamerası, skor HUD).",
+        "Three.js ile çift zıplama, dash ve platform fiziği olan oynanabilir 3D siber ninja parkour oyunu kodla.",
+    ),
+    (
+        "webgl_playable", "playable_shooter",
+        "html javascript kod yaz: Tek HTML dosyasında WebGL ile omuz üstü üçüncü şahıs siber asker nişancı prototipi (eklemli karakter + elde lazer tüfeği, mouse yönüyle nişan + yürüme bacak animasyonu, sol tık lazer mermisi + namlu flaşı + geri tepme, yaklaşan dalga düşman botları, can/cephane/dalga HUD).",
+        "Three.js ile karakter hareket animasyonlu omuz üstü üçüncü şahıs 3D shooter oyunu yaz.",
+    ),
+    (
+        "webgl_playable", "playable_mech",
+        "html javascript kod yaz: Tek HTML dosyasında WebGL ile oynanabilir ağır savaş mech yürüyüş ve ateş oyunu (eklemli üst gövde mouse ile bağımsız döner, alt bacaklar WASD yönünde ağır adım animasyonu ve kamera sarsıntısı yapar, sol tık çift omuz roketi/lazeri, yıkılan binalar/hedefler HUD).",
+        "Three.js ile bağımsız dönen üst gövdeli ve adım animasyonlu oynanabilir 3D savaş mech oyunu yap.",
+    ),
+    (
+        "webgl_playable", "playable_racing",
+        "html javascript kod yaz: Tek HTML dosyasında WebGL ile drift fizik ve nitro destekli arcade araba oyunu (eklemli spor araba: ön tekerlekler sağa-sola döner, tüm tekerlekler hızla döner, virajda gövde roll eğilmesi, Shift nitro alevi + FOV artışı, pist duvar çarpışması ve tur zamanı HUD).",
+        "Three.js ile direksiyon teker dönüşlü, gövde eğilmeli ve nitrolu oynanabilir 3D drift yarış oyunu yaz.",
+    ),
+    (
+        "webgl_playable", "playable_rpg",
+        "html javascript kod yaz: Tek HTML dosyasında WebGL ile büyücü karakter arena hayatta kalma oyunu (eklemli büyücü + parlayan asa, WASD hareket + asa sallama büyü atışı animasyonu, alan etkili ateş topu + parçacık patlaması, kaçınma taklası Space, takip eden goblin küpleri, mana/XP/level HUD).",
+        "Three.js ile büyü atma ve kaçınma animasyonlu oynanabilir 3D büyücü arena oyunu oluştur.",
+    ),
+    (
+        "webgl_playable", "playable_creature",
+        "html javascript kod yaz: Tek HTML dosyasında WebGL ile uçan ejderha kontrol oyunu (eklemli kanatları sürekli çırpan, kuyruğu dalgalanan, ağzından ateş topu üfleyen ejderha, W/S dalış-tırmanış, A/D yatış roll dönüşü, Space hızlanma, uçan halkalardan geçme ve hedef kule yakma HUD).",
+        "Three.js ile kanat çırpan ve ateş üfleyen oynanabilir 3D ejderha uçuş oyunu yaz.",
+    ),
+    (
+        "webgl_playable", "playable_stealth",
+        "html javascript kod yaz: Tek HTML dosyasında WebGL ile gizlilik ve devriye kaçınma oyunu (eklemli ajan karakter: ayakta koşma ve C ile çömelerek sessiz yürüme animasyonu, görüş konisi ışık huzmeli devriye robotları, siper duvarları arkasında saklanma, hedef veri terminalini hackleme HUD).",
+        "Three.js ile çömelme animasyonlu ve devriye görüş konili oynanabilir 3D gizlilik oyunu yap.",
+    ),
+    (
+        "webgl_playable", "playable_fps",
+        "html javascript kod yaz: Tek HTML dosyasında WebGL ile birinci şahıs el ve silah animasyonlu FPS arena (view-model yürüme bobbing, sol tık gerçek geri tepme + sürgü animasyonu, R şarjör değiştirme aşağı-yukarı animasyonu, pointer lock mouse bakışı, düşman dronları vurma, nişangah + HUD).",
+        "Three.js ile yürüme, geri tepme ve şarjör değiştirme animasyonlu birinci şahıs 3D FPS oyunu yaz.",
+    ),
+    (
+        "webgl_playable", "playable_openworld",
+        "html javascript kod yaz: Tek HTML dosyasında WebGL ile mini açık dünya yürüyüş ve araç binme/inme prototipi (eklemli yürüyen karakter + yanında park edilmiş tekerlekli araç, F tuşuyla araca binip sürme veya tekrar inip yürüme, ağaçlı/binalı küçük şehir haritası, mod göstergesi HUD).",
+        "Three.js ile karakter yürütme ve F tuşuyla araca binip sürme mekanikli mini açık dünya 3D oyunu yaz.",
+    ),
+    (
+        "webgl_playable", "playable_boss",
+        "html javascript kod yaz: Tek HTML dosyasında WebGL ile tek boss savaş arenası (oyuncu eklemli savaşçı Space dodge i-frame + kılıç saldırısı; merkezde dev eklemli boss AI: telgraflı kol kaldırma sonra yere şok dalgası vurma animasyonu, boss HP barı + oyuncu can/stamina HUD).",
+        "Three.js ile telgraflı saldırı animasyonlu dev boss ve dodge mekanikli 3D boss fight oyunu yap.",
+    ),
+    (
+        "webgl_playable", "playable_survival",
+        "html javascript kod yaz: Tek HTML dosyasında WebGL ile kaynak toplama ve gece zombi savunma oyunu (eklemli hayatta kalan karakter baltayla ağaç/kaya kesme kol animasyonu, toplanan odun/taş ile bariyer/taret kurma, gece-gündüz ışık döngüsü ve gelen düşmanlar HUD).",
+        "Three.js ile ağaç kesme animasyonlu ve gündüz-gece döngülü oynanabilir 3D survival oyunu yaz.",
+    ),
+    (
+        "webgl_playable", "playable_sports",
+        "html javascript kod yaz: Tek HTML dosyasında WebGL ile 1v1 eklemli robot futbol / roket top oyunu (WASD + Space zıplayan tekerlekli/eklemli oyuncu botu, top fiziği ve zıplama, rakip yapay zekâ kaleci/forvet botu, iki kale sensörü, gol patlaması ve skor/süre HUD).",
+        "Three.js ile AI rakibe karşı oynanan eklemli robot 3D futbol mini oyunu kodla.",
+    ),
+    (
+        "webgl_playable", "playable_animation_lab",
+        "html javascript kod yaz: Tek HTML dosyasında WebGL ile canlı karakter iskelet ve animasyon stüdyosu (eklemli humanoid karakter üzerinde Idle, Walk, Run, Jump, Slash, Wave butonları arasında yumuşak lerp geçişi, kemik iskelet çizgisi göster/gizle, oynatma hızı slider'ı ve OrbitControls).",
+        "Three.js ile Idle/Walk/Run/Jump/Slash animasyon geçişlerini ve iskeleti gösteren etkileşimli 3D karakter stüdyosu yap.",
+    ),
+    (
+        "webgl_playable", "playable_drone",
+        "html javascript kod yaz: Tek HTML dosyasında WebGL ile FPV quadcopter drone engelli parkur oyunu (dönen 4 pervaneli ve yönüne göre tilt/roll yapan eklemli drone, momentumlu 3D uçuş fiziği WASD+Q/E+Space/Shift, neon halkalardan geçme zaman yarışı, hız/irtifa/tur HUD).",
+        "Three.js ile pervane dönüşlü ve yatış fizikli oynanabilir 3D FPV drone yarış oyunu yaz.",
+    ),
+    (
+        "webgl_playable", "playable_dungeon",
+        "html javascript kod yaz: Tek HTML dosyasında WebGL ile izometrik zindan gezgini (eklemli kahraman okçu: yay çekme/bırakma animasyonu ve oklu atış, açılan kapılı koridor odaları, kırılan variller, takip eden iskelet düşmanlar, anahtar/can/altın HUD).",
+        "Three.js ile ok atma animasyonlu ve odalı oynanabilir 3D izometrik zindan oyunu kodla.",
+    ),
 ]
 
 
@@ -387,14 +620,15 @@ def validate_response(kind: str, text: str) -> tuple[bool, str]:
     if "TODO" in text or "placeholder" in text.lower():
         return False, "contains_todo"
 
-    if kind == "bpy":
+    if kind in ("bpy", "bpy_anim"):
         code = extract_code_block(text, ("python", "py", ""))
-        if not code or len(code) < 900:
-            return False, "bpy_code_too_short"
+        min_len = 1100 if kind == "bpy_anim" else 900
+        if not code or len(code) < min_len:
+            return False, f"{kind}_code_too_short"
         try:
             ast.parse(code)
         except SyntaxError as exc:
-            return False, f"bpy_syntax_error:{exc.lineno}"
+            return False, f"{kind}_syntax_error:{exc.lineno}"
         if "import bpy" not in code:
             return False, "missing_import_bpy"
         if "export_scene.gltf" not in code and ".glb" not in code:
@@ -404,17 +638,28 @@ def validate_response(kind: str, text: str) -> tuple[bool, str]:
         geom_ops = len(re.findall(r"primitive_|bmesh|from_pydata", code))
         if geom_ops < 3:
             return False, f"low_geometry_ops:{geom_ops}"
+        if kind == "bpy_anim":
+            if "armatures" not in code and "ARMATURE" not in code:
+                return False, "missing_armature"
+            if "keyframe_insert" not in code:
+                return False, "missing_keyframe_insert"
         return True, "ok"
 
-    # webgl
+    # webgl / webgl_playable
     code = extract_code_block(text, ("html", "htm", "javascript", "js", ""))
-    if not code or len(code) < 1200:
-        return False, "webgl_code_too_short"
+    min_len = 1500 if kind == "webgl_playable" else 1200
+    if not code or len(code) < min_len:
+        return False, f"{kind}_code_too_short"
     for req in ("WebGLRenderer", "PerspectiveCamera", "Scene"):
         if req not in code:
             return False, f"missing_{req}"
     if "requestAnimationFrame" not in code and "setAnimationLoop" not in code:
         return False, "missing_render_loop"
+    if kind == "webgl_playable":
+        if "keydown" not in code:
+            return False, "missing_keydown_controller"
+        if not re.search(r"Math\.sin|lerp|rotation\.", code):
+            return False, "missing_procedural_animation"
     return True, "ok"
 
 
@@ -449,8 +694,15 @@ def call_worker(vip_key: str, system_prompt: str, user_prompt: str, timeout: int
 
 def process_task(idx: int, task: tuple[str, str, str, str], vip_key: str) -> dict | None:
     kind, category, safe_user_prompt, stored_prompt = task
-    sys_prompt = BPY_SYSTEM_PROMPT if kind == "bpy" else WEBGL_SYSTEM_PROMPT
-    ds_sys = DATASET_SYSTEM_BPY if kind == "bpy" else DATASET_SYSTEM_WEBGL
+    total = len(TASKS)
+    if kind == "bpy":
+        sys_prompt, ds_sys = BPY_SYSTEM_PROMPT, DATASET_SYSTEM_BPY
+    elif kind == "bpy_anim":
+        sys_prompt, ds_sys = BPY_ANIM_SYSTEM_PROMPT, DATASET_SYSTEM_BPY_ANIM
+    elif kind == "webgl_playable":
+        sys_prompt, ds_sys = WEBGL_PLAYABLE_SYSTEM_PROMPT, DATASET_SYSTEM_WEBGL_PLAYABLE
+    else:
+        sys_prompt, ds_sys = WEBGL_SYSTEM_PROMPT, DATASET_SYSTEM_WEBGL
 
     last_reason = "init"
     for attempt in range(3):
@@ -471,7 +723,7 @@ def process_task(idx: int, task: tuple[str, str, str, str], vip_key: str) -> dic
 
             ok, reason = validate_response(kind, content)
             if ok:
-                print(f"[{idx:02d}/60] PASS ({kind}/{category}) via {engine} [{agent}] ({len(content)} chars)", flush=True)
+                print(f"[{idx:03d}/{total}] PASS ({kind}/{category}) via {engine} [{agent}] ({len(content)} chars)", flush=True)
                 return {
                     "meta": {"kind": kind, "category": category, "engine": engine, "agent": agent},
                     "row": {
@@ -483,19 +735,19 @@ def process_task(idx: int, task: tuple[str, str, str, str], vip_key: str) -> dic
                     },
                 }
             last_reason = reason
-            print(f"[{idx:02d}/60] RETRY {attempt + 1} ({kind}/{category}) via {engine}: {reason}", flush=True)
+            print(f"[{idx:03d}/{total}] RETRY {attempt + 1} ({kind}/{category}) via {engine}: {reason}", flush=True)
         except urllib.error.HTTPError as exc:
             last_reason = f"http_{exc.code}"
-            print(f"[{idx:02d}/60] HTTP {exc.code} attempt {attempt + 1}", flush=True)
+            print(f"[{idx:03d}/{total}] HTTP {exc.code} attempt {attempt + 1}", flush=True)
             time.sleep(1.5 * (attempt + 1))
         except Exception as exc:
             last_reason = str(exc)[:60]
             if "CLAUDE_EXPLICIT" in str(exc):
                 raise
-            print(f"[{idx:02d}/60] ERR attempt {attempt + 1}: {last_reason}", flush=True)
+            print(f"[{idx:03d}/{total}] ERR attempt {attempt + 1}: {last_reason}", flush=True)
             time.sleep(1.5 * (attempt + 1))
 
-    print(f"[{idx:02d}/60] DROP ({kind}/{category}) reason={last_reason}", flush=True)
+    print(f"[{idx:03d}/{total}] DROP ({kind}/{category}) reason={last_reason}", flush=True)
     return None
 
 
@@ -565,7 +817,7 @@ def main() -> int:
     print(f"Engines: {dict(engines)}")
     print(f"Agents: {dict(agents)}")
     assert "CLAUDE_EXPLICIT" not in agents, "CLAUDE_EXPLICIT must never be triggered!"
-    return 0 if len(results) >= 45 else 2
+    return 0 if len(results) >= 85 else 2
 
 
 if __name__ == "__main__":
