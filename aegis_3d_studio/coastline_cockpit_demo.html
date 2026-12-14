@@ -1,0 +1,730 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>COASTLINE GT — A.E.G.I.S. 3D Cockpit & Hypercar Studio</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; user-select: none; }
+  html, body { width: 100%; height: 100%; overflow: hidden; background: #0a0818; font-family: 'Segoe UI', Inter, system-ui, sans-serif; color: #f4f7ff; }
+  canvas { display: block; width: 100%; height: 100%; }
+  .hud { position: fixed; inset: 0; pointer-events: none; z-index: 10; }
+  .pe { pointer-events: auto; }
+  .topbar { position: absolute; top: 18px; left: 24px; right: 24px; display: flex; justify-content: space-between; align-items: flex-start; }
+  .brand { display: flex; flex-direction: column; gap: 4px; }
+  .brand-tag { font-size: 11px; letter-spacing: 3px; color: #b7ff3c; font-weight: 700; text-transform: uppercase; }
+  .brand-title { font-size: 28px; font-weight: 900; letter-spacing: 2px; text-shadow: 0 2px 18px rgba(0,0,0,0.65); }
+  .car-title { font-size: 14px; color: #cbd6ff; font-weight: 600; letter-spacing: 1px; }
+  .top-actions { display: flex; gap: 10px; align-items: center; }
+  .pill { background: rgba(12, 14, 28, 0.72); border: 1px solid rgba(183, 255, 60, 0.3); backdrop-filter: blur(10px); padding: 8px 14px; border-radius: 999px; font-size: 12px; font-weight: 600; color: #e8eeff; cursor: pointer; transition: 0.15s; }
+  .pill:hover { border-color: #b7ff3c; color: #b7ff3c; }
+  .pill.active { background: rgba(183, 255, 60, 0.18); border-color: #b7ff3c; color: #b7ff3c; }
+  .garage-panel { position: absolute; left: 24px; bottom: 24px; width: 340px; background: rgba(10, 12, 24, 0.78); border: 1px solid rgba(255,255,255,0.12); backdrop-filter: blur(14px); border-radius: 16px; padding: 18px; display: flex; flex-direction: column; gap: 14px; }
+  .specs { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; border-bottom: 1px solid rgba(255,255,255,0.1); padding-bottom: 12px; }
+  .spec-k { font-size: 10px; color: #8c98c2; letter-spacing: 1px; }
+  .spec-v { font-size: 15px; font-weight: 800; color: #fff; }
+  .swatches { display: flex; gap: 8px; align-items: center; }
+  .swatch { width: 26px; height: 26px; border-radius: 50%; border: 2px solid rgba(255,255,255,0.25); cursor: pointer; transition: transform 0.15s; }
+  .swatch.active { border-color: #b7ff3c; transform: scale(1.18); box-shadow: 0 0 12px rgba(183,255,60,0.5); }
+  .btn-row { display: flex; gap: 8px; flex-wrap: wrap; }
+  .btn { flex: 1; background: rgba(255,255,255,0.08); border: 1px solid rgba(255,255,255,0.16); color: #fff; padding: 9px 10px; border-radius: 10px; font-size: 12px; font-weight: 700; cursor: pointer; transition: 0.15s; text-align: center; }
+  .btn:hover { background: rgba(255,255,255,0.16); }
+  .btn-cta { background: #b7ff3c; color: #090d14; border: none; padding: 12px; font-size: 14px; letter-spacing: 1px; font-weight: 900; border-radius: 12px; cursor: pointer; box-shadow: 0 6px 24px rgba(183,255,60,0.32); }
+  .btn-cta:hover { filter: brightness(1.08); transform: translateY(-1px); }
+  .race-hud { display: none; }
+  .race-stats { position: absolute; top: 82px; left: 24px; display: flex; gap: 16px; background: rgba(10,12,24,0.72); border: 1px solid rgba(255,255,255,0.14); padding: 10px 16px; border-radius: 12px; backdrop-filter: blur(10px); }
+  .stat-box { display: flex; flex-direction: column; }
+  .stat-label { font-size: 10px; color: #8b98c7; letter-spacing: 1.5px; }
+  .stat-val { font-size: 20px; font-weight: 900; font-variant-numeric: tabular-nums; }
+  .speedo { position: absolute; right: 24px; bottom: 24px; width: 230px; background: rgba(10,12,24,0.78); border: 1px solid rgba(183,255,60,0.3); border-radius: 16px; padding: 16px; backdrop-filter: blur(12px); }
+  .speed-row { display: flex; justify-content: space-between; align-items: baseline; }
+  .mph { font-size: 46px; font-weight: 900; line-height: 1; font-variant-numeric: tabular-nums; }
+  .gear { font-size: 28px; font-weight: 900; color: #b7ff3c; }
+  .rpm-track { width: 100%; height: 8px; background: rgba(255,255,255,0.12); border-radius: 99px; overflow: hidden; margin-top: 10px; }
+  .rpm-fill { height: 100%; width: 15%; background: linear-gradient(90deg, #b7ff3c, #ffb800, #ff2b55); transition: width 0.04s linear; }
+  .minimap-wrap { position: absolute; left: 24px; bottom: 24px; background: rgba(10,12,24,0.72); border: 1px solid rgba(255,255,255,0.14); border-radius: 14px; padding: 8px; backdrop-filter: blur(10px); }
+  .keys-hint { position: absolute; bottom: 24px; left: 50%; transform: translateX(-50%); background: rgba(10,12,24,0.68); border: 1px solid rgba(255,255,255,0.12); padding: 7px 14px; border-radius: 999px; font-size: 11px; color: #c7d1f7; letter-spacing: 0.4px; }
+  .countdown { position: absolute; top: 38%; left: 50%; transform: translate(-50%, -50%); font-size: 84px; font-weight: 900; color: #b7ff3c; text-shadow: 0 0 40px rgba(183,255,60,0.7); display: none; }
+</style>
+<script type="importmap">
+{
+  "imports": {
+    "three": "https://unpkg.com/three@0.164.1/build/three.module.js",
+    "three/addons/": "https://unpkg.com/three@0.164.1/examples/jsm/"
+  }
+}
+</script>
+</head>
+<body>
+<div class="hud">
+  <div class="topbar">
+    <div class="brand">
+      <div class="brand-tag">COASTLINE GT · PALM BAY CIRCUIT</div>
+      <div class="brand-title">AEGIS P1-GT STUDIO</div>
+      <div class="car-title">14-PART ARTICULATED COCKPIT · BLUE HOUR</div>
+    </div>
+    <div class="top-actions pe">
+      <button id="btnCam" class="pill">CAM: CHASE [C]</button>
+      <button id="btnDoors" class="pill">DOORS [O]</button>
+      <button id="btnWing" class="pill">AERO WING [F]</button>
+      <button id="btnMode" class="pill active">GARAGE</button>
+    </div>
+  </div>
+
+  <div id="garagePanel" class="garage-panel pe">
+    <div class="specs">
+      <div><div class="spec-k">POWER</div><div class="spec-v">903 HP</div></div>
+      <div><div class="spec-k">TOP SPEED</div><div class="spec-v">217 MPH</div></div>
+      <div><div class="spec-k">0-60 MPH</div><div class="spec-v">2.7 s</div></div>
+    </div>
+    <div>
+      <div class="spec-k" style="margin-bottom:8px;">CLEARCOAT METALLIC PAINT</div>
+      <div id="swatches" class="swatches"></div>
+    </div>
+    <div class="btn-row">
+      <button id="btnRev" class="btn">HOLD TO REV</button>
+      <button id="btnCockpitCam" class="btn">COCKPIT VIEW</button>
+    </div>
+    <button id="btnStartRace" class="btn-cta">START RACE →</button>
+  </div>
+
+  <div id="raceHud" class="race-hud">
+    <div class="race-stats">
+      <div class="stat-box"><span class="stat-label">POSITION</span><span id="hudPos" class="stat-val">6 / 6</span></div>
+      <div class="stat-box"><span class="stat-label">LAP</span><span id="hudLap" class="stat-val">1 / 2</span></div>
+      <div class="stat-box"><span class="stat-label">RACE TIME</span><span id="hudTime" class="stat-val">00:00.000</span></div>
+    </div>
+    <div class="minimap-wrap"><canvas id="minimap" width="150" height="150"></canvas></div>
+    <div class="speedo">
+      <div class="speed-row">
+        <div><span id="hudMph" class="mph">0</span> <span style="font-size:12px;color:#93a2d4;font-weight:700;">MPH</span></div>
+        <div id="hudGear" class="gear">N</div>
+      </div>
+      <div class="rpm-track"><div id="hudRpm" class="rpm-fill"></div></div>
+    </div>
+  </div>
+
+  <div class="keys-hint">WASD / Arrows: Drive · Space: Brake/Airbrake · Shift: Boost · C: Chase / Driver Cockpit / Orbit · O: Doors · F: Wing</div>
+  <div id="countdown" class="countdown">3</div>
+</div>
+
+<script type="module">
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+
+// --- Web Audio Procedural V10 Engine & Shift Pop ---
+class V10Audio {
+  constructor() {
+    this.ctx = null;
+    this.osc1 = null; this.osc2 = null; this.gain = null; this.filter = null;
+  }
+  init() {
+    if (this.ctx) { if (this.ctx.state === 'suspended') this.ctx.resume(); return; }
+    const AC = window.AudioContext || window.webkitAudioContext;
+    if (!AC) return;
+    this.ctx = new AC();
+    this.osc1 = this.ctx.createOscillator();
+    this.osc2 = this.ctx.createOscillator();
+    this.filter = this.ctx.createBiquadFilter();
+    this.gain = this.ctx.createGain();
+    this.osc1.type = 'sawtooth';
+    this.osc2.type = 'triangle';
+    this.filter.type = 'lowpass';
+    this.filter.frequency.value = 340;
+    this.gain.gain.value = 0.0;
+    this.osc1.connect(this.filter);
+    this.osc2.connect(this.filter);
+    this.filter.connect(this.gain);
+    this.gain.connect(this.ctx.destination);
+    this.osc1.start();
+    this.osc2.start();
+  }
+  update(rpmNorm, active) {
+    if (!this.ctx) return;
+    const now = this.ctx.currentTime;
+    const baseFreq = 46 + rpmNorm * 165;
+    this.osc1.frequency.setTargetAtTime(baseFreq, now, 0.03);
+    this.osc2.frequency.setTargetAtTime(baseFreq * 1.5, now, 0.03);
+    this.filter.frequency.setTargetAtTime(280 + rpmNorm * 1450, now, 0.04);
+    this.gain.gain.setTargetAtTime(active ? (0.045 + rpmNorm * 0.075) : 0.0, now, 0.06);
+  }
+  shiftPop() {
+    if (!this.ctx) return;
+    const now = this.ctx.currentTime;
+    const osc = this.ctx.createOscillator();
+    const g = this.ctx.createGain();
+    osc.type = 'square';
+    osc.frequency.setValueAtTime(140, now);
+    osc.frequency.exponentialRampToValueAtTime(32, now + 0.11);
+    g.gain.setValueAtTime(0.14, now);
+    g.gain.exponentialRampToValueAtTime(0.001, now + 0.12);
+    osc.connect(g); g.connect(this.ctx.destination);
+    osc.start(now); osc.stop(now + 0.13);
+  }
+}
+const engineAudio = new V10Audio();
+
+// --- Scene, Renderer & Blue Hour Atmosphere ---
+const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+renderer.setSize(window.innerWidth, window.innerHeight);
+renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.15;
+document.body.appendChild(renderer.domElement);
+
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x140d2a);
+scene.fog = new THREE.FogExp2(0x1b1138, 0.0038);
+
+const camera = new THREE.PerspectiveCamera(62, window.innerWidth / window.innerHeight, 0.1, 900);
+camera.position.set(4.5, 2.2, 5.2);
+
+const orbit = new OrbitControls(camera, renderer.domElement);
+orbit.enableDamping = true;
+orbit.target.set(0, 0.7, 0);
+orbit.maxPolarAngle = Math.PI * 0.49;
+
+// Blue Hour Twilight Sky Dome
+const skyGeo = new THREE.SphereGeometry(520, 32, 20);
+const skyMat = new THREE.ShaderMaterial({
+  side: THREE.BackSide,
+  depthWrite: false,
+  uniforms: {
+    topColor: { value: new THREE.Color(0x0b0a26) },
+    midColor: { value: new THREE.Color(0x521d66) },
+    botColor: { value: new THREE.Color(0xff5e7e) },
+  },
+  vertexShader: 'varying vec3 vPos; void main(){ vPos = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }',
+  fragmentShader: `
+    varying vec3 vPos;
+    uniform vec3 topColor, midColor, botColor;
+    void main() {
+      float h = clamp(normalize(vPos).y * 1.4 + 0.15, 0.0, 1.0);
+      vec3 c = mix(botColor, midColor, smoothstep(0.0, 0.42, h));
+      c = mix(c, topColor, smoothstep(0.35, 0.95, h));
+      gl_FragColor = vec4(c, 1.0);
+    }
+  `,
+});
+scene.add(new THREE.Mesh(skyGeo, skyMat));
+
+const hemi = new THREE.HemisphereLight(0x9a7eff, 0x162238, 1.1);
+scene.add(hemi);
+const sun = new THREE.DirectionalLight(0xff92b2, 2.4);
+sun.position.set(-65, 38, -80);
+sun.castShadow = true;
+sun.shadow.mapSize.set(2048, 2048);
+sun.shadow.camera.near = 1; sun.shadow.camera.far = 260;
+const sc = 90;
+sun.shadow.camera.left = -sc; sun.shadow.camera.right = sc; sun.shadow.camera.top = sc; sun.shadow.camera.bottom = -sc;
+scene.add(sun);
+
+// --- Live Interior Dashboard Canvas Texture ---
+const dashCanvas = document.createElement('canvas');
+dashCanvas.width = 512; dashCanvas.height = 192;
+const dctx = dashCanvas.getContext('2d');
+const dashTex = new THREE.CanvasTexture(dashCanvas);
+function updateDashDisplay(mph, rpmNorm, gearTxt) {
+  dctx.fillStyle = '#060912';
+  dctx.fillRect(0, 0, 512, 192);
+  dctx.strokeStyle = '#1f2d4a'; dctx.lineWidth = 4; dctx.strokeRect(6, 6, 500, 180);
+  const bars = 20;
+  for (let i = 0; i < bars; i++) {
+    const active = (i / bars) < rpmNorm;
+    dctx.fillStyle = active ? (i > 16 ? '#ff2b55' : i > 12 ? '#ffb800' : '#b7ff3c') : '#161e30';
+    dctx.fillRect(24 + i * 23, 22, 17, 26);
+  }
+  dctx.fillStyle = '#ffffff'; dctx.font = 'bold 82px monospace'; dctx.textAlign = 'left';
+  dctx.fillText(String(Math.round(mph)).padStart(3, '0'), 28, 138);
+  dctx.fillStyle = '#8fa4d8'; dctx.font = 'bold 20px sans-serif'; dctx.fillText('MPH · AEGIS TELEMETRY', 28, 168);
+  dctx.fillStyle = '#b7ff3c'; dctx.font = 'bold 92px monospace'; dctx.textAlign = 'right';
+  dctx.fillText(gearTxt, 482, 142);
+  dashTex.needsUpdate = true;
+}
+updateDashDisplay(0, 0.14, 'N');
+
+// --- 14-Part Articulated Hypercar Factory ---
+const PAINTS = [
+  { name: 'Volcano Orange', hex: 0xff4508 },
+  { name: 'Papaya Spark', hex: 0xff7b00 },
+  { name: 'Cyber Lime', hex: 0xa4f51d },
+  { name: 'Abyss Cobalt', hex: 0x165dff },
+  { name: 'Obsidian Stealth', hex: 0x1c1e26 },
+];
+
+function createHypercar(paintHex, isHero = true) {
+  const root = new THREE.Group();
+  const suspGroup = new THREE.Group();
+  root.add(suspGroup);
+
+  const paintMat = new THREE.MeshPhysicalMaterial({ color: paintHex, metalness: 0.72, roughness: 0.16, clearcoat: 1.0, clearcoatRoughness: 0.08 });
+  const carbonMat = new THREE.MeshStandardMaterial({ color: 0x14171f, metalness: 0.35, roughness: 0.35 });
+  const glassMat = new THREE.MeshPhysicalMaterial({ color: 0x182538, metalness: 0.1, roughness: 0.05, transparent: true, opacity: 0.34, clearcoat: 1.0 });
+  const alcantaraMat = new THREE.MeshStandardMaterial({ color: 0x101218, roughness: 0.9 });
+  const seatRedMat = new THREE.MeshStandardMaterial({ color: 0x5c1118, roughness: 0.55 });
+  const tailMat = new THREE.MeshStandardMaterial({ color: 0xff1122, emissive: 0xff0d22, emissiveIntensity: 3.0 });
+  const headMat = new THREE.MeshStandardMaterial({ color: 0xffffff, emissive: 0xdff6ff, emissiveIntensity: 3.4 });
+
+  const addBox = (parent, w, h, d, x, y, z, mat, rx = 0, ry = 0, rz = 0) => {
+    const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
+    m.position.set(x, y, z); m.rotation.set(rx, ry, rz);
+    m.castShadow = true; m.receiveShadow = true;
+    parent.add(m); return m;
+  };
+
+  // Sculpted chassis framing an open interior cockpit
+  addBox(suspGroup, 1.94, 0.11, 4.42, 0, 0.19, 0, carbonMat);
+  addBox(suspGroup, 1.98, 0.07, 0.44, 0, 0.15, -2.12, carbonMat); // splitter
+  addBox(suspGroup, 1.84, 0.22, 0.36, 0, 0.24, 2.08, carbonMat, 0.22); // diffuser
+  addBox(suspGroup, 1.76, 0.32, 1.38, 0, 0.42, -1.46, paintMat, -0.10); // nose
+  addBox(suspGroup, 1.80, 0.44, 1.48, 0, 0.50, 1.36, paintMat, 0.08); // engine bay
+  addBox(suspGroup, 1.26, 0.08, 1.12, 0, 1.08, 0.06, carbonMat); // roof
+  addBox(suspGroup, 0.20, 0.24, 1.65, -0.85, 0.28, -0.02, carbonMat); // sill L
+  addBox(suspGroup, 0.20, 0.24, 1.65, 0.85, 0.28, -0.02, carbonMat); // sill R
+  addBox(suspGroup, 0.06, 0.72, 0.06, -0.60, 0.84, -0.78, carbonMat, -0.58, 0, 0.16);
+  addBox(suspGroup, 0.06, 0.72, 0.06, 0.60, 0.84, -0.78, carbonMat, -0.58, 0, -0.16);
+  addBox(suspGroup, 1.20, 0.025, 0.80, 0, 0.85, -0.74, glassMat, 0.56); // transparent windshield
+
+  // Boomerang LED Taillights + Headlights + Exhaust Flame
+  addBox(suspGroup, 1.68, 0.055, 0.06, 0, 0.62, 2.12, tailMat);
+  addBox(suspGroup, 0.32, 0.06, 0.16, -0.64, 0.45, -2.06, headMat, 0, 0.24);
+  addBox(suspGroup, 0.32, 0.06, 0.16, 0.64, 0.45, -2.06, headMat, 0, -0.24);
+  const flameMat = new THREE.MeshBasicMaterial({ color: 0x44bbff, transparent: true, opacity: 0.0 });
+  const flame = new THREE.Mesh(new THREE.ConeGeometry(0.11, 0.52, 12), flameMat);
+  flame.rotation.x = Math.PI * 0.5; flame.position.set(0, 0.42, 2.32);
+  suspGroup.add(flame);
+
+  // Full Visible Interior Cockpit
+  addBox(suspGroup, 1.40, 0.06, 1.48, 0, 0.25, -0.04, alcantaraMat); // floor
+  addBox(suspGroup, 0.24, 0.22, 1.24, 0, 0.39, -0.14, carbonMat); // center console
+  addBox(suspGroup, 1.28, 0.20, 0.34, 0, 0.59, -0.66, alcantaraMat); // dashboard
+  for (const sx of [-0.36, 0.36]) {
+    addBox(suspGroup, 0.42, 0.10, 0.46, sx, 0.35, 0.06, seatRedMat, 0.12);
+    addBox(suspGroup, 0.40, 0.60, 0.10, sx, 0.64, 0.32, seatRedMat, 0.28);
+  }
+  const dashMat = new THREE.MeshBasicMaterial({ map: isHero ? dashTex : null, color: isHero ? 0xffffff : 0x22ff99 });
+  const dashScreen = addBox(suspGroup, 0.34, 0.13, 0.02, -0.36, 0.69, -0.49, dashMat, -0.26);
+
+  // Turning Steering Wheel Pivot
+  const steerWheelPivot = new THREE.Group();
+  steerWheelPivot.position.set(-0.36, 0.67, -0.31);
+  steerWheelPivot.rotation.x = -0.30;
+  suspGroup.add(steerWheelPivot);
+  const rim = new THREE.Mesh(new THREE.TorusGeometry(0.155, 0.021, 10, 24), alcantaraMat);
+  steerWheelPivot.add(rim);
+  addBox(steerWheelPivot, 0.24, 0.045, 0.03, 0, 0, 0, carbonMat);
+  addBox(steerWheelPivot, 0.04, 0.02, 0.03, 0, 0.155, 0, tailMat); // 12-o'clock red stripe
+
+  // Opening Butterfly Doors (hinged at A-pillar edge)
+  const doorLPivot = new THREE.Group(); doorLPivot.position.set(-0.84, 0.54, -0.62); suspGroup.add(doorLPivot);
+  addBox(doorLPivot, 0.09, 0.42, 1.12, -0.04, 0.0, 0.56, paintMat);
+  addBox(doorLPivot, 0.02, 0.24, 0.84, 0.02, 0.28, 0.56, glassMat, 0, 0, -0.26);
+  const doorRPivot = new THREE.Group(); doorRPivot.position.set(0.84, 0.54, -0.62); suspGroup.add(doorRPivot);
+  addBox(doorRPivot, 0.09, 0.42, 1.12, 0.04, 0.0, 0.56, paintMat);
+  addBox(doorRPivot, 0.02, 0.24, 0.84, -0.02, 0.28, 0.56, glassMat, 0, 0, 0.26);
+
+  // Active Aero Rear Wing
+  const wingPivot = new THREE.Group(); wingPivot.position.set(0, 0.92, 1.98); suspGroup.add(wingPivot);
+  addBox(wingPivot, 1.82, 0.045, 0.34, 0, 0.05, 0, carbonMat);
+  addBox(wingPivot, 0.04, 0.18, 0.38, -0.91, 0.02, 0, paintMat);
+  addBox(wingPivot, 0.04, 0.18, 0.38, 0.91, 0.02, 0, paintMat);
+
+  // 4 Independent Wheels: Steer Pivot + Stationary Caliper + Spinning Rotor & 10-Spoke Rim
+  const wheels = [];
+  const rotorMats = [];
+  const wheelCoords = [
+    { x: -0.88, y: 0.34, z: -1.36, front: true },
+    { x: 0.88, y: 0.34, z: -1.36, front: true },
+    { x: -0.90, y: 0.35, z: 1.38, front: false },
+    { x: 0.90, y: 0.35, z: 1.38, front: false },
+  ];
+  const tireMat = new THREE.MeshStandardMaterial({ color: 0x111216, roughness: 0.85 });
+  const alloyMat = new THREE.MeshStandardMaterial({ color: 0x2a2f3d, metalness: 0.9, roughness: 0.22 });
+  const calMat = new THREE.MeshStandardMaterial({ color: 0xff4800, metalness: 0.4, roughness: 0.3 });
+
+  for (const wc of wheelCoords) {
+    const steerNode = new THREE.Group();
+    steerNode.position.set(wc.x, wc.y, wc.z);
+    root.add(steerNode);
+
+    // Stationary brake caliper
+    const calX = wc.x < 0 ? 0.06 : -0.06;
+    addBox(steerNode, 0.07, 0.15, 0.11, calX, 0.04, wc.front ? 0.11 : -0.11, calMat);
+
+    // Spinning wheel assembly
+    const spinNode = new THREE.Group();
+    steerNode.add(spinNode);
+    const tire = new THREE.Mesh(new THREE.CylinderGeometry(0.34, 0.34, 0.24, 24), tireMat);
+    tire.rotation.z = Math.PI * 0.5; tire.castShadow = true; spinNode.add(tire);
+    const rMat = new THREE.MeshStandardMaterial({ color: 0x555a66, metalness: 0.88, roughness: 0.3, emissive: 0xff2200, emissiveIntensity: 0.0 });
+    rotorMats.push(rMat);
+    const rotor = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.22, 0.03, 20), rMat);
+    rotor.rotation.z = Math.PI * 0.5; rotor.position.x = calX; spinNode.add(rotor);
+    for (let s = 0; s < 5; s++) {
+      const spoke = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.46, 0.035), alloyMat);
+      spoke.rotation.x = (s / 5) * Math.PI;
+      spoke.position.x = wc.x < 0 ? -0.11 : 0.11;
+      spinNode.add(spoke);
+    }
+    wheels.push({ steerNode, spinNode, front: wc.front, baseY: wc.y });
+  }
+
+  return { root, suspGroup, paintMat, tailMat, flameMat, flame, steerWheelPivot, doorLPivot, doorRPivot, wingPivot, wheels, rotorMats, dashScreen };
+}
+
+const hero = createHypercar(PAINTS[0].hex, true);
+scene.add(hero.root);
+
+// --- Palm Bay Closed-Loop Circuit & Blue Hour Coastal World ---
+const trackPts = [
+  new THREE.Vector3(0, 0, 0),
+  new THREE.Vector3(0, 0, -140),
+  new THREE.Vector3(65, 0, -240),
+  new THREE.Vector3(195, 0, -245),
+  new THREE.Vector3(280, 12, -135), // Ocean Viaduct rise
+  new THREE.Vector3(260, 0, 10),
+  new THREE.Vector3(165, 0, 110),
+  new THREE.Vector3(35, 0, 100),
+];
+const circuit = new THREE.CatmullRomCurve3(trackPts, true, 'catmullrom', 0.45);
+const ROAD_W = 18;
+const SAMPLES = 280;
+
+// Wet Reflective Asphalt Mesh
+const roadGeo = new THREE.BufferGeometry();
+const verts = [], uvs = [], idx = [];
+const up = new THREE.Vector3(0, 1, 0);
+for (let i = 0; i <= SAMPLES; i++) {
+  const t = (i % SAMPLES) / SAMPLES;
+  const p = circuit.getPointAt(t);
+  const tan = circuit.getTangentAt(t).normalize();
+  const right = new THREE.Vector3().crossVectors(tan, up).normalize();
+  const l = p.clone().addScaledVector(right, -ROAD_W * 0.5);
+  const r = p.clone().addScaledVector(right, ROAD_W * 0.5);
+  verts.push(l.x, l.y + 0.02, l.z, r.x, r.y + 0.02, r.z);
+  uvs.push(0, i * 0.25, 1, i * 0.25);
+  if (i < SAMPLES) {
+    const b = i * 2;
+    idx.push(b, b + 1, b + 2, b + 1, b + 3, b + 2);
+  }
+}
+roadGeo.setAttribute('position', new THREE.Float32BufferAttribute(verts, 3));
+roadGeo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+roadGeo.setIndex(idx);
+roadGeo.computeVertexNormals();
+const wetAsphaltMat = new THREE.MeshPhysicalMaterial({ color: 0x111524, metalness: 0.48, roughness: 0.11, clearcoat: 0.9, clearcoatRoughness: 0.08 });
+const roadMesh = new THREE.Mesh(roadGeo, wetAsphaltMat);
+roadMesh.receiveShadow = true;
+scene.add(roadMesh);
+
+// Bay Water + Ground Apron
+const water = new THREE.Mesh(new THREE.PlaneGeometry(1600, 1600), new THREE.MeshPhysicalMaterial({ color: 0x09162e, metalness: 0.7, roughness: 0.14 }));
+water.rotation.x = -Math.PI * 0.5; water.position.y = -0.35; water.receiveShadow = true;
+scene.add(water);
+const apron = new THREE.Mesh(new THREE.CylinderGeometry(36, 36, 0.3, 40), wetAsphaltMat);
+apron.position.set(0, -0.14, 0); apron.receiveShadow = true; scene.add(apron);
+
+// Coastal Buildings, Palms, Viaduct Towers, Streetlights & Ferris Wheel
+const bldgMat = new THREE.MeshStandardMaterial({ color: 0x161b30, roughness: 0.6 });
+const winMat = new THREE.MeshBasicMaterial({ color: 0xffc875 });
+const neonMat = new THREE.MeshBasicMaterial({ color: 0xb7ff3c });
+for (let i = 0; i < 48; i++) {
+  const a = (i / 48) * Math.PI * 2;
+  const dist = 125 + (i % 4) * 38;
+  const bx = 110 + Math.cos(a) * dist;
+  const bz = -65 + Math.sin(a) * dist;
+  const h = 18 + (i % 5) * 14;
+  const b = new THREE.Mesh(new THREE.BoxGeometry(16, h, 16), bldgMat);
+  b.position.set(bx, h * 0.5 - 0.3, bz); scene.add(b);
+  const strip = new THREE.Mesh(new THREE.BoxGeometry(16.2, 1.2, 16.2), i % 2 === 0 ? winMat : neonMat);
+  strip.position.set(bx, h * 0.72, bz); scene.add(strip);
+}
+// Ferris Wheel beside Bay
+const ferris = new THREE.Group(); ferris.position.set(170, 22, 138); scene.add(ferris);
+const fwRing = new THREE.Mesh(new THREE.TorusGeometry(19, 0.55, 8, 28), new THREE.MeshBasicMaterial({ color: 0xff44aa }));
+ferris.add(fwRing);
+// Streetlights along circuit
+for (let i = 0; i < 36; i++) {
+  const t = i / 36;
+  const p = circuit.getPointAt(t);
+  const tan = circuit.getTangentAt(t).normalize();
+  const right = new THREE.Vector3().crossVectors(tan, up).normalize();
+  const side = i % 2 === 0 ? 1 : -1;
+  const lp = p.clone().addScaledVector(right, side * (ROAD_W * 0.5 + 1.4));
+  const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.15, 7, 6), bldgMat);
+  pole.position.set(lp.x, lp.y + 3.5, lp.z); scene.add(pole);
+  const lamp = new THREE.Mesh(new THREE.BoxGeometry(1.1, 0.25, 0.4), winMat);
+  lamp.position.set(lp.x, lp.y + 7.0, lp.z); scene.add(lamp);
+}
+
+// --- 5 AI Opponent Supercars ---
+const aiCars = [];
+const aiColors = [0x9933ff, 0x33ff66, 0xffd000, 0xff2244, 0x00d8ff];
+for (let i = 0; i < 5; i++) {
+  const ac = createHypercar(aiColors[i], false);
+  scene.add(ac.root);
+  aiCars.push({ car: ac, t: (0.015 + i * 0.014) % 1, lane: ((i % 3) - 1) * 4.2, speed: 0.042 + (i % 3) * 0.004 });
+}
+
+// --- Controls & State ---
+let mode = 'garage'; // 'garage' | 'race'
+let camMode = 0; // 0: Chase, 1: Cockpit, 2: Orbit
+let doorsOpen = false, doorAnim = 0;
+let wingDeployed = false, wingAnim = 0;
+let holdingRev = false, revRpm = 0.14;
+const keys = {};
+let carT = 0.0, carLane = 0.0, speedMph = 0, steerAngle = 0, wheelSpin = 0, lastGear = 1;
+let raceTime = 0, laps = 1, countdownT = 0;
+
+function syncHeroPose(u) {
+  const p = circuit.getPointAt(u % 1);
+  const tan = circuit.getTangentAt(u % 1).normalize();
+  const right = new THREE.Vector3().crossVectors(tan, up).normalize();
+  hero.root.position.copy(p).addScaledVector(right, carLane);
+  hero.root.lookAt(p.clone().add(tan).addScaledVector(right, carLane));
+}
+syncHeroPose(0);
+
+// UI Wiring
+const swatchWrap = document.getElementById('swatches');
+PAINTS.forEach((p, idx) => {
+  const d = document.createElement('div');
+  d.className = 'swatch' + (idx === 0 ? ' active' : '');
+  d.style.background = '#' + p.hex.toString(16).padStart(6, '0');
+  d.title = p.name;
+  d.onclick = () => {
+    document.querySelectorAll('.swatch').forEach(s => s.classList.remove('active'));
+    d.classList.add('active');
+    hero.paintMat.color.setHex(p.hex);
+  };
+  swatchWrap.appendChild(d);
+});
+
+const btnCam = document.getElementById('btnCam');
+const btnDoors = document.getElementById('btnDoors');
+const btnWing = document.getElementById('btnWing');
+const btnMode = document.getElementById('btnMode');
+const garagePanel = document.getElementById('garagePanel');
+const raceHud = document.getElementById('raceHud');
+const cdEl = document.getElementById('countdown');
+
+function cycleCam(targetMode = null) {
+  camMode = targetMode !== null ? targetMode : (camMode + 1) % 3;
+  const labels = ['CAM: CHASE [C]', 'CAM: COCKPIT [C]', 'CAM: ORBIT [C]'];
+  btnCam.textContent = labels[camMode];
+  orbit.enabled = (camMode === 2 || mode === 'garage' && camMode !== 1);
+}
+btnCam.onclick = () => cycleCam();
+document.getElementById('btnCockpitCam').onclick = () => cycleCam(1);
+btnDoors.onclick = () => { doorsOpen = !doorsOpen; btnDoors.classList.toggle('active', doorsOpen); };
+btnWing.onclick = () => { wingDeployed = !wingDeployed; btnWing.classList.toggle('active', wingDeployed); };
+
+const revBtn = document.getElementById('btnRev');
+revBtn.onpointerdown = () => { engineAudio.init(); holdingRev = true; };
+window.onpointerup = () => { holdingRev = false; };
+
+function toggleRace(startRace) {
+  engineAudio.init();
+  mode = startRace ? 'race' : 'garage';
+  garagePanel.style.display = startRace ? 'none' : 'flex';
+  raceHud.style.display = startRace ? 'block' : 'none';
+  btnMode.textContent = startRace ? 'RACE MODE' : 'GARAGE';
+  if (startRace) {
+    carT = 0.0; carLane = 0.0; speedMph = 0; raceTime = 0; laps = 1; countdownT = 2.6;
+    doorsOpen = false; btnDoors.classList.remove('active');
+    if (camMode === 2) cycleCam(0);
+    aiCars.forEach((a, i) => { a.t = (0.015 + i * 0.012) % 1; });
+  } else {
+    carT = 0.0; carLane = 0.0; speedMph = 0; syncHeroPose(0);
+    cycleCam(2);
+    orbit.target.set(hero.root.position.x, hero.root.position.y + 0.7, hero.root.position.z);
+  }
+}
+document.getElementById('btnStartRace').onclick = () => toggleRace(true);
+btnMode.onclick = () => toggleRace(mode === 'garage');
+
+window.addEventListener('keydown', e => {
+  keys[e.code] = true;
+  if (e.code === 'KeyC') cycleCam();
+  if (e.code === 'KeyO') { doorsOpen = !doorsOpen; btnDoors.classList.toggle('active', doorsOpen); }
+  if (e.code === 'KeyF') { wingDeployed = !wingDeployed; btnWing.classList.toggle('active', wingDeployed); }
+});
+window.addEventListener('keyup', e => { keys[e.code] = false; });
+
+const mmCanvas = document.getElementById('minimap');
+const mmCtx = mmCanvas.getContext('2d');
+function drawMinimap() {
+  mmCtx.clearRect(0, 0, 150, 150);
+  mmCtx.strokeStyle = 'rgba(255,255,255,0.28)'; mmCtx.lineWidth = 4; mmCtx.beginPath();
+  for (let i = 0; i <= 80; i++) {
+    const p = circuit.getPointAt((i % 80) / 80);
+    const x = 18 + (p.x + 30) * 0.34, y = 122 + (p.z - 60) * 0.30;
+    if (i === 0) mmCtx.moveTo(x, y); else mmCtx.lineTo(x, y);
+  }
+  mmCtx.closePath(); mmCtx.stroke();
+  for (const a of aiCars) {
+    const p = a.car.root.position;
+    mmCtx.fillStyle = '#ff4f7a'; mmCtx.beginPath();
+    mmCtx.arc(18 + (p.x + 30) * 0.34, 122 + (p.z - 60) * 0.30, 3.2, 0, Math.PI * 2); mmCtx.fill();
+  }
+  const hp = hero.root.position;
+  mmCtx.fillStyle = '#b7ff3c'; mmCtx.beginPath();
+  mmCtx.arc(18 + (hp.x + 30) * 0.34, 122 + (hp.z - 60) * 0.30, 4.5, 0, Math.PI * 2); mmCtx.fill();
+}
+
+// --- Main Loop ---
+const clock = new THREE.Clock();
+let backfireTimer = 0;
+function animate() {
+  requestAnimationFrame(animate);
+  const dt = Math.min(clock.getDelta(), 0.05);
+  fwRing.rotation.z += dt * 0.35;
+
+  // Butterfly doors & active aero wing animation
+  doorAnim += ((doorsOpen ? 1 : 0) - doorAnim) * Math.min(1, dt * 6.5);
+  hero.doorLPivot.rotation.set(-doorAnim * 0.42, -doorAnim * 0.48, -doorAnim * 0.72);
+  hero.doorRPivot.rotation.set(-doorAnim * 0.42, doorAnim * 0.48, doorAnim * 0.72);
+
+  const braking = Boolean(keys['Space'] || keys['KeyS'] || keys['ArrowDown']);
+  const targetWing = (wingDeployed || speedMph > 85 || braking) ? 1 : 0;
+  wingAnim += (targetWing - wingAnim) * Math.min(1, dt * 7);
+  hero.wingPivot.position.y = 0.92 + wingAnim * 0.14;
+  hero.wingPivot.rotation.x = braking && speedMph > 25 ? 0.42 : wingAnim * 0.08;
+  hero.tailMat.emissiveIntensity = braking ? 7.5 : 2.6;
+
+  // Brake rotor glow under heavy braking
+  for (const rm of hero.rotorMats) {
+    const tgtGlow = braking && speedMph > 40 ? 1.8 : 0.0;
+    rm.emissiveIntensity += (tgtGlow - rm.emissiveIntensity) * Math.min(1, dt * 6);
+  }
+
+  let pitchTarget = 0, rollTarget = 0, rpmNorm = 0.15, gearTxt = 'N';
+
+  if (mode === 'garage') {
+    revRpm += ((holdingRev ? 0.94 : 0.15) - revRpm) * Math.min(1, dt * (holdingRev ? 5.5 : 3.5));
+    rpmNorm = revRpm;
+    engineAudio.update(revRpm, holdingRev);
+    hero.suspGroup.rotation.z = holdingRev ? Math.sin(performance.now() * 0.04) * 0.008 : 0;
+    if (holdingRev && revRpm > 0.88) backfireTimer = 0.08;
+    updateDashDisplay(0, rpmNorm, holdingRev ? '1' : 'N');
+
+    if (camMode === 1) {
+      const worldHead = new THREE.Vector3(-0.36, 0.96, 0.08).applyMatrix4(hero.root.matrixWorld);
+      const lookFwd = new THREE.Vector3(-0.36, 0.86, -5.0).applyMatrix4(hero.root.matrixWorld);
+      camera.position.lerp(worldHead, 0.25); camera.lookAt(lookFwd);
+    } else {
+      orbit.target.lerp(new THREE.Vector3(hero.root.position.x, hero.root.position.y + 0.65, hero.root.position.z), 0.1);
+      orbit.update();
+    }
+  } else {
+    if (countdownT > 0) {
+      countdownT -= dt;
+      cdEl.style.display = 'block';
+      cdEl.textContent = countdownT > 1.6 ? '3' : countdownT > 0.8 ? '2' : countdownT > 0.15 ? '1' : 'GO!';
+    } else {
+      cdEl.style.display = 'none';
+      raceTime += dt;
+      const gas = Boolean(keys['KeyW'] || keys['ArrowUp']);
+      const boost = Boolean(keys['ShiftLeft'] || keys['ShiftRight']);
+      const steerIn = (keys['KeyA'] || keys['ArrowLeft'] ? 1 : 0) - (keys['KeyD'] || keys['ArrowRight'] ? 1 : 0);
+
+      const topSpd = boost ? 226 : 204;
+      if (gas) speedMph = Math.min(topSpd, speedMph + (boost ? 74 : 52) * dt);
+      else if (braking) speedMph = Math.max(0, speedMph - 98 * dt);
+      else speedMph = Math.max(0, speedMph - 22 * dt);
+
+      steerAngle += (steerIn * 0.42 - steerAngle) * Math.min(1, dt * 10);
+      carLane = THREE.MathUtils.clamp(carLane - steerAngle * (speedMph * 0.14) * dt, -ROAD_W * 0.40, ROAD_W * 0.40);
+
+      const prevT = carT;
+      carT = (carT + (speedMph * 0.00046) * dt) % 1;
+      if (carT < prevT) laps = Math.min(2, laps + 1);
+      syncHeroPose(carT);
+
+      // Suspension pitch & corner body roll
+      pitchTarget = gas ? 0.025 : braking && speedMph > 10 ? -0.042 : 0;
+      rollTarget = steerAngle * (speedMph / 215) * 0.11;
+      hero.suspGroup.rotation.x += (pitchTarget - hero.suspGroup.rotation.x) * Math.min(1, dt * 8);
+      hero.suspGroup.rotation.z += (rollTarget - hero.suspGroup.rotation.z) * Math.min(1, dt * 8);
+
+      // Gear & RPM calculation
+      const gearNum = Math.min(7, Math.max(1, Math.floor(speedMph / 31) + 1));
+      if (gearNum > lastGear) { backfireTimer = 0.14; engineAudio.shiftPop(); }
+      lastGear = gearNum;
+      gearTxt = speedMph < 2 ? 'N' : String(gearNum);
+      rpmNorm = speedMph < 2 ? 0.16 : 0.30 + ((speedMph % 31) / 31) * 0.68;
+      engineAudio.update(rpmNorm, true);
+    }
+
+    // Wheel spin & steering sync (Steering wheel matches front tires!)
+    wheelSpin += speedMph * 0.12 * dt;
+    hero.steerWheelPivot.rotation.z = steerAngle * 2.2;
+    for (const w of hero.wheels) {
+      if (w.front) w.steerNode.rotation.y = steerAngle;
+      w.spinNode.rotation.x = -wheelSpin;
+    }
+
+    // AI Opponent motion
+    let ahead = 0;
+    for (const a of aiCars) {
+      if (countdownT <= 0) a.t = (a.t + a.speed * dt) % 1;
+      const p = circuit.getPointAt(a.t);
+      const tan = circuit.getTangentAt(a.t).normalize();
+      const right = new THREE.Vector3().crossVectors(tan, up).normalize();
+      a.car.root.position.copy(p).addScaledVector(right, a.lane);
+      a.car.root.lookAt(p.clone().add(tan).addScaledVector(right, a.lane));
+      for (const w of a.car.wheels) w.spinNode.rotation.x -= dt * 28;
+      if (a.t > carT) ahead++;
+    }
+
+    // HUD & Dashboard Updates
+    updateDashDisplay(speedMph, rpmNorm, gearTxt);
+    document.getElementById('hudMph').textContent = Math.round(speedMph);
+    document.getElementById('hudGear').textContent = gearTxt;
+    document.getElementById('hudRpm').style.width = `${Math.round(rpmNorm * 100)}%`;
+    document.getElementById('hudPos').textContent = `${ahead + 1} / 6`;
+    document.getElementById('hudLap').textContent = `${laps} / 2`;
+    const mins = String(Math.floor(raceTime / 60)).padStart(2, '0');
+    const secs = (raceTime % 60).toFixed(3).padStart(6, '0');
+    document.getElementById('hudTime').textContent = `${mins}:${secs}`;
+    drawMinimap();
+
+    // Cameras
+    if (camMode === 1) {
+      const worldHead = new THREE.Vector3(-0.36, 0.96, 0.08).applyMatrix4(hero.root.matrixWorld);
+      const lookFwd = new THREE.Vector3(-0.36, 0.85, -14.0).applyMatrix4(hero.root.matrixWorld);
+      camera.position.copy(worldHead); camera.lookAt(lookFwd);
+    } else if (camMode === 0) {
+      const chasePos = new THREE.Vector3(0, 2.25, 5.4).applyMatrix4(hero.root.matrixWorld);
+      const lookPos = new THREE.Vector3(0, 0.85, -8.0).applyMatrix4(hero.root.matrixWorld);
+      camera.position.lerp(chasePos, Math.min(1, dt * 8));
+      camera.lookAt(lookPos);
+    } else {
+      orbit.target.lerp(hero.root.position.clone().add(new THREE.Vector3(0, 0.7, 0)), 0.15);
+      orbit.update();
+    }
+  }
+
+  // Exhaust backfire flash decay
+  if (backfireTimer > 0) {
+    backfireTimer -= dt;
+    hero.flameMat.opacity = Math.min(0.95, backfireTimer * 9);
+    hero.flame.scale.setScalar(0.8 + Math.random() * 0.5);
+  } else {
+    hero.flameMat.opacity = 0.0;
+  }
+
+  renderer.render(scene, camera);
+}
+animate();
+
+window.addEventListener('resize', () => {
+  camera.aspect = window.innerWidth / window.innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(window.innerWidth, window.innerHeight);
+});
+</script>
+</body>
+</html>
