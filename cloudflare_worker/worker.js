@@ -417,8 +417,7 @@ function buildAgentRoster(role, env, isVip = false, dynamicOrFreeModels = []) {
     pushPool("orca", orcaKeys, "orca-hy4-preview", ORCA_URL, "tencent/hy4-preview-free", 8500, null, true);
     pushPool("orca", orcaKeys, "orca-deepseek-v4.1", ORCA_URL, "deepseek/deepseek-v4.1-flash-free", 8500, null, true);
     pushPool("orca", orcaKeys, "orca-glm-5.3", ORCA_URL, "z-ai/glm-5.3-flash-free", 8500, null, true);
-    pushPool("sandbase", sandKeys, "sandbase-dsv4.1-flash", SANDBASE_URL, "deepseek/deepseek-v4.1-flash", 9500, null, true);
-    pushPool("sandbase", sandKeys, "sandbase-glm-5.3-flash", SANDBASE_URL, "z-ai/glm-5.3-flash", 9500, null, true);
+    pushPool("sandbase", sandKeys, "sandbase-dsv4.1-free", SANDBASE_URL, "deepseek/deepseek-v4.1-flash:free", 9500, null, true);
     pushNewZeroCostPools(false);
     appendClawLabsFreePool();
     pushPool("oc_standby", ocKeys, "oc-big-pickle", OC_URL, "big-pickle", 7500);
@@ -435,6 +434,7 @@ function buildAgentRoster(role, env, isVip = false, dynamicOrFreeModels = []) {
     pushPool("tr", trKeys, "tr-deepseek-v4.1-flash", TR_URL, "deepseek-v4.1-flash-free", 9000, null, true);
     pushPool("tr", trKeys, "tr-glm-5.3-flash", TR_URL, "glm-5.3-flash-free", 9000, null, true);
     pushPool("or", orKeys, "or-nemotron-550b", OR_URL, "nvidia/nemotron-3-ultra-550b-a55b:free", 9500, null, true);
+    pushPool("nv_guest", guestNvKeys, "guest-kimi-k3.1-pro", NV_URL, "moonshotai/kimi-k3.1-pro", 12000, { reasoning_effort: "low" }, true);
     pushPool("nv_guest", guestNvKeys, "guest-nemotron-550b", NV_URL, "nvidia/nemotron-3-ultra-550b-a55b", 9500);
     pushPool("rw", rwKeys, "rw-gemma4-26b", RW_URL, "gemma-4-26b-a4b-it-chimerax:free", 8000);
     pushPool("or", orKeys, "or-muse-ember-1.1", OR_URL, "meta/muse-ember-1.1:free", 9000, null, true);
@@ -459,8 +459,7 @@ function buildAgentRoster(role, env, isVip = false, dynamicOrFreeModels = []) {
     pushPool("orca", orcaKeys, "orca-hy4-preview", ORCA_URL, "tencent/hy4-preview-free", 8500, null, true);
     pushPool("orca", orcaKeys, "orca-deepseek-v4.1", ORCA_URL, "deepseek/deepseek-v4.1-flash-free", 8500, null, true);
     pushPool("orca", orcaKeys, "orca-glm-5.3", ORCA_URL, "z-ai/glm-5.3-flash-free", 8500, null, true);
-    pushPool("sandbase", sandKeys, "sandbase-dsv4.1-flash", SANDBASE_URL, "deepseek/deepseek-v4.1-flash", 9500, null, true);
-    pushPool("sandbase", sandKeys, "sandbase-glm-5.3-flash", SANDBASE_URL, "z-ai/glm-5.3-flash", 9500, null, true);
+    pushPool("sandbase", sandKeys, "sandbase-dsv4.1-free", SANDBASE_URL, "deepseek/deepseek-v4.1-flash:free", 9500, null, true);
     pushNewZeroCostPools(false);
     appendClawLabsFreePool();
     pushPool("oc_standby", ocKeys, "oc-big-pickle", OC_URL, "big-pickle", 7500);
@@ -478,10 +477,8 @@ function buildAgentRoster(role, env, isVip = false, dynamicOrFreeModels = []) {
   // VIP Tier: 0-Credit-Burn Lock enabled — CanTrust (Opus/Sonnet/Haiku) NEVER burned unless explicitly requested!
   const ctPaidKeys = ctKeys.slice(0, 3);
   if (role === "CLAUDE_EXPLICIT") {
-    pushPool("sandbase", sandKeys, "sandbase-gpt-6.2-astra", SANDBASE_URL, "openai/gpt-6.2-astra", 14000, null, true);
-    pushPool("sandbase", sandKeys, "sandbase-fable-5.2", SANDBASE_URL, "anthropic/claude-fable-5.2", 14000, null, true);
-    pushPool("sandbase", sandKeys, "sandbase-kimi-k3.1-pro", SANDBASE_URL, "moonshotai/kimi-k3.1-pro", 13000, null, true);
-    pushPool("sandbase", sandKeys, "sandbase-gemini-4-neon", SANDBASE_URL, "google/gemini-4-neon", 11000, null, true);
+    pushPool("nv", nvKeys, "nv-kimi-k3.1-pro", NV_URL, "moonshotai/kimi-k3.1-pro", 14000, { reasoning_effort: "low" }, true);
+    pushPool("sandbase", sandKeys, "sandbase-dsv4.1-free", SANDBASE_URL, "deepseek/deepseek-v4.1-flash:free", 10500, null, true);
     pushPool("ct_paid", ctPaidKeys, "claude-opus-5.5", CT_URL, "anthropic/claude-opus-5.5", 14000, null, true);
     pushPool("ct_paid", ctPaidKeys, "claude-sonnet-5.5", CT_URL, "anthropic/claude-sonnet-5.5", 12000, null, true);
     pushPool("ct_paid", ctPaidKeys, "gpt-6.1-sol", CT_URL, "openai/gpt-6.1-sol", 11000, null, true);
@@ -490,10 +487,9 @@ function buildAgentRoster(role, env, isVip = false, dynamicOrFreeModels = []) {
   } else if (role === "CODE_ARCHITECT") {
     pushPool("gq", gqKeys, "groq-120b", GQ_URL, "openai/gpt-oss-120b", 9500);
     pushPool("or", orKeys, "or-nemotron-550b", OR_URL, "nvidia/nemotron-3-ultra-550b-a55b:free", 11000, null, true);
+    pushPool("nv", nvKeys, "nv-kimi-k3.1-pro", NV_URL, "moonshotai/kimi-k3.1-pro", 13000, { reasoning_effort: "low" }, true);
     pushPool("gq", gqKeys, "groq-qwen38-27b", GQ_URL, "qwen/qwen3.8-27b", 8500);
-    pushPool("sandbase", sandKeys, "sandbase-dsv4.1-flash", SANDBASE_URL, "deepseek/deepseek-v4.1-flash", 10500, null, true);
-    pushPool("sandbase", sandKeys, "sandbase-kimi-k3.1-pro", SANDBASE_URL, "moonshotai/kimi-k3.1-pro", 12000, null, true);
-    pushPool("sandbase", sandKeys, "sandbase-glm-5.3-flash", SANDBASE_URL, "z-ai/glm-5.3-flash", 10500, null, true);
+    pushPool("sandbase", sandKeys, "sandbase-dsv4.1-free", SANDBASE_URL, "deepseek/deepseek-v4.1-flash:free", 10500, null, true);
     pushPool("tr", trKeys, "tr-deepseek-v4.1-flash", TR_URL, "deepseek-v4.1-flash-free", 10000, null, true);
     pushPool("tr", trKeys, "tr-glm-5.3-flash", TR_URL, "glm-5.3-flash-free", 10000, null, true);
     pushPool("tr", trKeys, "tr-glm-5.2", TR_URL, "glm-5.2-free", 10500, null, true);
@@ -524,9 +520,8 @@ function buildAgentRoster(role, env, isVip = false, dynamicOrFreeModels = []) {
   } else if (role === "DEEP_ANALYST") {
     pushPool("gq", gqKeys, "groq-120b", GQ_URL, "openai/gpt-oss-120b", 9500);
     pushPool("or", orKeys, "or-nemotron-550b", OR_URL, "nvidia/nemotron-3-ultra-550b-a55b:free", 11000, null, true);
-    pushPool("sandbase", sandKeys, "sandbase-kimi-k3.1-pro", SANDBASE_URL, "moonshotai/kimi-k3.1-pro", 12000, null, true);
-    pushPool("sandbase", sandKeys, "sandbase-dsv4.1-flash", SANDBASE_URL, "deepseek/deepseek-v4.1-flash", 10500, null, true);
-    pushPool("sandbase", sandKeys, "sandbase-gemini-4-neon", SANDBASE_URL, "google/gemini-4-neon", 10500, null, true);
+    pushPool("nv", nvKeys, "nv-kimi-k3.1-pro", NV_URL, "moonshotai/kimi-k3.1-pro", 13000, { reasoning_effort: "low" }, true);
+    pushPool("sandbase", sandKeys, "sandbase-dsv4.1-free", SANDBASE_URL, "deepseek/deepseek-v4.1-flash:free", 10500, null, true);
     pushPool("tr", trKeys, "tr-deepseek-v4.1-flash", TR_URL, "deepseek-v4.1-flash-free", 10000, null, true);
     pushPool("tr", trKeys, "tr-glm-5.3-flash", TR_URL, "glm-5.3-flash-free", 10000, null, true);
     pushPool("tr", trKeys, "tr-glm-5.2", TR_URL, "glm-5.2-free", 10500, null, true);
@@ -573,8 +568,7 @@ function buildAgentRoster(role, env, isVip = false, dynamicOrFreeModels = []) {
     pushPool("tr", trKeys, "tr-grok-4.20-fast", TR_URL, "grok-4.20-fast", 9500, null, true);
     pushPool("xkiro", xkiroKeys, "xkiro-qwen38-omni", XKIRO_URL, "qwen/qwen3.8-omni-flash:free", 11000, null, true);
     pushPool("bf16", bf16Keys, "bf16-qwen4-uncensored", BF16_URL, "qwen/qwen4-35b-a3b-uncensored", 9000, null, true);
-    pushPool("sandbase", sandKeys, "sandbase-dsv4.1-flash", SANDBASE_URL, "deepseek/deepseek-v4.1-flash", 9500, null, true);
-    pushPool("sandbase", sandKeys, "sandbase-glm-5.3-flash", SANDBASE_URL, "z-ai/glm-5.3-flash", 9500, null, true);
+    pushPool("sandbase", sandKeys, "sandbase-dsv4.1-free", SANDBASE_URL, "deepseek/deepseek-v4.1-flash:free", 9500, null, true);
   } else {
     // Casual VIP Chat: strictly 0-credit-burn fluent Turkish vaults first!
     pushPool("gq", gqKeys, "groq-120b", GQ_URL, "openai/gpt-oss-120b", 7500);
@@ -582,8 +576,7 @@ function buildAgentRoster(role, env, isVip = false, dynamicOrFreeModels = []) {
     pushPool("gm", gmKeys, "gemini-3.6-flash", GM_URL, "gemini-3.6-flash", 8000, null, true);
     pushPool("sb", sbKeys, "samba-gemma-4-31b", SB_URL, "gemma-4-31B-it", 8500);
     pushPool("gq", gqKeys, "groq-qwen38-27b", GQ_URL, "qwen/qwen3.8-27b", 7000);
-    pushPool("sandbase", sandKeys, "sandbase-dsv4.1-flash", SANDBASE_URL, "deepseek/deepseek-v4.1-flash", 9000, null, true);
-    pushPool("sandbase", sandKeys, "sandbase-glm-5.3-flash", SANDBASE_URL, "z-ai/glm-5.3-flash", 9000, null, true);
+    pushPool("sandbase", sandKeys, "sandbase-dsv4.1-free", SANDBASE_URL, "deepseek/deepseek-v4.1-flash:free", 9000, null, true);
     pushPool("tr", trKeys, "tr-deepseek-v4.1-flash", TR_URL, "deepseek-v4.1-flash-free", 8500, null, true);
     pushPool("tr", trKeys, "tr-glm-5.3-flash", TR_URL, "glm-5.3-flash-free", 8500, null, true);
     pushPool("or", orKeys, "or-nemotron-550b", OR_URL, "nvidia/nemotron-3-ultra-550b-a55b:free", 9500, null, true);
@@ -848,12 +841,12 @@ export default {
             ? "Groq 120B -> 4x OR 550B -> Qwen 27B -> Sandbase (DSv4.1 + Kimi K3.1 + GLM 5.3) -> TokenReply -> Gemini 3.6/3.5 -> Agnes/Naga/Kilo/xKiro/BF16 -> Cerebras/Mistral/ClawLabs -> Pollinations"
             : "Groq 120B -> Gemini 3.1/3.6 -> 2x Gemma 4 -> Sandbase (DSv4.1 + GLM 5.3) -> TokenReply -> 4x OR 550B -> Agnes/Naga/Kilo/xKiro -> Cerebras/Mistral/ClawLabs -> Pollinations",
           vaults: [
-            { id: "sandbase", name: "Sandbase AI (GPT-6.2-Astra + Fable-5.2 + Kimi-K3.1 + DSv4.1 + GLM-5.3)", keys: sandKeys.length, limit: "Aktif VIP 3D/Kod + Ücretsiz Flash Havuzu", tier: "vip" },
+            { id: "sandbase", name: "Sandbase AI (Sadece 0-Kredi deepseek-v4.1-flash:free)", keys: sandKeys.length, limit: "0 TL (:free kilitli — kredi yakmaz)", tier: "free" },
             { id: "cantrust", name: "CanTrust (Claude/DeepSeek)", keys: ctKeys.length, limit: "3x VIP (3D + 'opus/claude ile' + Ekip)", tier: "vip" },
             { id: "openrouter", name: "OpenRouter (550B + Muse + ClawLabs Auto)", keys: orKeys.length, limit: `${orKeys.length * 50} ücretsiz istek/gün`, tier: "free" },
             { id: "groq", name: "Groq (Qwen 27B + 120B + Whisper)", keys: gqKeys.length, limit: `~${(gqKeys.length * 14400).toLocaleString("en-US")} istek/gün (0.2s)`, tier: "free" },
-            { id: "nvidia_vip", name: "NVIDIA NIM VIP (1T/550B/120B VL)", keys: nvKeys.length, limit: "VIP yüksek kota", tier: "vip" },
-            { id: "nvidia_guest", name: "NVIDIA NIM Misafir (550B/1T)", keys: guestNvKeys.length, limit: "İzole ücretsiz kasa", tier: "free" },
+            { id: "nvidia_vip", name: "NVIDIA NIM VIP (Kimi K3.1 Pro + 1T + 550B + 120B VL)", keys: nvKeys.length, limit: "Ücretsiz geliştirici kotası (Kimi K3.1 Pro aktif)", tier: "vip" },
+            { id: "nvidia_guest", name: "NVIDIA NIM Misafir (Kimi K3.1 Pro + 550B + 1T)", keys: guestNvKeys.length, limit: "İzole ücretsiz kasa", tier: "free" },
             { id: "electronhub", name: "ElectronHub (GPT-4.1/4o + FLUX Görsel)", keys: ehKeys.length, limit: `${ehKeys.length} anahtar rotasyon`, tier: "free" },
             { id: "routeway", name: "Routeway (Gemma 4 26B)", keys: rwKeys.length, limit: `${rwKeys.length * 200} istek/gün`, tier: "free" },
             { id: "cf_ai", name: "Cloudflare Workers AI (FLUX.1 + SDXL + Llama 70B)", keys: env.AI ? 1 : 0, limit: "10.000 nöron/gün (FLUX.1 + SDXL + Llama 70B)", tier: "free" },
@@ -991,9 +984,9 @@ export default {
           vip_lock_enabled: Boolean(String(env.AEGIS_VIP_KEY || "").trim()),
           caller_tier: tier,
           agents: {
-            CLAUDE_EXPLICIT: "sandbase-gpt-6.2-astra -> sandbase-fable-5.2 -> sandbase-kimi-k3.1-pro -> 3x claude-opus-5.5 -> 3x claude-sonnet-5.5 -> 3x gpt-6.1-sol",
-            CODE_ARCHITECT: "groq-120b -> 4x or-nemotron-550b -> groq-qwen38-27b -> sandbase-dsv4.1/kimi-k3.1/glm-5.3 -> tr-dsv4.1/glm-5.3 -> gemini -> xkiro/kilo/naga/agnes -> cerebras/mistral -> clawlabs -> pollinations",
-            DEEP_ANALYST: "groq-120b -> 4x or-nemotron-550b -> sandbase-kimi-k3.1/dsv4.1/gemini-4-neon -> tr-dsv4.1/glm-5.3 -> gemini -> xkiro/kilo/naga/agnes -> cerebras/mistral -> clawlabs -> pollinations",
+            CLAUDE_EXPLICIT: "nv-kimi-k3.1-pro (FREE NIM) -> sandbase-dsv4.1-free -> 3x claude-opus-5.5 -> 3x claude-sonnet-5.5 -> 3x gpt-6.1-sol",
+            CODE_ARCHITECT: "groq-120b -> 4x or-nemotron-550b -> nv-kimi-k3.1-pro -> groq-qwen38-27b -> sandbase-dsv4.1-free -> tr-dsv4.1/glm-5.3 -> gemini -> xkiro/kilo/naga/agnes -> cerebras/mistral -> clawlabs -> pollinations",
+            DEEP_ANALYST: "groq-120b -> 4x or-nemotron-550b -> nv-kimi-k3.1-pro -> sandbase-dsv4.1-free -> tr-dsv4.1/glm-5.3 -> gemini -> xkiro/kilo/naga/agnes -> cerebras/mistral -> clawlabs -> pollinations",
             VOID_STRIKER: "groq-120b -> rw-gemma4-26b-darksoul -> groq-qwen38-27b -> tr-dsv4.1/glm5.3 -> agnes/naga/kilo/xkiro -> bf16-qwen4 -> clawlabs",
             FREE_CHAT: "groq-qwen38-27b -> rw-gemma4-26b -> samba-gemma-4-31b -> agnes -> naga -> kilo -> tr-dsv4.1/glm5.3 -> xkiro -> bf16 (VIP) -> clawlabs",
             FAST_CONVERSATIONALIST: "groq-120b (0.5s) -> gemini-3.1 (0.7s) -> gemini-3.6 -> 2x samba -> tr-deepseek-v4.1 + tr-glm-5.3 -> agnes -> naga -> kilo -> xkiro -> cerebras/mistral",
@@ -1365,8 +1358,8 @@ export default {
         const gmKeys = splitKeys(env.GEMINI_API_KEY);
         const sbApiKeys = splitKeys(env.SANDBASE_API_KEY);
         const squadArch = [
-          ...(sbApiKeys[0] ? [{ vault: "sq_sb_astra", name: "sandbase-gpt-6.2-astra", url: "https://api.sandbase.ai/v1/chat/completions", key: sbApiKeys[0], model: "openai/gpt-6.2-astra", timeoutMs: 12000 }] : []),
-          ...(sbApiKeys[0] ? [{ vault: "sq_sb_fable", name: "sandbase-fable-5.2", url: "https://api.sandbase.ai/v1/chat/completions", key: sbApiKeys[0], model: "anthropic/claude-fable-5.2", timeoutMs: 12000 }] : []),
+          ...(nvKeys[0] ? [{ vault: "sq_nv_kimi", name: "nv-kimi-k3.1-pro", url: "https://integrate.api.nvidia.com/v1/chat/completions", key: nvKeys[0], model: "moonshotai/kimi-k3.1-pro", timeoutMs: 13000, extraBody: { reasoning_effort: "low" } }] : []),
+          ...(sbApiKeys[0] ? [{ vault: "sq_sb_free", name: "sandbase-dsv4.1-free", url: "https://api.sandbase.ai/v1/chat/completions", key: sbApiKeys[0], model: "deepseek/deepseek-v4.1-flash:free", timeoutMs: 11000 }] : []),
           ...(ctKeys[0] ? [{ vault: "sq_opus", name: "claude-opus-5.5#1", url: "https://api.cantrustai.xyz/v1/chat/completions", key: ctKeys[0], model: "anthropic/claude-opus-5.5", timeoutMs: 11000 }] : []),
           ...(ctKeys[1] ? [{ vault: "sq_opus_2", name: "claude-opus-5.5#2", url: "https://api.cantrustai.xyz/v1/chat/completions", key: ctKeys[1], model: "anthropic/claude-opus-5.5", timeoutMs: 11000 }] : []),
           ...(ctKeys[0] ? [{ vault: "sq_sonnet", name: "claude-sonnet-5.5#1", url: "https://api.cantrustai.xyz/v1/chat/completions", key: ctKeys[0], model: "anthropic/claude-sonnet-5.5", timeoutMs: 10000 }] : []),

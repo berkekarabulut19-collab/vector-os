@@ -221,35 +221,29 @@ class JarvisBrain:
                 self._remember("assistant", direct)
                 return {"reply": direct, "tools": tool_logs, "client_actions": client_actions, "mode": "action"}
 
-        # 2. SMART AUTO-ROUTER (Zero manual model picking + Zero-limit multi-cloud failover!)
-        # Priority: Sandbase AI (Kimi K3.1 Pro / GPT-6.2-Astra / DSv4.1) -> Groq -> OpenRouter -> Custom -> Cloud Race -> Ollama
+        # 2. SMART AUTO-ROUTER (Zero-Credit-Burn: Sandbase ONLY uses :free model!)
         if provider in ("auto", "sandbase") and cfg.get("sandbase_api_key"):
-            sb_models = (
-                ["moonshotai/kimi-k3.1-pro", "openai/gpt-6.2-astra", "deepseek/deepseek-v4.1-flash"]
-                if is_code_task or len(text) > 120
-                else ["deepseek/deepseek-v4.1-flash", "moonshotai/kimi-k3.1-pro", "z-ai/glm-5.3-flash"]
-            )
-            for sb_model in sb_models:
-                try:
-                    raw = await self._run_openai_compat(
-                        url="https://api.sandbase.ai/v1/chat/completions",
-                        api_key=cfg["sandbase_api_key"],
-                        model=sb_model,
-                        cfg=cfg,
-                        user_text=text,
-                        tool_logs=tool_logs,
-                        client_actions=client_actions,
-                        on_tool_event=on_tool_event,
-                        use_tools=not is_code_task,
-                    )
-                    reply = await self._execute_inline_actions(_clean_provider_artifacts(raw), tool_logs, client_actions, on_tool_event)
-                    if is_code_task:
-                        reply = await self._maybe_autosave_code(text, reply, tool_logs, on_tool_event)
-                    self._remember("user", text)
-                    self._remember("assistant", reply)
-                    return {"reply": reply, "tools": tool_logs, "client_actions": client_actions, "mode": f"auto:sandbase:{sb_model.split('/')[-1]}"}
-                except Exception as exc:
-                    tool_logs.append({"tool": f"sandbase_{sb_model.split('/')[-1]}_fallback", "result": {"warning": str(exc)[:140]}})
+            sb_model = "deepseek/deepseek-v4.1-flash:free"
+            try:
+                raw = await self._run_openai_compat(
+                    url="https://api.sandbase.ai/v1/chat/completions",
+                    api_key=cfg["sandbase_api_key"],
+                    model=sb_model,
+                    cfg=cfg,
+                    user_text=text,
+                    tool_logs=tool_logs,
+                    client_actions=client_actions,
+                    on_tool_event=on_tool_event,
+                    use_tools=not is_code_task,
+                )
+                reply = await self._execute_inline_actions(_clean_provider_artifacts(raw), tool_logs, client_actions, on_tool_event)
+                if is_code_task:
+                    reply = await self._maybe_autosave_code(text, reply, tool_logs, on_tool_event)
+                self._remember("user", text)
+                self._remember("assistant", reply)
+                return {"reply": reply, "tools": tool_logs, "client_actions": client_actions, "mode": "auto:sandbase:dsv4.1-free"}
+            except Exception as exc:
+                tool_logs.append({"tool": "sandbase_free_fallback", "result": {"warning": str(exc)[:140]}})
 
         if provider in ("auto", "groq") and cfg.get("groq_api_key"):
             try:

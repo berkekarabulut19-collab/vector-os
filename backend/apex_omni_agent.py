@@ -189,37 +189,32 @@ def _call_super_brain(messages: list[dict[str, str]], model_id: str = "vector-ap
     cfg = load_config()
     sb_key = str(cfg.get("sandbase_api_key") or "").strip()
     if sb_key:
-        sb_chain = (
-            ("openai/gpt-6.2-astra", "anthropic/claude-fable-5.2", "moonshotai/kimi-k3.1-pro")
-            if model_id in ("vector-apex-3d", "vector-apex-max", "vector-apex-omni")
-            else ("moonshotai/kimi-k3.1-pro", "deepseek/deepseek-v4.1-flash", "openai/gpt-6.2-astra")
+        # Strictly zero-credit :free Sandbase model only (never burns paid credit)
+        sb_payload = json.dumps({
+            "model": "deepseek/deepseek-v4.1-flash:free",
+            "messages": messages,
+            "temperature": temperature,
+            "max_tokens": 12000,
+        }).encode("utf-8")
+        sb_req = urllib.request.Request(
+            "https://api.sandbase.ai/v1/chat/completions",
+            data=sb_payload,
+            headers={
+                "Content-Type": "application/json",
+                "Authorization": f"Bearer {sb_key}",
+                "User-Agent": "VECTOR-APEX-OMNI/24",
+            },
+            method="POST",
         )
-        for sb_mdl in sb_chain:
-            sb_payload = json.dumps({
-                "model": sb_mdl,
-                "messages": messages,
-                "temperature": temperature,
-                "max_tokens": 12000,
-            }).encode("utf-8")
-            sb_req = urllib.request.Request(
-                "https://api.sandbase.ai/v1/chat/completions",
-                data=sb_payload,
-                headers={
-                    "Content-Type": "application/json",
-                    "Authorization": f"Bearer {sb_key}",
-                    "User-Agent": "VECTOR-APEX-OMNI/23",
-                },
-                method="POST",
-            )
-            try:
-                with urllib.request.urlopen(sb_req, timeout=75) as resp:
-                    d = json.loads(resp.read().decode("utf-8"))
-                msg = (d.get("choices") or [{}])[0].get("message") or {}
-                txt = str(msg.get("content") or "").strip()
-                if txt:
-                    return True, txt, f"sandbase:{sb_mdl.split('/')[-1]}"
-            except Exception:
-                continue
+        try:
+            with urllib.request.urlopen(sb_req, timeout=75) as resp:
+                d = json.loads(resp.read().decode("utf-8"))
+            msg = (d.get("choices") or [{}])[0].get("message") or {}
+            txt = str(msg.get("content") or "").strip()
+            if txt:
+                return True, txt, "sandbase:dsv4.1-free"
+        except Exception:
+            pass
 
     url = str(cfg.get("aegis_super_brain_url") or "https://aegis-super-brain.aegis-os-riot.workers.dev").rstrip("/")
     vip = str(cfg.get("aegis_vip_key") or "").strip()
