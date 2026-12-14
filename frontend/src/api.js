@@ -3362,14 +3362,15 @@ export async function runPersistentForgeLoop({ prompt, mode = "html", rounds = 3
 
   const totalRounds = Math.min(Math.max(Number(rounds) || 3, 1), 6);
   const workerUrl = getSuperBrainBaseUrl();
-  const targetModel = tierMode === "flagship" ? "vector-apex-3d" : "vector-apex-code";
+  const targetModel = tierMode === "flagship" || tierMode === "multimodel" ? "vector-apex-3d" : "vector-apex-code";
+  const colabCfg = getColabApiConfig();
 
   const langSpec =
     mode === "py"
       ? {
           exts: ["python", "py"],
           userPrefix: "python script kod yaz:",
-          sys: "Sen VECTOR-APEX baş mekanik ve görsel mühendisisin. Blender 4.x `bpy` ile şeffaf cam ardında gerçek iç detaylar, Armature/keyframe animasyonları, procedural PBR materyaller ve `.glb` dışa aktarma dahil tek parça eksiksiz Python scripti yaz. Sadece tek bir ```python kod bloğu döndür; yarım bırakma veya TODO ekleme.",
+          sys: "Sen VECTOR-APEX baş mekanik ve görsel mühendisisin. Blender 4.x `bpy` ile Subsurf/Bevel eğri karoser, şeffaf cam (`Transmission Weight` + `IOR=1.52`) ardında koltuk ve dönen direksiyon, `Armature`/keyframe animasyonları, Principled BSDF (`Coat Weight`), Z=0 zemin oturtma ve `.glb` Draco dışa aktarma dahil tek parça eksiksiz Python scripti yaz. Sadece tek bir ```python kod bloğu döndür; yarım bırakma veya TODO ekleme.",
         }
       : mode === "gd"
       ? {
@@ -3380,8 +3381,42 @@ export async function runPersistentForgeLoop({ prompt, mode = "html", rounds = 3
       : {
           exts: ["html", "htm"],
           userPrefix: "html javascript kod yaz:",
-          sys: "Sen VECTOR-APEX baş interaktif WebGL/Three.js mimarısın. Tek dosya `index.html` içinde PBR materyaller, dinamik ışık/gölge, akıcı kontroller, kokpit/kamera geçişleri, Web Audio ses efekti ve oyun HUD'ı dahil eksiksiz çalışan tarayıcı deneyimi üret. Sadece tek bir ```html kod bloğu döndür; asla kesme veya placeholder bırakma.",
+          sys: "Sen VECTOR-APEX baş fotogerçekçi WebGL/Three.js mimarısın. Asla düz kutu (Lego) araba/karakter yapma: ExtrudeGeometry/LatheGeometry/CatmullRomCurve3 gövde, HTMLCanvasElement prosedürel PBR dokular (karbon, deri, ıslak asfalt, canlı hız/RPM dijital ekran), RoomEnvironment/PMREM yansıma, EffectComposer + UnrealBloomPass + ACESFilmicToneMapping, şeffaf camlı iç kokpit, eklemli karakter/rakip, C tuşu kamera geçişi, Web Audio motor sesi ve oyun HUD'ı dahil eksiksiz `index.html` yaz. Sadece tek bir ```html kod bloğu döndür.",
         };
+
+  const _forgeCall = async (modelId, msgs, temp, colabRole = "") => {
+    if (colabCfg.url) {
+      const h = await probeColabServer({ url: colabCfg.url, apiKey: colabCfg.apiKey, timeoutMs: 3200 });
+      if (h?.ok) {
+        try {
+          const cr = await fetch(`${colabCfg.url}/v1/chat/completions`, {
+            method: "POST",
+            headers: {
+              "Content-Type": "application/json",
+              ...(colabCfg.apiKey ? { Authorization: `Bearer ${colabCfg.apiKey}` } : {}),
+            },
+            signal,
+            body: JSON.stringify({ model: "vector-apex-colab", role: colabRole, messages: msgs, temperature: temp, max_tokens: 4096 }),
+          });
+          if (cr.ok) {
+            const cd = await cr.json().catch(() => ({}));
+            const cTxt = cd?.choices?.[0]?.message?.content?.replace(/<think>[\s\S]*?<\/think>/gi, "").trim();
+            if (cTxt) return { ok: true, data: { choices: [{ message: { content: cTxt } }], engine: cd?.engine || `colab:${h.model || "GPU"}` }, headerEngine: "" };
+          }
+        } catch (err) {
+          if (err?.name === "AbortError") throw err;
+        }
+      }
+    }
+    const wr = await fetch(workerUrl, {
+      method: "POST",
+      headers: getSuperBrainHeaders(),
+      signal,
+      body: JSON.stringify({ model: modelId, messages: msgs, temperature: temp, chip: "jarvis" }),
+    });
+    const wd = await wr.json().catch(() => ({}));
+    return { ok: wr.ok && wd?.ok !== false, status: wr.status, data: wd, headerEngine: wr.headers.get("X-Aegis-Engine") || "" };
+  };
 
   let currentCode = "";
   let lastEngine = "worker-free";
@@ -3395,55 +3430,89 @@ export async function runPersistentForgeLoop({ prompt, mode = "html", rounds = 3
     const phase = round === 1 ? "generate" : "polish";
     onProgress?.({ round, totalRounds, phase, engine: lastEngine, chars: currentCode.length, code: currentCode });
 
-    let messages;
-    if (round === 1) {
-      messages = [
+    let callOut;
+    if (round === 1 && tierMode === "multimodel") {
+      if (colabCfg.url) {
+        const h = await probeColabServer({ url: colabCfg.url, apiKey: colabCfg.apiKey, timeoutMs: 3200 });
+        if (h?.ok) {
+          try {
+            onProgress?.({ round, totalRounds, phase: "multimodel_colab", engine: "colab-multimodel", chars: 0, code: "" });
+            const mmr = await fetch(`${colabCfg.url}/v1/multimodel/chat`, {
+              method: "POST",
+              headers: {
+                "Content-Type": "application/json",
+                ...(colabCfg.apiKey ? { Authorization: `Bearer ${colabCfg.apiKey}` } : {}),
+              },
+              signal,
+              body: JSON.stringify({ prompt: safePrompt, mode }),
+            });
+            const mmd = await mmr.json().catch(() => ({}));
+            if (mmr.ok && mmd?.ok && mmd?.reply) {
+              callOut = { ok: true, data: { choices: [{ message: { content: mmd.reply } }], engine: mmd.engine || "colab-multimodel" }, headerEngine: "" };
+            }
+          } catch (err) {
+            if (err?.name === "AbortError") throw err;
+          }
+        }
+      }
+      if (!callOut?.ok) {
+        onProgress?.({ round, totalRounds, phase: "multimodel_env", engine: "vector-apex-code", chars: 0, code: "" });
+        const envCall = await _forgeCall("vector-apex-code", [
+          { role: "system", content: "Sen Çevre, PMREM HDRI, Canvas PBR Doku ve GLSL Post-Process uzmanısın. Sahneye özel prosedürel çevre/yol/ışık JS modülünü yaz." },
+          { role: "user", content: `${safePrompt} — Sadece çevre, ışık, ACESFilmic/Bloom ve CanvasTexture PBR dokularını üret.` },
+        ], 0.25, "env_shader");
+        onProgress?.({ round, totalRounds, phase: "multimodel_hero", engine: "vector-apex-3d", chars: 0, code: "" });
+        const heroCall = await _forgeCall("vector-apex-3d", [
+          { role: "system", content: "Sen ExtrudeGeometry/LatheGeometry araç kokpiti, şeffaf cam, dönen direksiyon, dijital kadran ve eklemli karakter geometri uzmanısın." },
+          { role: "user", content: `${safePrompt} — Sadece eğrisel PBR gövde, kokpit içi ve karakter rig parçasını yaz.` },
+        ], 0.25, "vehicle_cockpit");
+        const envTxt = envCall?.data?.choices?.[0]?.message?.content?.slice(0, 6000) || "";
+        const heroTxt = heroCall?.data?.choices?.[0]?.message?.content?.slice(0, 6000) || "";
+        const integrateMsgs = [
+          { role: "system", content: langSpec.sys },
+          {
+            role: "user",
+            content: `${langSpec.userPrefix} ${safePrompt}\n\n${envTxt ? `--- ÇEVRE & SHADER ---\n${envTxt}\n\n` : ""}${heroTxt ? `--- ARAÇ KOKPİT & KARAKTER ---\n${heroTxt}\n\n` : ""}Yukarıdaki uzman çıktıları sıfır hata ve sıfır TODO ile tek tam çalışır dosyada birleştir.`,
+          },
+        ];
+        callOut = await _forgeCall("vector-apex-3d", integrateMsgs, 0.25, "integrator");
+      }
+    } else if (round === 1) {
+      callOut = await _forgeCall(targetModel, [
         { role: "system", content: langSpec.sys },
         { role: "user", content: `${langSpec.userPrefix} ${safePrompt}` },
-      ];
+      ], 0.35, mode === "py" ? "vehicle_cockpit" : "integrator");
     } else {
       const codeSlice = currentCode.slice(0, 26000);
-      messages = [
+      callOut = await _forgeCall(targetModel, [
         { role: "system", content: langSpec.sys },
         {
           role: "user",
-          content: `${langSpec.userPrefix} Aşağıdaki üretilen kodu eleştir ve Tur ${round}/${totalRounds} için bir üst kalite seviyesine yükselt.
+          content: `${langSpec.userPrefix} Aşağıdaki üretilen kodu eleştir ve Tur ${round}/${totalRounds} için Astra/Fable seviyesine yükselt.
 HEDEF İSTEK: ${safePrompt}
 
 KONTROL LİSTESİ:
-1. Eksik geometri, havada asılı parça, karanlık/düz materyal veya sönük ışık varsa PBR clearcoat, rim light ve çevre detayı ekle.
-2. Kontrolleri, kamera açılarını, partikül/efektleri ve kullanıcı arayüzü/geri bildirimini güçlendir.
-3. Olası runtime hatası, tanımlanmamış değişken veya eksik import varsa tamamen düzelt ve TEK PARÇA TAM ÇALIŞIR kodu yeniden yaz.
+1. Kutu/Lego parça varsa ExtrudeGeometry/LatheGeometry/Subsurf + Bevel ve prosedürel CanvasTexture PBR normal/roughness ekle.
+2. Kokpit içi detaylar, PMREM/Bloom ışık, kamera geçişleri, Web Audio ses ve HUD'ı güçlendir.
+3. Olası runtime hatası veya eksik import varsa tamamen düzelt ve TEK PARÇA TAM ÇALIŞIR kodu yeniden yaz.
 
 MEVCUT KOD:
 \`\`\`${langSpec.exts[0]}
 ${codeSlice}
 \`\`\``,
         },
-      ];
+      ], 0.24, "integrator");
     }
 
-    const res = await fetch(workerUrl, {
-      method: "POST",
-      headers: getSuperBrainHeaders(),
-      body: JSON.stringify({
-        model: targetModel,
-        messages,
-        temperature: round === 1 ? 0.35 : 0.25,
-        chip: "jarvis",
-      }),
-      signal,
-    });
-
-    const data = await res.json().catch(() => ({}));
-    if (!res.ok || data?.ok === false) {
+    const data = callOut?.data || {};
+    if (!callOut?.ok) {
       if (currentCode) {
         return { ok: true, code: currentCode, engine: lastEngine, roundsCompleted };
       }
-      return { ok: false, error: data?.error || `HTTP ${res.status}`, code: "", engine: "", roundsCompleted };
+      return { ok: false, error: data?.error || `HTTP ${callOut?.status || 502}`, code: "", engine: "", roundsCompleted };
     }
 
-    lastEngine = data?.engine || res.headers.get("X-Aegis-Engine") || lastEngine;
+    lastEngine = data?.engine || callOut?.headerEngine || lastEngine;
     const rawReply = data?.choices?.[0]?.message?.content || "";
     const extracted = _extractFencedCodeBlock(rawReply, langSpec.exts);
     if (extracted && extracted.length >= (currentCode.length ? currentCode.length * 0.65 : 80)) {
@@ -3695,7 +3764,10 @@ async function tryColabGpuChat({ messages, temperature = 0.65, model, externalSi
   }
 }
 
-export async function runColabBlenderRender(bpyCode, { name = "apex_render", timeoutMs = 150000 } = {}) {
+export async function runColabBlenderRender(
+  bpyCode,
+  { name = "apex_render", mode = "cycles", multiAngle = true, returnBlend = false, timeoutMs = 150000 } = {}
+) {
   const { url, apiKey } = getColabApiConfig();
   if (!url) {
     return { ok: false, error: "Önce Colab GPU API URL'sini Merkez → Kasa & VIP veya Ayarlar'a bağla." };
@@ -3710,7 +3782,7 @@ export async function runColabBlenderRender(bpyCode, { name = "apex_render", tim
         ...(apiKey ? { Authorization: `Bearer ${apiKey}` } : {}),
       },
       signal: ctrl.signal,
-      body: JSON.stringify({ code: String(bpyCode || ""), name }),
+      body: JSON.stringify({ code: String(bpyCode || ""), name, mode, multi_angle: multiAngle, return_blend: returnBlend }),
     });
     clearTimeout(tid);
     const d = await r.json().catch(() => ({}));
@@ -3718,16 +3790,21 @@ export async function runColabBlenderRender(bpyCode, { name = "apex_render", tim
       return { ok: false, error: d?.error || `Colab Blender HTTP ${r.status}` };
     }
     let glbBuffer = null;
-    if (d.glb_base64) {
-      const bin = atob(d.glb_base64);
+    const rawGlbB64 = d.glb_base64 || d.glb_b64 || "";
+    if (rawGlbB64) {
+      const bin = atob(rawGlbB64);
       const bytes = new Uint8Array(bin.length);
       for (let i = 0; i < bin.length; i += 1) bytes[i] = bin.charCodeAt(i);
       glbBuffer = bytes.buffer;
     }
+    const rawPng = d.png_base64 || d.preview_png_b64 || "";
+    const rawQuad = d.quad_png_base64 || "";
     return {
       ok: true,
-      pngDataUrl: d.png_base64 ? `data:image/png;base64,${d.png_base64}` : "",
+      pngDataUrl: rawPng ? `data:image/png;base64,${rawPng}` : "",
+      quadPngDataUrl: rawQuad ? `data:image/png;base64,${rawQuad}` : "",
       glbBuffer,
+      blendBase64: d.blend_base64 || "",
       renderSec: d.render_sec || 0,
       stats: d.stats || {},
     };

@@ -194,7 +194,7 @@ export default function VectorApexStudio({ onClose }) {
   );
   const [forgeMode, setForgeMode] = useState("html"); // html | py | gd
   const [forgeRounds, setForgeRounds] = useState(3);
-  const [forgeTierMode, setForgeTierMode] = useState("free"); // free | flagship
+  const [forgeTierMode, setForgeTierMode] = useState("multimodel"); // multimodel | free | flagship
   const [forgeRunning, setForgeRunning] = useState(false);
   const [forgeLog, setForgeLog] = useState([]);
   const [forgeCode, setForgeCode] = useState("");
@@ -202,6 +202,7 @@ export default function VectorApexStudio({ onClose }) {
   const [forgePreviewOpen, setForgePreviewOpen] = useState(true);
   const [colabRenderBusy, setColabRenderBusy] = useState(false);
   const [colabRenderRes, setColabRenderRes] = useState(null);
+  const [colabViewQuad, setColabViewQuad] = useState(false);
   const forgeAbortRef = useRef(null);
 
   const [freeModels, setFreeModels] = useState([]);
@@ -225,7 +226,7 @@ export default function VectorApexStudio({ onClose }) {
   const [omniPrompt, setOmniPrompt] = useState("24 km Alp geçidinde ıslak asfaltlı, eldivenli kokpitli, canlı navigasyonlu, kırık cam/alev hasarlı ve V10 sesli hiper-araba yarışı");
   const [omniGenre, setOmniGenre] = useState("alpine_racing");
   const [omniRounds, setOmniRounds] = useState(4);
-  const [omniTier, setOmniTier] = useState("free");
+  const [omniTier, setOmniTier] = useState("multimodel");
   const [omniGen3D, setOmniGen3D] = useState(false);
   const [omniJob, setOmniJob] = useState(null);
   const [omniProjects, setOmniProjects] = useState([]);
@@ -490,7 +491,13 @@ export default function VectorApexStudio({ onClose }) {
           setForgeEngine(engine || "");
           if (code) setForgeCode(code);
           const label =
-            phase === "generate"
+            phase === "multimodel_colab"
+              ? `Tur ${round}/${totalRounds}: Colab GPU Multi-Model (Çevre + Kokpit + Birleştirici)...`
+              : phase === "multimodel_env"
+              ? `Tur ${round}/${totalRounds} [Uzman 1/3]: Çevre, HDRI & Canvas PBR shader...`
+              : phase === "multimodel_hero"
+              ? `Tur ${round}/${totalRounds} [Uzman 2/3]: Araç Kokpit Spline & Karakter rig...`
+              : phase === "generate"
               ? `Tur ${round}/${totalRounds}: İlk tam mimari üretiliyor...`
               : phase === "polish"
               ? `Tur ${round}/${totalRounds}: Kod eleştiriliyor & PBR/kontrol cilalanıyor...`
@@ -716,6 +723,7 @@ export default function VectorApexStudio({ onClose }) {
                   <option value={5}>5 Tur (Maksimum Kalite)</option>
                 </select>
                 <select className="hud-input" style={{ width: "auto", padding: "6px 8px", fontSize: 11 }} value={forgeTierMode} onChange={(e) => setForgeTierMode(e.target.value)}>
+                  <option value="multimodel">🔥 Multi-Model 3D (Çevre + Kokpit + Shader)</option>
                   <option value="free">0 TL Kod Motoru (vector-apex-code)</option>
                   <option value="flagship">VIP Flagship (vector-apex-3d · Astra/Fable)</option>
                 </select>
@@ -754,18 +762,31 @@ export default function VectorApexStudio({ onClose }) {
               </div>
               {colabRenderRes && (
                 <div style={{ padding: 8, borderRadius: 6, border: `1px solid ${colabRenderRes.ok ? "rgba(74,222,128,0.45)" : "rgba(251,113,133,0.45)"}`, background: "rgba(2, 8, 18, 0.88)", display: "flex", flexDirection: "column", gap: 6 }}>
-                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
                     <span className="mono" style={{ fontSize: 10.5, color: colabRenderRes.ok ? "#4ade80" : "#fb7185" }}>
-                      {colabRenderRes.ok ? `Colab Cycles Render OK (${colabRenderRes.renderSec || "?"}s)` : colabRenderRes.error}
+                      {colabRenderRes.ok
+                        ? `Colab ${colabRenderRes.stats?.gpu_cycles ? "GPU Cycles" : colabRenderRes.stats?.engine || "Render"} OK (${colabRenderRes.renderSec || "?"}s${colabRenderRes.stats?.faces ? ` · ${colabRenderRes.stats.faces} yüz` : ""})`
+                        : colabRenderRes.error}
                     </span>
-                    {colabRenderRes.glbBuffer && (
-                      <button className="hud-btn active" style={{ padding: "3px 8px", fontSize: 10 }} onClick={openColabRenderedGlb}>
-                        <Box size={11} /> 3D Sahnede Aç
-                      </button>
-                    )}
+                    <div style={{ display: "flex", gap: 5, flexWrap: "wrap" }}>
+                      {colabRenderRes.quadPngDataUrl && (
+                        <button className="hud-btn" style={{ padding: "3px 8px", fontSize: 10 }} onClick={() => setColabViewQuad((v) => !v)}>
+                          {colabViewQuad ? "Hero Görsel" : "4-Açı + Kokpit Grid"}
+                        </button>
+                      )}
+                      {colabRenderRes.glbBuffer && (
+                        <button className="hud-btn active" style={{ padding: "3px 8px", fontSize: 10 }} onClick={openColabRenderedGlb}>
+                          <Box size={11} /> 3D Sahnede Aç
+                        </button>
+                      )}
+                    </div>
                   </div>
-                  {colabRenderRes.pngDataUrl && (
-                    <img src={colabRenderRes.pngDataUrl} alt="Colab Cycles Render" style={{ width: "100%", maxHeight: 210, objectFit: "contain", borderRadius: 4, background: "#000" }} />
+                  {(colabViewQuad && colabRenderRes.quadPngDataUrl ? colabRenderRes.quadPngDataUrl : colabRenderRes.pngDataUrl) && (
+                    <img
+                      src={colabViewQuad && colabRenderRes.quadPngDataUrl ? colabRenderRes.quadPngDataUrl : colabRenderRes.pngDataUrl}
+                      alt="Colab Render Preview"
+                      style={{ width: "100%", maxHeight: 240, objectFit: "contain", borderRadius: 4, background: "#000" }}
+                    />
                   )}
                 </div>
               )}
@@ -918,7 +939,7 @@ export default function VectorApexStudio({ onClose }) {
         )}
 
         {tab === "multimodel" && (
-          <div style={{ flex: 1, minHeight: 0, display: "grid", gridTemplateColumns: "360px 1fr", gap: 12 }}>
+          <div style={{ flex: 1, minHeight: 0, display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(280px, 1fr))", gap: 12 }}>
             <div style={{ display: "flex", flexDirection: "column", gap: 8, padding: 12, borderRadius: 8, border: "1px solid var(--border-hud)", background: "rgba(6, 15, 25, 0.65)" }}>
               <div className="hud-title"><Layers size={13} /> 0 TL MULTİ-MODEL 3D MOTORU</div>
               <div style={{ fontSize: 11, color: "#94a3b8", lineHeight: 1.45 }}>
@@ -1002,7 +1023,7 @@ export default function VectorApexStudio({ onClose }) {
         )}
 
         {tab === "blender_astra" && (
-          <div style={{ flex: 1, minHeight: 0, display: "grid", gridTemplateColumns: "390px 1fr", gap: 12 }}>
+          <div style={{ flex: 1, minHeight: 0, display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(280px, 1fr))", gap: 12 }}>
             <div className="scroll-thin" style={{ display: "flex", flexDirection: "column", gap: 8, overflowY: "auto", padding: 12, borderRadius: 8, border: "1px solid var(--border-hud)", background: "rgba(6, 15, 25, 0.72)" }}>
               <div className="hud-title"><Sparkles size={13} /> BLENDER ASTRA (100% KODSUZ)</div>
               <div style={{ fontSize: 11, color: "#94a3b8", lineHeight: 1.45 }}>
@@ -1108,7 +1129,7 @@ export default function VectorApexStudio({ onClose }) {
         )}
 
         {tab === "omni" && (
-          <div style={{ flex: 1, minHeight: 0, display: "grid", gridTemplateColumns: "390px 1fr", gap: 12 }}>
+          <div style={{ flex: 1, minHeight: 0, display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(280px, 1fr))", gap: 12 }}>
             <div className="scroll-thin" style={{ display: "flex", flexDirection: "column", gap: 8, overflowY: "auto", padding: 12, borderRadius: 8, border: "1px solid var(--border-hud)", background: "rgba(6, 15, 25, 0.72)" }}>
               <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
                 <div className="hud-title"><Zap size={13} /> VECTOR-APEX OMNI AGENT</div>
@@ -1160,6 +1181,7 @@ export default function VectorApexStudio({ onClose }) {
                   <option value={10}>10 Tur (Persistent)</option>
                 </select>
                 <select className="hud-input" style={{ width: "auto", padding: "5px 8px", fontSize: 11 }} value={omniTier} onChange={(e) => setOmniTier(e.target.value)}>
+                  <option value="multimodel">🔥 Multi-Model 3D (Çevre + Kokpit + Shader)</option>
                   <option value="free">0 TL (vector-apex-code)</option>
                   <option value="flagship">VIP Flagship (Astra/Fable)</option>
                 </select>

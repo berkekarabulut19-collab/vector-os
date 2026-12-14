@@ -7,6 +7,7 @@ Tek Tık `.blend` (Blender'da Aç) + Draco `.glb` + `.ZIP`.
 """
 from __future__ import annotations
 
+import base64
 import json
 import os
 import re
@@ -22,7 +23,7 @@ from typing import Any
 
 from PIL import Image, ImageDraw
 
-from config import PROJECT_ROOT
+from config import PROJECT_ROOT, load_config
 from apex_multimodel_3d import (
     APEX_HDRI_DIR,
     ensure_studio_hdri,
@@ -323,6 +324,44 @@ def _is_ba_cancelled(job_id: str) -> bool:
         return bool(_BA_JOBS.get(job_id, {}).get("cancel_requested"))
 
 
+def _run_blender_via_colab(
+    colab_url: str,
+    colab_key: str,
+    script_code: str,
+    r_blend: Path,
+    r_glb: Path,
+    r_prev: Path,
+    r_quad: Path,
+) -> tuple[bool, str, str]:
+    headers = {"Content-Type": "application/json", "User-Agent": "VECTOR-APEX-ASTRA/23"}
+    if colab_key:
+        headers["Authorization"] = f"Bearer {colab_key}"
+    payload = json.dumps({
+        "code": script_code,
+        "mode": "cycles",
+        "multi_angle": True,
+        "return_blend": True,
+    }).encode("utf-8")
+    req = urllib.request.Request(f"{colab_url.rstrip('/')}/v1/blender/render", data=payload, headers=headers, method="POST")
+    try:
+        with urllib.request.urlopen(req, timeout=160) as resp:
+            d = json.loads(resp.read().decode("utf-8"))
+        if not d.get("ok"):
+            return False, "", str(d.get("stderr_tail") or d.get("error") or "Colab Blender render basarisiz")
+        if d.get("blend_base64"):
+            r_blend.write_bytes(base64.b64decode(d["blend_base64"]))
+        if d.get("glb_base64"):
+            r_glb.write_bytes(base64.b64decode(d["glb_base64"]))
+        if d.get("png_base64"):
+            r_prev.write_bytes(base64.b64decode(d["png_base64"]))
+        if d.get("quad_png_base64"):
+            r_quad.write_bytes(base64.b64decode(d["quad_png_base64"]))
+        stats_line = f"BLENDER_ASTRA_JSON:{json.dumps(d.get('stats') or {})}"
+        return (r_glb.exists() or r_prev.exists()), stats_line, ""
+    except Exception as exc:
+        return False, "", str(exc)
+
+
 def _run_blender_astra_thread(
     job_id: str,
     slug: str,
@@ -340,8 +379,11 @@ def _run_blender_astra_thread(
     cp_dir.mkdir(parents=True, exist_ok=True)
 
     blender = find_blender_bin()
-    if not blender:
-        _log_ba(job_id, "Blender 5.x bulunamadi! Kurulum gerekli.", {"status": "failed", "error": "Blender kurulu degil."})
+    cfg_ba = load_config()
+    colab_url = str(cfg_ba.get("colab_api_url") or "").strip().rstrip("/")
+    colab_key = str(cfg_ba.get("colab_api_key") or "").strip()
+    if not blender and not colab_url.startswith(("http://", "https://")):
+        _log_ba(job_id, "Blender 5.x bulunamadi (veya Colab GPU API bagli degil).", {"status": "failed", "error": "Blender kurulu degil."})
         return
 
     profile = _detect_scene_profile(prompt)
@@ -450,18 +492,31 @@ def _run_blender_astra_thread(
                     eng = "blender5.2:studio_fallback"
 
             r_script.write_text(script_code, encoding="utf-8")
-            proc = subprocess.run(
-                [blender, "--background", "--python-exit-code", "1", "--python", str(r_script)],
-                capture_output=True,
-                text=True,
-                timeout=240,
-            )
+            ran_colab = False
+            proc = None
+            if colab_url.startswith(("http://", "https://")):
+                _log_ba(job_id, f"Tur {r_idx}: Colab GPU Blender (Cycles/CUDA) cagriliyor...")
+                c_ok, c_stdout, c_err = _run_blender_via_colab(colab_url, colab_key, script_code, r_blend, r_glb, r_prev, r_quad)
+                if c_ok:
+                    ran_colab = True
+                    proc = subprocess.CompletedProcess(args=["colab-blender"], returncode=0, stdout=c_stdout, stderr="")
+                elif not blender:
+                    last_err = c_err or "Colab Blender hata"
+                    last_code = script_code
+                    continue
 
-            if proc.returncode != 0 or not r_blend.exists():
-                last_err = (proc.stderr or proc.stdout or "Blender script hatasi")[-1000:]
+            if not ran_colab and blender:
+                proc = subprocess.run(
+                    [blender, "--background", "--python-exit-code", "1", "--python", str(r_script)],
+                    capture_output=True,
+                    text=True,
+                    timeout=240,
+                )
+
+            if proc is None or proc.returncode != 0 or (not r_blend.exists() and not r_glb.exists()):
+                last_err = ((proc.stderr or proc.stdout) if proc else "Blender script hatasi")[-1000:]
                 _log_ba(job_id, f"Tur {r_idx} Blender hatasi yakalandi — sonraki turda otomatik onarilacak.")
-                # If last round failed and we still have no valid build, run guaranteed studio builder
-                if r_idx == max_rounds and best_round == 0:
+                if r_idx == max_rounds and best_round == 0 and blender:
                     fb = _build_fallback_blender_script(prompt, mode, hero_glb, hdri_path, r_dir, r_blend, r_glb, r_prev)
                     r_script.write_text(fb, encoding="utf-8")
                     proc = subprocess.run([blender, "--background", "--python-exit-code", "1", "--python", str(r_script)], capture_output=True, text=True, timeout=240)

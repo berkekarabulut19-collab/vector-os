@@ -259,11 +259,32 @@ def vision_critique_image(png_path: str | Path, goal_prompt: str) -> dict[str, A
     if not p.exists():
         return {"ok": False, "score": 0.0, "critique": "Gorsel yok."}
     cfg = load_config()
+    b64 = base64.b64encode(p.read_bytes()).decode("ascii")
+    colab_url = str(cfg.get("colab_api_url") or "").strip().rstrip("/")
+    colab_key = str(cfg.get("colab_api_key") or "").strip()
+    if colab_url.startswith(("http://", "https://")):
+        c_headers = {"Content-Type": "application/json", "User-Agent": "VECTOR-APEX-OMNI/23"}
+        if colab_key:
+            c_headers["Authorization"] = f"Bearer {colab_key}"
+        c_payload = json.dumps({"image_base64": b64, "goal": goal_prompt}).encode("utf-8")
+        c_req = urllib.request.Request(f"{colab_url}/v1/vision/critique", data=c_payload, headers=c_headers, method="POST")
+        try:
+            with urllib.request.urlopen(c_req, timeout=30) as c_resp:
+                cd = json.loads(c_resp.read().decode("utf-8"))
+            if cd.get("ok") and cd.get("critique"):
+                return {
+                    "ok": True,
+                    "score": min(10.0, max(0.0, float(cd.get("score") or 7.5))),
+                    "critique": str(cd.get("critique") or ""),
+                    "engine": str(cd.get("engine") or "colab-vision"),
+                }
+        except Exception:
+            pass
+
     vip = str(cfg.get("aegis_vip_key") or "").strip()
     if not vip:
         return {"ok": False, "score": 0.0, "critique": "VIP key tanimli degil, statik rubrik kullanildi."}
     url = str(cfg.get("aegis_super_brain_url") or "https://aegis-super-brain.aegis-os-riot.workers.dev").rstrip("/")
-    b64 = base64.b64encode(p.read_bytes()).decode("ascii")
     payload = json.dumps({
         "image_url": f"data:image/png;base64,{b64}",
         "prompt": (
@@ -332,7 +353,7 @@ def _run_job_thread(
     proj_dir.mkdir(parents=True, exist_ok=True)
     preset = OMNI_GENRE_PRESETS.get(genre, OMNI_GENRE_PRESETS["custom"])
     vault = CheckpointVault(proj_dir, "index.html")
-    model_id = "vector-apex-3d" if tier_mode == "flagship" else "vector-apex-code"
+    model_id = "vector-apex-3d" if tier_mode in ("flagship", "multimodel") else "vector-apex-code"
 
     try:
         # Phase 1: Procedural PBR Texture Pack (offline, 0 TL, instant)
@@ -355,7 +376,7 @@ def _run_job_thread(
             else:
                 _log(job_id, f"Neural 3D atlandi ({m3d.get('error', 'mesgul')}) — yuksek detayli prosedurel Three.js ile devam.")
 
-        # Phase 3: Persistent Multi-Round Code Forge + Validation + Auto-Checkpoint
+        # Phase 3: Persistent Multi-Round Code Forge + Multi-Model Co-Pilot + Auto-Checkpoint
         checklist_txt = "\n".join(f"- {c}" for c in preset["checklist"])
         extra_glb_hint = ""
         if asset_manifest and asset_manifest.get("draco", {}).get("ok"):
@@ -366,13 +387,13 @@ def _run_job_thread(
             )
         sys_msg = (
             "Sen VECTOR-APEX OMNI bas fotogercekci 3D oyun & shader mimarisin. "
-            "Asla duz kutu/kure (Lego/Roblox gorunumu) kullanma! "
-            "Tek dosya `index.html` icinde Three.js r168+ (`three` + `three/addons/` jsDelivr ES module importmap), "
-            "gercek 1K PolyHaven HDRI (`RGBELoader` + `PMREMGenerator`, ornek: `https://dl.polyhaven.org/file/ph-assets/HDRIs/hdr/1k/kloofendal_48d_partly_cloudy_puresky_1k.hdr`), "
-            "gercek 1K PolyHaven PBR dokulari (`asphalt_02`, `rock_face_03`), "
+            "Asla duz kutu/kure (Lego/Roblox gorunumu) kullanma: ExtrudeGeometry/LatheGeometry/CatmullRomCurve3 egri karoser "
+            "ve HTMLCanvasElement prosedurel CanvasTexture PBR (karbon, deri, islak asfalt, canli RPM/GPS kadran) uret! "
+            "Tek dosya `index.html` icinde Three.js r170 (`three` + `three/addons/` jsDelivr ES module importmap), "
+            "RoomEnvironment veya PolyHaven HDRI (`RGBELoader` + `PMREMGenerator`), "
             "`EffectComposer` + `RenderPass` + `UnrealBloomPass` + `OutputPass` + `ACESFilmicToneMapping`, "
-            "`MeshPhysicalMaterial` clearcoat/IOR/envMapIntensity, dinamik golge, coklu kamera (1. sahis kokpit dahil), "
-            "prosedurel Web Audio ses ve temiz HUD ile eksiksiz, sifir TODO, hemen calisan fotogercekci oyun yaz."
+            "`MeshPhysicalMaterial` (clearcoat=1.0, transmission/IOR=1.52 seffaf cam, kokpit ici koltuk + donen direksiyon), "
+            "eklemli karakter/NPC, C tusu kamera gecisi, Web Audio motor sesi ve sifir TODO ile eksiksiz oyun yaz."
             + extra_glb_hint
             + " Sadece tek bir ```html kod blogu dondur."
         )
@@ -382,23 +403,81 @@ def _run_job_thread(
             if _is_cancelled(job_id):
                 _log(job_id, "Kullanici tarafindan iptal edildi.", {"status": "cancelled"})
                 return
-            _log(job_id, f"Faz 3/4: Tur {r_idx}/{max_rounds} ({model_id}) kod insa/cila basladi...", {"phase": "forge", "round": r_idx})
-            if r_idx == 1:
+            _log(job_id, f"Faz 3/4: Tur {r_idx}/{max_rounds} ({tier_mode}) kod insa/cila basladi...", {"phase": "forge", "round": r_idx})
+            if r_idx == 1 and tier_mode == "multimodel":
+                colab_mm_done = False
+                cfg_mm = load_config()
+                colab_url = str(cfg_mm.get("colab_api_url") or "").strip().rstrip("/")
+                colab_key = str(cfg_mm.get("colab_api_key") or "").strip()
+                if colab_url.startswith(("http://", "https://")):
+                    try:
+                        _log(job_id, "Multi-Model Colab GPU: Cevre/Shader + Arac Kokpit + Birlestirici baslatildi...")
+                        hdrs = {"Content-Type": "application/json", "User-Agent": "VECTOR-APEX-OMNI/23"}
+                        if colab_key:
+                            hdrs["Authorization"] = f"Bearer {colab_key}"
+                        req_mm = urllib.request.Request(
+                            f"{colab_url}/v1/multimodel/chat",
+                            data=json.dumps({"prompt": f"{prompt}\n{checklist_txt}", "mode": "html"}).encode("utf-8"),
+                            headers=hdrs,
+                            method="POST",
+                        )
+                        with urllib.request.urlopen(req_mm, timeout=160) as resp_mm:
+                            d_mm = json.loads(resp_mm.read().decode("utf-8"))
+                        if d_mm.get("ok") and d_mm.get("reply"):
+                            ok_call, raw_reply, eng = True, str(d_mm["reply"]), str(d_mm.get("engine") or "colab-multimodel")
+                            colab_mm_done = True
+                    except Exception as mm_exc:
+                        _log(job_id, f"Colab Multi-Model atlaniyor ({mm_exc}), Bulut Konseyi devrede...")
+                if not colab_mm_done:
+                    _log(job_id, "Multi-Model Bulut: Uzman 1 (Cevre/Shader) -> Uzman 2 (Arac Kokpit/Karakter) -> Integrator...")
+                    ok_e, env_out, _ = _call_super_brain(
+                        [
+                            {"role": "system", "content": "Sen Cevre, HDRI/PMREM, CatmullRomCurve3 yol, HTMLCanvasElement prosedurel PBR doku ve GLSL post-processing uzmanisin. Yalnizca temiz JS yardimci fonksiyon/modul taslagi ver."},
+                            {"role": "user", "content": f"Sahne: {prompt}\nCevre/yol/isik/shader plan ve CanvasTexture fonksiyonlarini yaz:\n{checklist_txt}"},
+                        ],
+                        model_id="vector-apex-code",
+                        temperature=0.25,
+                    )
+                    ok_v, hero_out, _ = _call_super_brain(
+                        [
+                            {"role": "system", "content": "Sen ExtrudeGeometry/LatheGeometry spline arac govde, seffaf kokpit (direksiyon, dijital kadran, el), ve eklemli karakter geometri uzmanisin."},
+                            {"role": "user", "content": f"Sahne: {prompt}\nKutu/BoxGeometry yerine spline+bevel arac kokpiti ve karakter modulu tasarla."},
+                        ],
+                        model_id="vector-apex-3d",
+                        temperature=0.25,
+                    )
+                    fused_usr = (
+                        f"html javascript kod yaz: {prompt}\n\nZORUNLU KRITERLER:\n{checklist_txt}\n\n"
+                        + (f"CEVRE & SHADER MODULU:\n{env_out[:6000]}\n\n" if ok_e else "")
+                        + (f"ARAC KOKPIT & KARAKTER MODULU:\n{hero_out[:6000]}\n\n" if ok_v else "")
+                        + "Hepsini tek dosya tam calisir index.html icinde birlestir."
+                    )
+                    ok_call, raw_reply, eng = _call_super_brain(
+                        [{"role": "system", "content": sys_msg}, {"role": "user", "content": fused_usr}],
+                        model_id="vector-apex-3d",
+                        temperature=0.26,
+                    )
+            elif r_idx == 1:
                 usr = f"html javascript kod yaz: {prompt}\n\nZORUNLU KALITE KRITERLERI:\n{checklist_txt}"
+                ok_call, raw_reply, eng = _call_super_brain(
+                    [{"role": "system", "content": sys_msg}, {"role": "user", "content": usr}],
+                    model_id=model_id,
+                    temperature=0.32,
+                )
             else:
                 prev_audit = validate_web_build(best_code)
                 issues = prev_audit["errors"] + prev_audit["warnings"]
                 usr = (
                     f"html javascript kod yaz: Asagidaki oyunu Tur {r_idx}/{max_rounds} icin bir ust kaliteye yukselt.\n"
                     f"HEDEF: {prompt}\n"
-                    f"TESPIT EDILEN EKSIKLER: {'; '.join(issues) or 'Gorsel detay, PBR parlaklik, kamera akiciligi ve ses zenginligini artir.'}\n"
+                    f"TESPIT EDILEN EKSIKLER: {'; '.join(issues) or 'Gorsel detay, Canvas PBR dokular, spline egri govde, kokpit kadran ve ses zenginligini artir.'}\n"
                     f"KRITERLER:\n{checklist_txt}\n\nMEVCUT KOD:\n```html\n{best_code[:24000]}\n```"
                 )
-            ok_call, raw_reply, eng = _call_super_brain(
-                [{"role": "system", "content": sys_msg}, {"role": "user", "content": usr}],
-                model_id=model_id,
-                temperature=0.32 if r_idx == 1 else 0.22,
-            )
+                ok_call, raw_reply, eng = _call_super_brain(
+                    [{"role": "system", "content": sys_msg}, {"role": "user", "content": usr}],
+                    model_id=model_id,
+                    temperature=0.22,
+                )
             if not ok_call:
                 _log(job_id, f"Tur {r_idx} API hatasi: {raw_reply[:120]}")
                 continue
