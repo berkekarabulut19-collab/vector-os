@@ -74,6 +74,7 @@
     </div>
     <div class="controls">
       <button class="btn" id="btnCam">[C] Kamera: Chase</button>
+      <button class="btn" id="btnInterior" style="border-color:#f43f5e;color:#fda4af">[I] İç Detay / Kokpit</button>
       <button class="btn" id="btnWeather">[R] Hava: Islak Yağmur</button>
       <button class="btn" id="btnPaint">[P] Boya: Rosso Corsa</button>
       <button class="btn" id="btnSpec">[V] Spec: 458 GT</button>
@@ -139,9 +140,9 @@ const composer = new EffectComposer(renderer);
 const renderPass = new RenderPass(scene, camera);
 const bloomPass = new UnrealBloomPass(
   new THREE.Vector2(window.innerWidth, window.innerHeight),
-  0.38,
-  0.48,
-  0.90
+  0.26,
+  0.42,
+  1.18
 );
 const outputPass = new OutputPass();
 composer.addPass(renderPass);
@@ -628,72 +629,195 @@ flameL.rotation.x = Math.PI / 2; flameL.position.set(-0.16, 0.28, 2.42);
 const flameR = flameL.clone(); flameR.position.x = 0.16;
 playerGroup.add(flameL, flameR);
 
-// ── 1st-Person Detailed Driver Cockpit Rig (gloved hands + Alcantara wheel + unobstructed OLED + GPS) ─
+// ── 1st-Person & Showroom AAA Ferrari 458 Cockpit Interior Assembly ──────────
+function makeCarbonWeaveTex() {
+  const c = document.createElement("canvas");
+  c.width = 128; c.height = 128;
+  const g = c.getContext("2d");
+  g.fillStyle = "#101319";
+  g.fillRect(0, 0, 128, 128);
+  for (let y = 0; y < 128; y += 8) {
+    for (let x = 0; x < 128; x += 8) {
+      const diag = ((x + y) / 8) % 2 === 0;
+      g.fillStyle = diag ? "#222731" : "#151921";
+      g.fillRect(x, y, 7, 4);
+      g.fillStyle = diag ? "#141820" : "#272d38";
+      g.fillRect(x, y + 4, 7, 4);
+    }
+  }
+  const t = new THREE.CanvasTexture(c);
+  t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  t.repeat.set(6, 6);
+  t.colorSpace = THREE.SRGBColorSpace;
+  return t;
+}
+
+function makeStitchedLeatherTex(baseHex = "#181418", stitchHex = "#e11d48") {
+  const c = document.createElement("canvas");
+  c.width = 256; c.height = 256;
+  const g = c.getContext("2d");
+  g.fillStyle = baseHex;
+  g.fillRect(0, 0, 256, 256);
+  // Subtle leather grain speckles
+  for (let i = 0; i < 1800; i++) {
+    g.fillStyle = i % 2 === 0 ? "rgba(255,255,255,0.025)" : "rgba(0,0,0,0.06)";
+    g.fillRect((i * 73) % 256, (i * 137) % 256, 2, 2);
+  }
+  // Dual red Ferrari contrast stitching seams
+  g.strokeStyle = stitchHex;
+  g.lineWidth = 2.5;
+  g.setLineDash([7, 5]);
+  g.beginPath(); g.moveTo(20, 0); g.lineTo(20, 256); g.moveTo(236, 0); g.lineTo(236, 256); g.stroke();
+  const t = new THREE.CanvasTexture(c);
+  t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  t.repeat.set(2, 2);
+  t.colorSpace = THREE.SRGBColorSpace;
+  return t;
+}
+
+const carbonWeaveTex = makeCarbonWeaveTex();
+const leatherTex = makeStitchedLeatherTex("#171519", "#e11d48");
+const redLeatherTex = makeStitchedLeatherTex("#5c1119", "#f8fafc");
+
 const cockpitRig = new THREE.Group();
-cockpitRig.visible = false;
+cockpitRig.visible = true; // ALWAYS visible inside the open-top 458 Spider + Cockpit POV!
 playerGroup.add(cockpitRig);
 
-const alcMat = new THREE.MeshStandardMaterial({ color: 0x14171e, roughness: 0.88, metalness: 0.08 });
-const gloveMat = new THREE.MeshStandardMaterial({ color: 0x1a1e26, roughness: 0.72, metalness: 0.06 });
-const redTrimMat = new THREE.MeshStandardMaterial({ color: 0xe11d48, roughness: 0.35, metalness: 0.2 });
+// Subtle warm cabin fill light (balanced — zero white washout!)
+const cabinLight = new THREE.PointLight(0xffeedd, 0.85, 2.8, 1.8);
+cabinLight.position.set(0.0, 1.24, -0.15);
+const footwellGlow = new THREE.PointLight(0xff2238, 0.55, 1.6, 1.8);
+footwellGlow.position.set(-0.32, 0.54, -0.58);
+cockpitRig.add(cabinLight, footwellGlow);
 
-// Sculpted Alcantara dash cowl + red contrast stitch trim
-const dashMesh = new THREE.Mesh(new THREE.BoxGeometry(1.48, 0.24, 0.56), alcMat);
-dashMesh.position.set(0, 0.74, -0.82);
-const stitchBar = new THREE.Mesh(new THREE.BoxGeometry(1.48, 0.008, 0.012), redTrimMat);
-stitchBar.position.set(0, 0.862, -0.56);
-cockpitRig.add(dashMesh, stitchBar);
+const alcMat = new THREE.MeshStandardMaterial({ map: leatherTex, roughness: 0.84, metalness: 0.06, envMapIntensity: 0.55 });
+const redSeatMat = new THREE.MeshStandardMaterial({ map: redLeatherTex, roughness: 0.58, metalness: 0.05, envMapIntensity: 0.65 });
+const forgedCarbonMat = new THREE.MeshPhysicalMaterial({
+  map: carbonWeaveTex, roughness: 0.26, metalness: 0.35, clearcoat: 0.75, clearcoatRoughness: 0.12, envMapIntensity: 0.9,
+});
+const brushedAlumMat = new THREE.MeshStandardMaterial({ color: 0xb8c2ce, metalness: 0.88, roughness: 0.28, envMapIntensity: 1.1 });
+const gloveMat = new THREE.MeshStandardMaterial({ color: 0x1e222b, roughness: 0.72, metalness: 0.06 });
+const redTrimMat = new THREE.MeshStandardMaterial({ color: 0xe11d48, roughness: 0.34, metalness: 0.18 });
 
-// Forged-carbon Alcantara wheel positioned cleanly below eye-line so OLED gauge is 100% readable
+// Subtle red stitched trim line across the real sculpted Ferrari 458 dashboard
+const stitchBar = new THREE.Mesh(new THREE.BoxGeometry(1.26, 0.007, 0.012), redTrimMat);
+stitchBar.position.set(0, 0.845, -0.62);
+cockpitRig.add(stitchBar);
+
+// Sculpted Carbon Center Console Bridge + F1 Gear Buttons (R / AUTO / LAUNCH)
+const centerTunnel = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.22, 1.08), alcMat);
+centerTunnel.position.set(0.0, 0.55, -0.16);
+const f1Bridge = new THREE.Mesh(new THREE.BoxGeometry(0.105, 0.036, 0.32), forgedCarbonMat);
+f1Bridge.position.set(0.0, 0.685, -0.34);
+f1Bridge.rotation.x = 0.20;
+cockpitRig.add(centerTunnel, f1Bridge);
+for (let bi = 0; bi < 3; bi++) {
+  const btn = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.015, 0.017, 0.014, 14),
+    bi === 2 ? new THREE.MeshStandardMaterial({ color: 0xef4444, emissive: 0xcc1122, emissiveIntensity: 1.4 }) : brushedAlumMat
+  );
+  btn.position.set(0.0, 0.712 - bi * 0.014, -0.41 + bi * 0.072);
+  cockpitRig.add(btn);
+}
+
+// Sport Bolstered Red-Leather Bucket Seats (tucked cleanly into 458 cabin)
+for (const sx of [-0.35, 0.35]) {
+  const seatBack = new THREE.Mesh(new THREE.BoxGeometry(0.40, 0.52, 0.09), redSeatMat);
+  seatBack.position.set(sx, 0.73, 0.38);
+  seatBack.rotation.x = -0.22;
+  const bolsterL = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.48, 0.13), alcMat);
+  bolsterL.position.set(sx - 0.19, 0.72, 0.33); bolsterL.rotation.x = -0.22;
+  const bolsterR = bolsterL.clone(); bolsterR.position.x = sx + 0.19;
+  const headrest = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.16, 0.08), redSeatMat);
+  headrest.position.set(sx, 1.01, 0.44);
+  cockpitRig.add(seatBack, bolsterL, bolsterR, headrest);
+}
+
+// Ferrari Forged-Carbon Steering Wheel + 5 Live Shift LEDs + Manettino Dial + Red Start Button + Gloved Hands
 const wheelPivot = new THREE.Group();
-wheelPivot.position.set(-0.34, 0.78, -0.48);
-wheelPivot.rotation.x = -0.28;
-const rim = new THREE.Mesh(new THREE.TorusGeometry(0.155, 0.020, 14, 36), alcMat);
-const topStripe = new THREE.Mesh(new THREE.BoxGeometry(0.018, 0.042, 0.044), redTrimMat);
-topStripe.position.set(0, 0.155, 0);
-const hub = new THREE.Mesh(new THREE.CylinderGeometry(0.052, 0.058, 0.036, 18), carbonMat);
+wheelPivot.position.set(-0.34, 0.80, -0.44);
+wheelPivot.rotation.x = -0.24;
+const rim = new THREE.Mesh(new THREE.TorusGeometry(0.158, 0.021, 16, 40), forgedCarbonMat);
+const gripL = new THREE.Mesh(new THREE.TorusGeometry(0.158, 0.024, 12, 16, Math.PI * 0.42), alcMat);
+gripL.rotation.z = Math.PI * 0.79;
+const gripR = new THREE.Mesh(new THREE.TorusGeometry(0.158, 0.024, 12, 16, Math.PI * 0.42), alcMat);
+gripR.rotation.z = -Math.PI * 0.21;
+const topStripe = new THREE.Mesh(new THREE.BoxGeometry(0.016, 0.044, 0.046), redTrimMat);
+topStripe.position.set(0, 0.158, 0);
+
+// 5 glowing RPM shift LEDs mounted on the upper steering wheel arc
+const wheelShiftLeds = [];
+for (let li = 0; li < 5; li++) {
+  const ang = (li - 2) * 0.14;
+  const ledMat = new THREE.MeshStandardMaterial({ color: 0x222222, emissive: li < 3 ? 0x22c55e : 0xef4444, emissiveIntensity: 0.1 });
+  const led = new THREE.Mesh(new THREE.SphereGeometry(0.0055, 8, 8), ledMat);
+  led.position.set(Math.sin(ang) * 0.158, Math.cos(ang) * 0.158, 0.021);
+  wheelPivot.add(led);
+  wheelShiftLeds.push(ledMat);
+}
+
+const hub = new THREE.Mesh(new THREE.CylinderGeometry(0.056, 0.062, 0.036, 20), alcMat);
 hub.rotation.x = Math.PI / 2;
-const paddleL = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.11, 0.012), detailsMat); paddleL.position.set(-0.095, 0.03, -0.025);
-const paddleR = paddleL.clone(); paddleR.position.x = 0.095;
-const spokeL = new THREE.Mesh(new THREE.BoxGeometry(0.13, 0.028, 0.020), carbonMat); spokeL.position.set(-0.075, -0.01, 0);
-const spokeR = spokeL.clone(); spokeR.position.x = 0.075;
-const spokeB = new THREE.Mesh(new THREE.BoxGeometry(0.034, 0.13, 0.020), carbonMat); spokeB.position.set(0, -0.085, 0);
-// Gloved driver hands gripping 9 & 3 o'clock
-const handL = new THREE.Mesh(new THREE.CapsuleGeometry(0.034, 0.048, 8, 12), gloveMat);
-handL.position.set(-0.152, 0.005, 0.016); handL.rotation.z = 0.22;
-const handR = handL.clone(); handR.position.x = 0.152; handR.rotation.z = -0.22;
-const wristL = new THREE.Mesh(new THREE.CylinderGeometry(0.032, 0.040, 0.22, 10), gloveMat);
-wristL.position.set(-0.21, -0.10, 0.11); wristL.rotation.set(0.95, 0, -0.38);
-const wristR = wristL.clone(); wristR.position.x = 0.21; wristR.rotation.set(0.95, 0, 0.38);
-wheelPivot.add(rim, topStripe, hub, paddleL, paddleR, spokeL, spokeR, spokeB, handL, handR, wristL, wristR);
+const cavallinoBadge = new THREE.Mesh(new THREE.BoxGeometry(0.024, 0.032, 0.006), new THREE.MeshStandardMaterial({ color: 0xfacc15, metalness: 0.4, roughness: 0.25 }));
+cavallinoBadge.position.set(0, 0, 0.020);
+// Red Engine Start/Stop button (left) + Manettino drive mode switch (right)
+const startBtn = new THREE.Mesh(new THREE.CylinderGeometry(0.013, 0.013, 0.012, 14), new THREE.MeshStandardMaterial({ color: 0xef4444, emissive: 0xcc1122, emissiveIntensity: 1.6 }));
+startBtn.rotation.x = Math.PI / 2; startBtn.position.set(-0.072, -0.028, 0.016);
+const manettino = new THREE.Mesh(new THREE.BoxGeometry(0.014, 0.026, 0.018), redTrimMat);
+manettino.position.set(0.072, -0.026, 0.018); manettino.rotation.z = -0.35;
+
+const paddleL = new THREE.Mesh(new THREE.BoxGeometry(0.048, 0.115, 0.010), brushedAlumMat); paddleL.position.set(-0.105, 0.028, -0.028);
+const paddleR = paddleL.clone(); paddleR.position.x = 0.105;
+const spokeL = new THREE.Mesh(new THREE.BoxGeometry(0.135, 0.034, 0.020), forgedCarbonMat); spokeL.position.set(-0.078, -0.012, 0);
+const spokeR = spokeL.clone(); spokeR.position.x = 0.078;
+const spokeB = new THREE.Mesh(new THREE.BoxGeometry(0.040, 0.132, 0.020), forgedCarbonMat); spokeB.position.set(0, -0.088, 0);
+
+// Gloved Driver Hands + Forearms (visible ONLY in 1st-Person Cockpit POV so empty showroom looks authentic!)
+const driverHandsGroup = new THREE.Group();
+driverHandsGroup.visible = false;
+const handL = new THREE.Mesh(new THREE.CapsuleGeometry(0.034, 0.052, 10, 14), gloveMat);
+handL.position.set(-0.156, 0.018, 0.022); handL.rotation.z = 0.22;
+const thumbL = new THREE.Mesh(new THREE.CapsuleGeometry(0.014, 0.030, 8, 10), gloveMat);
+thumbL.position.set(-0.125, 0.032, 0.028); thumbL.rotation.z = -0.85;
+const handR = handL.clone(); handR.position.x = 0.156; handR.rotation.z = -0.22;
+const thumbR = thumbL.clone(); thumbR.position.x = 0.125; thumbR.rotation.z = 0.85;
+const cuffL = new THREE.Mesh(new THREE.TorusGeometry(0.036, 0.006, 8, 16), redTrimMat);
+cuffL.position.set(-0.185, -0.042, 0.068); cuffL.rotation.set(0.9, 0.2, 0.2);
+const cuffR = cuffL.clone(); cuffR.position.x = 0.185; cuffR.rotation.set(0.9, -0.2, -0.2);
+const wristL = new THREE.Mesh(new THREE.CylinderGeometry(0.034, 0.044, 0.26, 12), gloveMat);
+wristL.position.set(-0.225, -0.11, 0.145); wristL.rotation.set(0.96, 0, -0.36);
+const wristR = wristL.clone(); wristR.position.x = 0.225; wristR.rotation.set(0.96, 0, 0.36);
+driverHandsGroup.add(handL, thumbL, handR, thumbR, cuffL, cuffR, wristL, wristR);
+
+wheelPivot.add(rim, gripL, gripR, topStripe, hub, cavallinoBadge, startBtn, manettino, paddleL, paddleR, spokeL, spokeR, spokeB, driverHandsGroup);
 cockpitRig.add(wheelPivot);
 
-// High-DPI live OLED instrument cluster canvas (raised cleanly above wheel center)
+// High-DPI 1024x384 Ferrari Dual-Screen + Yellow Analog Tachometer Instrument Cluster
 const dashCanvas = document.createElement("canvas");
-dashCanvas.width = 512; dashCanvas.height = 192;
+dashCanvas.width = 1024; dashCanvas.height = 384;
 const dashCtx = dashCanvas.getContext("2d");
 const dashTex = new THREE.CanvasTexture(dashCanvas);
 dashTex.colorSpace = THREE.SRGBColorSpace;
 const dashScreen = new THREE.Mesh(
-  new THREE.PlaneGeometry(0.32, 0.12),
+  new THREE.PlaneGeometry(0.35, 0.132),
   new THREE.MeshBasicMaterial({ map: dashTex })
 );
-dashScreen.position.set(-0.34, 0.905, -0.68);
-dashScreen.rotation.x = -0.08;
+dashScreen.position.set(-0.34, 0.875, -0.59);
+dashScreen.rotation.x = -0.06;
 cockpitRig.add(dashScreen);
 
-// Center Console live Costa d'Oro GPS Navigator (brought cleanly into viewport)
+// Center Console live Costa d'Oro GPS & Telemetry Display
 const gpsCanvas = document.createElement("canvas");
-gpsCanvas.width = 256; gpsCanvas.height = 256;
+gpsCanvas.width = 320; gpsCanvas.height = 280;
 const gpsCtx = gpsCanvas.getContext("2d");
 const gpsTex = new THREE.CanvasTexture(gpsCanvas);
 gpsTex.colorSpace = THREE.SRGBColorSpace;
 const gpsScreen = new THREE.Mesh(
-  new THREE.PlaneGeometry(0.22, 0.20),
+  new THREE.PlaneGeometry(0.23, 0.19),
   new THREE.MeshBasicMaterial({ map: gpsTex })
 );
-gpsScreen.position.set(-0.02, 0.875, -0.71);
-gpsScreen.rotation.y = -0.32;
+gpsScreen.position.set(0.03, 0.855, -0.62);
+gpsScreen.rotation.y = -0.28;
 cockpitRig.add(gpsScreen);
 
 // ── Load Real High-Poly Draco Ferrari 458 GLB + Shadow + Rivals ──────────────
@@ -734,14 +858,25 @@ async function initAssets() {
         const carModel = gltf.scene.children[0];
         const bodyMesh = carModel.getObjectByName("body");
         if (bodyMesh) bodyMesh.material = bodyMat;
-        for (const n of ["rim_fl", "rim_fr", "rim_rr", "rim_rl", "trim"]) {
+        for (const n of ["rim_fl", "rim_fr", "rim_rr", "rim_rl"]) {
           const obj = carModel.getObjectByName(n);
           if (obj) obj.material = detailsMat;
         }
+        // Rich dark stitched Alcantara & carbon for the real sculpted Ferrari 458 interior (ZERO white glare!)
+        const glbCabinMat = new THREE.MeshStandardMaterial({
+          map: leatherTex, color: 0x262932, roughness: 0.78, metalness: 0.10, envMapIntensity: 0.45,
+        });
+        const trimObj = carModel.getObjectByName("trim");
+        if (trimObj) trimObj.material = glbCabinMat;
         const gObj = carModel.getObjectByName("glass");
         if (gObj) gObj.material = glassMat;
         carModel.traverse((o) => {
-          if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; }
+          if (o.isMesh) {
+            o.castShadow = true; o.receiveShadow = true;
+            if (/leather|interior|carpet|seat|dash|mirror|visor/i.test(o.name)) {
+              o.material = glbCabinMat;
+            }
+          }
         });
         for (const wn of ["wheel_fl", "wheel_fr", "wheel_rl", "wheel_rr"]) {
           const w = carModel.getObjectByName(wn);
@@ -751,6 +886,8 @@ async function initAssets() {
         if (!glbSteeringWheel) {
           carModel.traverse((o) => { if (/steer/i.test(o.name)) glbSteeringWheel = o; });
         }
+        // Always hide raw low-detail GLB wheel so our custom forged-carbon shift-LED wheel shines in ALL views!
+        if (glbSteeringWheel) glbSteeringWheel.visible = false;
         const shadowPlane = new THREE.Mesh(
           new THREE.PlaneGeometry(0.655 * 4, 1.3 * 4),
           new THREE.MeshBasicMaterial({ map: shadowTex, blending: THREE.MultiplyBlending, toneMapped: false, transparent: true, premultipliedAlpha: true })
@@ -873,14 +1010,15 @@ function toggleAudio() {
 const keys = {};
 let trackT = 0.0, lateral = 0.0, speed = 0.0, steerAngle = 0.0, yawSlip = 0.0;
 let distKm = 0.0, health = 100, camMode = 0, wingForceOpen = false, shake = 0;
-const CAM_NAMES = ["Chase", "1. Şahıs Kokpit", "Kaput POV", "Sinematik"];
+const CAM_NAMES = ["Chase", "1. Şahıs Kokpit", "İç Mekan İnceleme", "Kaput POV", "Sinematik"];
 
 let camSnapped = false;
 function applyCameraMode() {
   document.getElementById("btnCam").textContent = `[C] Kamera: ${CAM_NAMES[camMode]}`;
-  cockpitRig.visible = camMode === 1;
-  if (glbSteeringWheel) glbSteeringWheel.visible = camMode !== 1;
-  camera.fov = camMode === 1 ? 66 : 56;
+  cockpitRig.visible = true;
+  driverHandsGroup.visible = camMode === 1;
+  if (glbSteeringWheel) glbSteeringWheel.visible = false;
+  camera.fov = camMode === 1 ? 68 : (camMode === 2 ? 58 : 56);
   camera.updateProjectionMatrix();
   camSnapped = false;
 }
@@ -918,7 +1056,8 @@ function triggerCrash(pos, dmg) {
 window.addEventListener("keydown", (e) => {
   const k = e.key.toLowerCase();
   keys[k] = true;
-  if (k === "c") { camMode = (camMode + 1) % 4; applyCameraMode(); }
+  if (k === "c") { camMode = (camMode + 1) % CAM_NAMES.length; applyCameraMode(); }
+  else if (k === "i") { camMode = camMode === 2 ? 1 : 2; applyCameraMode(); }
   else if (k === "r") { weatherIdx = (weatherIdx + 1) % WEATHERS.length; loadWeatherHDRI(weatherIdx); }
   else if (k === "p") { paintIdx = (paintIdx + 1) % PAINTS.length; applyPaint(); }
   else if (k === "v") { specIdx = (specIdx + 1) % SPECS.length; applySpec(); }
@@ -929,7 +1068,8 @@ window.addEventListener("keydown", (e) => {
 });
 window.addEventListener("keyup", (e) => { keys[e.key.toLowerCase()] = false; });
 
-document.getElementById("btnCam").onclick = () => { camMode = (camMode + 1) % 4; applyCameraMode(); };
+document.getElementById("btnCam").onclick = () => { camMode = (camMode + 1) % CAM_NAMES.length; applyCameraMode(); };
+document.getElementById("btnInterior").onclick = () => { camMode = camMode === 2 ? 1 : 2; applyCameraMode(); };
 document.getElementById("btnWeather").onclick = () => { weatherIdx = (weatherIdx + 1) % WEATHERS.length; loadWeatherHDRI(weatherIdx); };
 document.getElementById("btnPaint").onclick = () => { paintIdx = (paintIdx + 1) % PAINTS.length; applyPaint(); };
 document.getElementById("btnSpec").onclick = () => { specIdx = (specIdx + 1) % SPECS.length; applySpec(); };
@@ -939,54 +1079,85 @@ document.getElementById("btnRepair").onclick = repairCar;
 document.getElementById("btnAudio").onclick = toggleAudio;
 
 function drawCockpitScreens(kmh, rpmNorm, gear) {
-  if (!cockpitRig.visible) return;
-  // OLED Instrument Cluster
-  dashCtx.fillStyle = "#040812";
-  dashCtx.fillRect(0, 0, 512, 192);
-  dashCtx.strokeStyle = "rgba(56,189,248,0.45)";
-  dashCtx.lineWidth = 3;
-  dashCtx.strokeRect(4, 4, 504, 184);
-  // Shift LEDs
-  for (let i = 0; i < 12; i++) {
-    const lit = rpmNorm > i / 12;
-    dashCtx.fillStyle = lit ? (i < 6 ? "#22c55e" : (i < 9 ? "#f59e0b" : "#ef4444")) : "#1e293b";
-    dashCtx.fillRect(28 + i * 38, 16, 28, 12);
+  // Update steering wheel built-in 5 shift LEDs
+  for (let i = 0; i < wheelShiftLeds.length; i++) {
+    const on = rpmNorm > 0.45 + i * 0.11;
+    wheelShiftLeds[i].emissiveIntensity = on ? 4.2 : 0.08;
   }
-  dashCtx.fillStyle = "#ffffff";
-  dashCtx.font = "900 84px ui-monospace, monospace";
-  dashCtx.fillText(String(Math.round(kmh)).padStart(3, "0"), 34, 134);
-  dashCtx.fillStyle = "#38bdf8";
-  dashCtx.font = "700 22px system-ui";
-  dashCtx.fillText("KM/H", 205, 134);
-  dashCtx.fillStyle = "#fb923c";
-  dashCtx.font = "900 76px ui-monospace, monospace";
-  dashCtx.fillText(`G${gear}`, 352, 132);
+  // High-DPI Ferrari Yellow Central Tachometer + Left/Right Telemetry Displays
+  dashCtx.fillStyle = "#05070d";
+  dashCtx.fillRect(0, 0, 1024, 384);
+  dashCtx.strokeStyle = "rgba(255,255,255,0.16)";
+  dashCtx.lineWidth = 4;
+  dashCtx.strokeRect(8, 8, 1008, 368);
+
+  // Central Giallo (Ferrari Yellow) Analog Tachometer Dial (0..9 x1000 RPM)
+  const cx = 512, cy = 205, rad = 148;
+  dashCtx.beginPath(); dashCtx.arc(cx, cy, rad, 0, Math.PI * 2);
+  dashCtx.fillStyle = "#facc15"; dashCtx.fill();
+  dashCtx.lineWidth = 10; dashCtx.strokeStyle = "#cbd5e1"; dashCtx.stroke();
+  // Redline zone (8-9k)
+  dashCtx.beginPath(); dashCtx.arc(cx, cy, rad - 14, -0.35, 0.55);
+  dashCtx.lineWidth = 18; dashCtx.strokeStyle = "#dc2626"; dashCtx.stroke();
+  // Tick marks & numbers 0..9
+  dashCtx.fillStyle = "#0f172a";
+  dashCtx.font = "900 28px system-ui";
+  dashCtx.textAlign = "center"; dashCtx.textBaseline = "middle";
+  for (let n = 0; n <= 9; n++) {
+    const a = Math.PI * 0.78 + (n / 9) * (Math.PI * 1.44);
+    const tx = cx + Math.cos(a) * (rad - 36), ty = cy + Math.sin(a) * (rad - 36);
+    dashCtx.fillText(String(n), tx, ty);
+  }
+  dashCtx.font = "800 18px system-ui";
+  dashCtx.fillText("RPM x1000", cx, cy + 54);
+  // Moving crimson tachometer needle
+  const nAng = Math.PI * 0.78 + rpmNorm * (Math.PI * 1.44);
+  dashCtx.strokeStyle = "#dc2626"; dashCtx.lineWidth = 8; dashCtx.lineCap = "round";
+  dashCtx.beginPath(); dashCtx.moveTo(cx, cy); dashCtx.lineTo(cx + Math.cos(nAng) * (rad - 24), cy + Math.sin(nAng) * (rad - 24)); dashCtx.stroke();
+  dashCtx.beginPath(); dashCtx.arc(cx, cy, 18, 0, Math.PI * 2); dashCtx.fillStyle = "#111827"; dashCtx.fill();
+
+  // Left Digital Telemetry TFT (Speed + Mode + Tire Temp)
+  dashCtx.textAlign = "left";
+  dashCtx.fillStyle = "#38bdf8"; dashCtx.font = "800 24px system-ui";
+  dashCtx.fillText("RACE MODE · CST", 36, 56);
+  dashCtx.fillStyle = "#ffffff"; dashCtx.font = "900 112px ui-monospace, monospace";
+  dashCtx.fillText(String(Math.round(kmh)).padStart(3, "0"), 32, 188);
+  dashCtx.fillStyle = "#94a3b8"; dashCtx.font = "700 26px system-ui";
+  dashCtx.fillText("KM/H", 248, 212);
+  dashCtx.fillStyle = "#22c55e"; dashCtx.font = "700 22px ui-monospace, monospace";
+  dashCtx.fillText("TYRE 84°C · OIL 96°C", 36, 326);
+
+  // Right Digital Gear & G-Force TFT
+  dashCtx.fillStyle = "#fb923c"; dashCtx.font = "900 132px ui-monospace, monospace";
+  dashCtx.fillText(`G${gear}`, 716, 178);
+  dashCtx.fillStyle = "#e2e8f0"; dashCtx.font = "700 24px ui-monospace, monospace";
+  dashCtx.fillText(`HP ${Math.round(health)}%`, 720, 324);
   dashTex.needsUpdate = true;
 
-  // Live Costa d'Oro GPS Map
+  // Center Console Live Costa d'Oro GPS Map
   gpsCtx.fillStyle = "#07111e";
-  gpsCtx.fillRect(0, 0, 256, 256);
+  gpsCtx.fillRect(0, 0, 320, 280);
   gpsCtx.strokeStyle = "#1e3a5f";
   gpsCtx.lineWidth = 2;
-  for (let i = 0; i < 256; i += 32) {
-    gpsCtx.beginPath(); gpsCtx.moveTo(i, 0); gpsCtx.lineTo(i, 256); gpsCtx.stroke();
-    gpsCtx.beginPath(); gpsCtx.moveTo(0, i); gpsCtx.lineTo(256, i); gpsCtx.stroke();
+  for (let i = 0; i < 320; i += 32) {
+    gpsCtx.beginPath(); gpsCtx.moveTo(i, 0); gpsCtx.lineTo(i, 280); gpsCtx.stroke();
+    gpsCtx.beginPath(); gpsCtx.moveTo(0, i); gpsCtx.lineTo(320, i); gpsCtx.stroke();
   }
   gpsCtx.strokeStyle = "#38bdf8";
-  gpsCtx.lineWidth = 5;
+  gpsCtx.lineWidth = 6;
   gpsCtx.beginPath();
   for (let i = 0; i <= 40; i++) {
     const p = trackCurve.getPointAt((trackT + (i - 10) * 0.004 + 1) % 1);
-    const x = 128 + (p.x - playerGroup.position.x) * 0.45;
-    const y = 160 + (p.z - playerGroup.position.z) * 0.45;
+    const x = 160 + (p.x - playerGroup.position.x) * 0.52;
+    const y = 170 + (p.z - playerGroup.position.z) * 0.52;
     if (i === 0) gpsCtx.moveTo(x, y); else gpsCtx.lineTo(x, y);
   }
   gpsCtx.stroke();
   gpsCtx.fillStyle = "#f43f5e";
-  gpsCtx.beginPath(); gpsCtx.arc(128, 160, 7, 0, Math.PI * 2); gpsCtx.fill();
-  gpsCtx.fillStyle = "#e2e8f0";
-  gpsCtx.font = "700 14px system-ui";
-  gpsCtx.fillText("COSTA D'ORO · PASSO SERA", 16, 26);
+  gpsCtx.beginPath(); gpsCtx.arc(160, 170, 8, 0, Math.PI * 2); gpsCtx.fill();
+  gpsCtx.fillStyle = "#f8fafc";
+  gpsCtx.font = "800 16px system-ui";
+  gpsCtx.fillText("COSTA D'ORO · PASSO SERA", 20, 28);
   gpsTex.needsUpdate = true;
 }
 
@@ -1098,10 +1269,17 @@ function animate() {
     camLookAt.copy(new THREE.Vector3(0, 0.85, -14)).applyMatrix4(playerGroup.matrixWorld);
     camera.lookAt(camLookAt);
   } else if (camMode === 1) {
-    camera.position.copy(new THREE.Vector3(-0.34, 1.03, -0.10)).applyMatrix4(playerGroup.matrixWorld).add(sh.multiplyScalar(0.15));
-    camLookAt.copy(new THREE.Vector3(-0.28, 0.86, -16)).applyMatrix4(playerGroup.matrixWorld);
+    // 1st-Person Driver Cockpit POV: panoramic view showing hands + wheel + yellow tach + GPS + Alpine road
+    camera.position.copy(new THREE.Vector3(-0.34, 1.04, 0.04)).applyMatrix4(playerGroup.matrixWorld).add(sh.multiplyScalar(0.14));
+    camLookAt.copy(new THREE.Vector3(-0.24, 0.80, -3.5)).applyMatrix4(playerGroup.matrixWorld);
     camera.lookAt(camLookAt);
   } else if (camMode === 2) {
+    // Interior Showcase Inspection Camera: orbits gently over the passenger shoulder to show FULL cabin detail!
+    const sw = Math.sin(performance.now() * 0.0007) * 0.14;
+    camera.position.copy(new THREE.Vector3(0.46 + sw, 1.18, 0.34)).applyMatrix4(playerGroup.matrixWorld);
+    camLookAt.copy(new THREE.Vector3(-0.22, 0.78, -0.58)).applyMatrix4(playerGroup.matrixWorld);
+    camera.lookAt(camLookAt);
+  } else if (camMode === 3) {
     camera.position.copy(new THREE.Vector3(0, 1.02, -0.95)).applyMatrix4(playerGroup.matrixWorld).add(sh.multiplyScalar(0.2));
     camLookAt.copy(new THREE.Vector3(0, 0.85, -24)).applyMatrix4(playerGroup.matrixWorld);
     camera.lookAt(camLookAt);

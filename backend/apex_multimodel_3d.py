@@ -369,9 +369,25 @@ def make_mat(name, col, metal=0.1, rough=0.4, emit=None, emit_str=0.0):
     return m
 
 if mode == "car_interior":
-    # Neural fotogercekci araba govdesinin disina TASMADAN (inner cabin bounding box icine) kokpit + rig montaji
+    # Keep watertight single-mesh neural exteriors 100% artifact-free (no jagged poly cuts or poking cubes)
     mn_c, mx_c = world_bounds(meshes)
     h_car = max(mx_c.z - mn_c.z, 0.8)
+    mat_paint = bpy.data.materials.new("Apex_RossoClearcoat")
+    mat_paint.use_nodes = True
+    bp = mat_paint.node_tree.nodes.get("Principled BSDF")
+    bp.inputs["Base Color"].default_value = (0.58, 0.022, 0.032, 1.0)
+    bp.inputs["Metallic"].default_value = 0.82
+    bp.inputs["Roughness"].default_value = 0.14
+    if "Coat Weight" in bp.inputs:
+        bp.inputs["Coat Weight"].default_value = 1.0
+        bp.inputs["Coat Roughness"].default_value = 0.03
+    for m in meshes:
+        has_tex = any(mat and mat.use_nodes and any(n.type == "TEX_IMAGE" for n in mat.node_tree.nodes) for mat in m.data.materials)
+        if not has_tex:
+            m.data.materials.clear()
+            m.data.materials.append(mat_paint)
+
+    # Mechanical 4-wheel + chassis rig (72f spin)
     arm_data = bpy.data.armatures.new("ApexCarRig")
     arm = bpy.data.objects.new("ApexCarRig", arm_data)
     bpy.context.scene.collection.objects.link(arm)
@@ -460,7 +476,7 @@ for m in meshes:
     for mat in m.data.materials:
         if mat and mat.use_nodes and any(n.type == "TEX_IMAGE" for n in mat.node_tree.nodes):
             has_tex = True
-    if not has_tex:
+    if not has_tex and mode != "car_interior":
         pbr_m = bpy.data.materials.new("Apex_Neural_Clearcoat")
         pbr_m.use_nodes = True
         bsdf = pbr_m.node_tree.nodes.get("Principled BSDF")
