@@ -1,0 +1,431 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>VECTOR-APEX HUMAN STUDIO — Photoreal Animated 3D Humans</title>
+<style>
+  * { box-sizing: border-box; user-select: none; }
+  html, body { margin: 0; width: 100%; height: 100%; overflow: hidden; background: #04070e; font-family: "Segoe UI", system-ui, sans-serif; color: #f1f5f9; }
+  #loading {
+    position: fixed; inset: 0; z-index: 40; display: flex; flex-direction: column; align-items: center; justify-content: center;
+    background: radial-gradient(circle at 50% 45%, #0c1729 0%, #03060c 72%); transition: opacity 0.4s ease;
+  }
+  #loading.hidden { opacity: 0; pointer-events: none; }
+  .ld-title { font-size: 24px; font-weight: 900; letter-spacing: 0.24em; color: #fff; }
+  .ld-sub { margin-top: 8px; font-size: 12px; color: #38bdf8; letter-spacing: 0.12em; }
+  #hud { position: fixed; inset: 0; z-index: 10; pointer-events: none; display: flex; flex-direction: column; justify-content: space-between; padding: 16px 20px; }
+  .row { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; }
+  .bottom { align-items: flex-end; }
+  .pill { background: rgba(5, 11, 20, 0.72); border: 1px solid rgba(148, 163, 184, 0.28); border-radius: 11px; padding: 10px 14px; backdrop-filter: blur(10px); }
+  .brand { font-weight: 900; letter-spacing: 0.16em; font-size: 13px; color: #f8fafc; }
+  .sub { font-size: 10.5px; color: #38bdf8; letter-spacing: 0.10em; margin-top: 2px; }
+  .controls { display: flex; gap: 6px; flex-wrap: wrap; pointer-events: auto; max-width: 720px; justify-content: flex-end; }
+  .btn {
+    background: rgba(7, 15, 28, 0.82); color: #e2e8f0; border: 1px solid rgba(148, 163, 184, 0.34);
+    border-radius: 8px; padding: 6px 11px; font-size: 11px; font-weight: 700; cursor: pointer; backdrop-filter: blur(8px);
+    transition: all 0.15s ease;
+  }
+  .btn:hover, .btn.active { background: rgba(14, 116, 144, 0.55); border-color: #38bdf8; color: #fff; }
+  .stat { font-family: ui-monospace, monospace; font-size: 11px; color: #cbd5e1; line-height: 1.6; }
+  .speed-row { display: flex; align-items: center; gap: 8px; pointer-events: auto; margin-top: 6px; }
+</style>
+<script type="importmap">
+{
+  "imports": {
+    "three": "https://cdn.jsdelivr.net/npm/three@0.168.0/build/three.module.js",
+    "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.168.0/examples/jsm/"
+  }
+}
+</script>
+</head>
+<body>
+<div id="loading">
+  <div class="ld-title">VECTOR-APEX HUMAN STUDIO</div>
+  <div class="ld-sub" id="ldStatus">REAL HDRI + SKELETAL HUMAN RIG + SSS SKIN YÜKLENİYOR...</div>
+</div>
+
+<div id="hud">
+  <div class="row">
+    <div class="pill">
+      <div class="brand" id="charTitle">TACTICAL HUMAN · 52-BONE SKELETAL RIG</div>
+      <div class="sub" id="envInfo">STUDIO HDRI · PBR + SUBSURFACE SKIN · LIVE ANIMATION BLENDER</div>
+    </div>
+    <div class="controls">
+      <button class="btn active" id="btnChar1">[1] Taktik İnsan</button>
+      <button class="btn" id="btnChar2">[2] Gerçekçi Kadın</button>
+      <button class="btn" id="btnChar3">[3] 3D Tarama Yüz (SSS)</button>
+      <button class="btn active" id="btnAnimIdle">Idle</button>
+      <button class="btn" id="btnAnimWalk">Walk</button>
+      <button class="btn" id="btnAnimRun">Run</button>
+      <button class="btn" id="btnSkel">[K] İskelet X-Ray</button>
+      <button class="btn" id="btnEnv">[R] HDRI Işık</button>
+      <button class="btn" id="btnCam">[C] Kamera</button>
+    </div>
+  </div>
+  <div class="row bottom">
+    <div class="pill stat">
+      WASD: Karakteri Yürüt / Koştur (Taktik İnsan) · Fare Sürükle: 360° İncele · Tekerlek: Zoom<br />
+      1/2/3: Karakter Değiştir · K: 52 Kemik İskelet X-Ray · R: 4 Real PolyHaven HDRI · C: Yakın/Tam Boy
+    </div>
+    <div class="pill stat">
+      <div id="rigStats">BONES: -- · ACTIVE CLIP: -- · FPS: 60</div>
+      <div class="speed-row">
+        <span>HIZ</span>
+        <input id="speedSlider" type="range" min="0" max="2" step="0.05" value="1" />
+        <span id="speedVal">1.00x</span>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script type="module">
+import * as THREE from "three";
+import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
+import { RGBELoader } from "three/addons/loaders/RGBELoader.js";
+import { OrbitControls } from "three/addons/controls/OrbitControls.js";
+import { EffectComposer } from "three/addons/postprocessing/EffectComposer.js";
+import { RenderPass } from "three/addons/postprocessing/RenderPass.js";
+import { UnrealBloomPass } from "three/addons/postprocessing/UnrealBloomPass.js";
+import { OutputPass } from "three/addons/postprocessing/OutputPass.js";
+
+const ldEl = document.getElementById("loading");
+const ldStatus = document.getElementById("ldStatus");
+
+const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: "high-performance" });
+renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+renderer.setSize(window.innerWidth, window.innerHeight);
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.12;
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+document.body.appendChild(renderer.domElement);
+
+const scene = new THREE.Scene();
+const camera = new THREE.PerspectiveCamera(42, window.innerWidth / window.innerHeight, 0.05, 150);
+camera.position.set(1.45, 1.48, 2.75);
+
+const controls = new OrbitControls(camera, renderer.domElement);
+controls.enableDamping = true;
+controls.dampingFactor = 0.06;
+controls.target.set(0, 0.98, 0);
+controls.minDistance = 0.45;
+controls.maxDistance = 8.5;
+
+const composer = new EffectComposer(renderer);
+composer.addPass(new RenderPass(scene, camera));
+composer.addPass(new UnrealBloomPass(new THREE.Vector2(window.innerWidth, window.innerHeight), 0.22, 0.4, 1.2));
+composer.addPass(new OutputPass());
+
+// 3-Point Cinema Lighting Rig
+const keyLight = new THREE.DirectionalLight(0xfff5e8, 2.8);
+keyLight.position.set(3.5, 5.2, 3.8);
+keyLight.castShadow = true;
+keyLight.shadow.mapSize.set(2048, 2048);
+keyLight.shadow.camera.left = -3.5; keyLight.shadow.camera.right = 3.5;
+keyLight.shadow.camera.top = 3.5; keyLight.shadow.camera.bottom = -3.5;
+keyLight.shadow.bias = -0.0003;
+const rimLight = new THREE.DirectionalLight(0x7cc8ff, 1.85);
+rimLight.position.set(-3.2, 3.2, -3.5);
+const fillLight = new THREE.HemisphereLight(0xd8e6ff, 0x161b26, 0.65);
+scene.add(keyLight, rimLight, fillLight);
+
+// Glossy Photogrammetry PBR Studio Floor
+const texLoader = new THREE.TextureLoader();
+texLoader.setCrossOrigin("anonymous");
+const flDiff = texLoader.load("https://dl.polyhaven.org/file/ph-assets/Textures/jpg/1k/asphalt_02/asphalt_02_diff_1k.jpg");
+const flNor = texLoader.load("https://dl.polyhaven.org/file/ph-assets/Textures/jpg/1k/asphalt_02/asphalt_02_nor_gl_1k.jpg");
+const flRough = texLoader.load("https://dl.polyhaven.org/file/ph-assets/Textures/jpg/1k/asphalt_02/asphalt_02_rough_1k.jpg");
+for (const t of [flDiff, flNor, flRough]) { t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(8, 8); }
+flDiff.colorSpace = THREE.SRGBColorSpace;
+const floor = new THREE.Mesh(
+  new THREE.CircleGeometry(14, 64),
+  new THREE.MeshPhysicalMaterial({
+    map: flDiff, normalMap: flNor, normalScale: new THREE.Vector2(0.7, 0.7), roughnessMap: flRough,
+    color: 0x262d38, roughness: 0.24, metalness: 0.14, clearcoat: 0.65, clearcoatRoughness: 0.14, envMapIntensity: 1.4,
+  })
+);
+floor.rotation.x = -Math.PI / 2;
+floor.receiveShadow = true;
+scene.add(floor);
+
+// Subtle cyan holo ring under character
+const ring = new THREE.Mesh(
+  new THREE.RingGeometry(0.92, 0.96, 64),
+  new THREE.MeshBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.55, side: THREE.DoubleSide })
+);
+ring.rotation.x = -Math.PI / 2; ring.position.y = 0.005;
+scene.add(ring);
+
+// 4 Real 1K PolyHaven HDRI Environments
+const ENVS = [
+  { name: "Sinema Stüdyo", url: "https://dl.polyhaven.org/file/ph-assets/HDRIs/hdr/1k/studio_small_09_1k.hdr", bg: 0x090e18 },
+  { name: "Alpler Gün Işığı", url: "https://dl.polyhaven.org/file/ph-assets/HDRIs/hdr/1k/kloofendal_48d_partly_cloudy_puresky_1k.hdr", bg: null },
+  { name: "Altın Gün Batımı", url: "https://dl.polyhaven.org/file/ph-assets/HDRIs/hdr/1k/syferfontein_0d_clear_puresky_1k.hdr", bg: null },
+  { name: "Gece Neon", url: "https://dl.polyhaven.org/file/ph-assets/HDRIs/hdr/1k/rogland_clear_night_1k.hdr", bg: null },
+];
+let envIdx = 0;
+const pmrem = new THREE.PMREMGenerator(renderer);
+const rgbe = new RGBELoader();
+const envCache = new Map();
+
+function loadEnv(i) {
+  const e = ENVS[i];
+  document.getElementById("envInfo").textContent = `${e.name.toUpperCase()} HDRI · PBR + SUBSURFACE SKIN · LIVE SKELETAL MOTION`;
+  if (envCache.has(e.url)) {
+    const c = envCache.get(e.url);
+    scene.environment = c.env;
+    scene.background = e.bg ? new THREE.Color(e.bg) : c.bg;
+    scene.backgroundBlurriness = 0.08;
+    return Promise.resolve();
+  }
+  return new Promise((res) => {
+    rgbe.load(e.url, (tex) => {
+      tex.mapping = THREE.EquirectangularReflectionMapping;
+      const rt = pmrem.fromEquirectangular(tex);
+      envCache.set(e.url, { env: rt.texture, bg: tex });
+      if (envIdx === i) {
+        scene.environment = rt.texture;
+        scene.background = e.bg ? new THREE.Color(e.bg) : tex;
+        scene.backgroundBlurriness = 0.08;
+      }
+      res();
+    }, undefined, () => res());
+  });
+}
+
+// ── Load 3 Real Human Models ─────────────────────────────────────────────────
+const BASE = "https://cdn.jsdelivr.net/gh/mrdoob/three.js@r168/examples/models/gltf/";
+const loader = new GLTFLoader();
+const chars = {};
+let activeKey = "soldier";
+let showSkeleton = false;
+let animSpeed = 1.0;
+let currentClipName = "Run";
+let camPreset = 0;
+
+function normalizeCharacter(root, targetH = 1.80) {
+  const box = new THREE.Box3().setFromObject(root);
+  const sz = box.getSize(new THREE.Vector3());
+  const sc = targetH / Math.max(sz.y, 0.1);
+  root.scale.multiplyScalar(sc);
+  const box2 = new THREE.Box3().setFromObject(root);
+  const ctr = box2.getCenter(new THREE.Vector3());
+  root.position.set(-ctr.x, -box2.min.y, -ctr.z);
+  let bones = 0;
+  root.traverse((o) => {
+    if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; }
+    if (o.isBone) bones++;
+  });
+  return bones;
+}
+
+function setActiveCharacter(key) {
+  activeKey = key;
+  for (const [k, item] of Object.entries(chars)) {
+    item.group.visible = k === key;
+    if (item.skel) item.skel.visible = (k === key) && showSkeleton;
+  }
+  for (const [id, k] of [["btnChar1", "soldier"], ["btnChar2", "michelle"], ["btnChar3", "face"]]) {
+    document.getElementById(id).classList.toggle("active", k === key);
+  }
+  const c = chars[key];
+  if (!c) return;
+  document.getElementById("charTitle").textContent = c.title;
+  if (key === "face") {
+    camera.position.set(0.28, 1.32, 0.72);
+    controls.target.set(0, 1.28, 0);
+  } else {
+    camera.position.set(1.45, 1.48, 2.75);
+    controls.target.set(0, 0.98, 0);
+  }
+  updateStats();
+}
+
+function playSoldierClip(name) {
+  const s = chars.soldier;
+  if (!s || !s.actions[name]) return;
+  if (s.activeAction && s.activeAction !== s.actions[name]) {
+    s.actions[name].reset().fadeIn(0.28).play();
+    s.activeAction.fadeOut(0.28);
+  } else {
+    s.actions[name].reset().play();
+  }
+  s.activeAction = s.actions[name];
+  currentClipName = name;
+  for (const [id, cn] of [["btnAnimIdle", "Idle"], ["btnAnimWalk", "Walk"], ["btnAnimRun", "Run"]]) {
+    document.getElementById(id).classList.toggle("active", cn === name);
+  }
+  updateStats();
+}
+
+function updateStats() {
+  const c = chars[activeKey];
+  if (!c) return;
+  const clip = activeKey === "soldier" ? currentClipName : (activeKey === "michelle" ? "Samba Motion" : "Pore Normal + SSS");
+  document.getElementById("rigStats").textContent = `BONES: ${c.bones} · CLIP: ${clip} · REAL PBR + HDRI`;
+}
+
+async function initAll() {
+  ldStatus.textContent = "1/3 REAL POLYHAVEN HDRI YÜKLENİYOR...";
+  await loadEnv(0);
+
+  ldStatus.textContent = "2/3 TAKTİK İNSAN (52 KEMİK + IDLE/WALK/RUN) YÜKLENİYOR...";
+  await new Promise((res) => {
+    loader.load(BASE + "Soldier.glb", (gltf) => {
+      const g = new THREE.Group();
+      const model = gltf.scene;
+      // Rotate so soldier faces camera (+Z)
+      model.rotation.y = Math.PI;
+      g.add(model);
+      const bones = normalizeCharacter(model, 1.82);
+      const mixer = new THREE.AnimationMixer(model);
+      const actions = {};
+      for (const clip of gltf.animations) {
+        actions[clip.name] = mixer.clipAction(clip);
+      }
+      const skel = new THREE.SkeletonHelper(model);
+      skel.visible = false;
+      scene.add(g, skel);
+      chars.soldier = { group: g, model, mixer, actions, activeAction: null, skel, bones, title: `TACTICAL HUMAN · ${bones}-BONE SKELETAL RIG` };
+      playSoldierClip("Run");
+      res();
+    }, undefined, () => res());
+  });
+
+  ldStatus.textContent = "3/3 GERÇEKÇİ KADIN + 3D TARAMA YÜZ (SSS) YÜKLENİYOR...";
+  await Promise.all([
+    new Promise((res) => {
+      loader.load(BASE + "Michelle.glb", (gltf) => {
+        const g = new THREE.Group();
+        const model = gltf.scene;
+        g.add(model);
+        const bones = normalizeCharacter(model, 1.72);
+        const mixer = new THREE.AnimationMixer(model);
+        if (gltf.animations[0]) mixer.clipAction(gltf.animations[0]).play();
+        const skel = new THREE.SkeletonHelper(model);
+        skel.visible = false;
+        g.visible = false;
+        scene.add(g, skel);
+        chars.michelle = { group: g, model, mixer, skel, bones, title: `REALISTIC HUMAN (MIXAMO) · ${bones}-BONE RIG` };
+        res();
+      }, undefined, () => res());
+    }),
+    new Promise((res) => {
+      loader.load(BASE + "LeePerrySmith/LeePerrySmith.glb", (gltf) => {
+        const g = new THREE.Group();
+        const model = gltf.scene;
+        const colMap = texLoader.load(BASE + "LeePerrySmith/Map-COL.jpg");
+        colMap.colorSpace = THREE.SRGBColorSpace;
+        const norMap = texLoader.load(BASE + "LeePerrySmith/Infinite-Level_02_Tangent_SmoothUV.jpg");
+        const skinMat = new THREE.MeshPhysicalMaterial({
+          map: colMap, normalMap: norMap, normalScale: new THREE.Vector2(0.85, 0.85),
+          roughness: 0.42, metalness: 0.0, sheen: 0.45, sheenRoughness: 0.55, sheenColor: new THREE.Color(0xffb8a0),
+          clearcoat: 0.14, clearcoatRoughness: 0.36, envMapIntensity: 1.0,
+        });
+        model.traverse((o) => { if (o.isMesh) { o.material = skinMat; o.castShadow = true; } });
+        g.add(model);
+        normalizeCharacter(model, 0.42);
+        model.position.y += 1.06;
+        g.visible = false;
+        scene.add(g);
+        chars.face = { group: g, model, mixer: null, skel: null, bones: 0, title: "3D-SCANNED PHOTOREAL HUMAN FACE · PORE NORMAL + SSS" };
+        res();
+      }, undefined, () => res());
+    }),
+  ]);
+
+  setActiveCharacter("soldier");
+  ldEl.classList.add("hidden");
+}
+
+// Keyboard + UI bindings
+const keys = {};
+window.addEventListener("keydown", (e) => {
+  const k = e.key.toLowerCase();
+  keys[k] = true;
+  if (k === "1") setActiveCharacter("soldier");
+  else if (k === "2") setActiveCharacter("michelle");
+  else if (k === "3") setActiveCharacter("face");
+  else if (k === "k") {
+    showSkeleton = !showSkeleton;
+    document.getElementById("btnSkel").classList.toggle("active", showSkeleton);
+    if (chars[activeKey]?.skel) chars[activeKey].skel.visible = showSkeleton;
+  } else if (k === "r") {
+    envIdx = (envIdx + 1) % ENVS.length; loadEnv(envIdx);
+  } else if (k === "c") {
+    camPreset = (camPreset + 1) % 3;
+    if (camPreset === 0) { camera.position.set(1.45, 1.48, 2.75); controls.target.set(0, 0.98, 0); }
+    else if (camPreset === 1) { camera.position.set(0.42, 1.56, 1.05); controls.target.set(0, 1.52, 0); }
+    else { camera.position.set(-2.1, 1.25, 2.0); controls.target.set(0, 0.95, 0); }
+  }
+});
+window.addEventListener("keyup", (e) => { keys[e.key.toLowerCase()] = false; });
+
+document.getElementById("btnChar1").onclick = () => setActiveCharacter("soldier");
+document.getElementById("btnChar2").onclick = () => setActiveCharacter("michelle");
+document.getElementById("btnChar3").onclick = () => setActiveCharacter("face");
+document.getElementById("btnAnimIdle").onclick = () => { setActiveCharacter("soldier"); playSoldierClip("Idle"); };
+document.getElementById("btnAnimWalk").onclick = () => { setActiveCharacter("soldier"); playSoldierClip("Walk"); };
+document.getElementById("btnAnimRun").onclick = () => { setActiveCharacter("soldier"); playSoldierClip("Run"); };
+document.getElementById("btnSkel").onclick = () => {
+  showSkeleton = !showSkeleton;
+  document.getElementById("btnSkel").classList.toggle("active", showSkeleton);
+  if (chars[activeKey]?.skel) chars[activeKey].skel.visible = showSkeleton;
+};
+document.getElementById("btnEnv").onclick = () => { envIdx = (envIdx + 1) % ENVS.length; loadEnv(envIdx); };
+document.getElementById("btnCam").onclick = () => {
+  camPreset = (camPreset + 1) % 3;
+  if (camPreset === 0) { camera.position.set(1.45, 1.48, 2.75); controls.target.set(0, 0.98, 0); }
+  else if (camPreset === 1) { camera.position.set(0.42, 1.56, 1.05); controls.target.set(0, 1.52, 0); }
+  else { camera.position.set(-2.1, 1.25, 2.0); controls.target.set(0, 0.95, 0); }
+};
+document.getElementById("speedSlider").oninput = (e) => {
+  animSpeed = parseFloat(e.target.value);
+  document.getElementById("speedVal").textContent = `${animSpeed.toFixed(2)}x`;
+};
+
+const clock = new THREE.Clock();
+function animate() {
+  requestAnimationFrame(animate);
+  const dt = Math.min(clock.getDelta(), 0.05);
+  for (const c of Object.values(chars)) {
+    if (c.mixer && c.group.visible) c.mixer.update(dt * animSpeed);
+  }
+  // Subtle organic breathing + head scan on 3D-scanned face
+  if (activeKey === "face" && chars.face) {
+    const t = performance.now() * 0.001;
+    chars.face.model.rotation.y = Math.sin(t * 0.7) * 0.28;
+    chars.face.model.rotation.x = Math.sin(t * 1.1) * 0.06;
+  }
+  // WASD locomotion on Tactical Human
+  if (activeKey === "soldier" && chars.soldier) {
+    const mx = ((keys["d"] ? 1 : 0) - (keys["a"] ? 1 : 0));
+    const mz = ((keys["s"] ? 1 : 0) - (keys["w"] ? 1 : 0));
+    if (mx !== 0 || mz !== 0) {
+      const ang = Math.atan2(mx, mz);
+      chars.soldier.group.rotation.y = THREE.MathUtils.lerp(chars.soldier.group.rotation.y, ang, dt * 8);
+      const spd = keys["shift"] ? 4.2 : 1.9;
+      chars.soldier.group.position.x = THREE.MathUtils.clamp(chars.soldier.group.position.x + mx * spd * dt, -6, 6);
+      chars.soldier.group.position.z = THREE.MathUtils.clamp(chars.soldier.group.position.z + mz * spd * dt, -6, 6);
+      ring.position.x = chars.soldier.group.position.x;
+      ring.position.z = chars.soldier.group.position.z;
+      const want = keys["shift"] ? "Run" : "Walk";
+      if (currentClipName !== want) playSoldierClip(want);
+    }
+  }
+  controls.update();
+  composer.render();
+}
+
+window.addEventListener("resize", () => {
+  camera.aspect = window.innerWidth / window.innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(window.innerWidth, window.innerHeight);
+  composer.setSize(window.innerWidth, window.innerHeight);
+});
+
+initAll().then(() => animate());
+</script>
+</body>
+</html>

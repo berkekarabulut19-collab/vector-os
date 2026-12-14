@@ -1497,6 +1497,14 @@ async def api_omni_showcase_strada() -> FileResponse:
     return FileResponse(demo, media_type="text/html")
 
 
+@app.get("/api/omni/showcase/human", dependencies=[Depends(require_auth)])
+async def api_omni_showcase_human() -> FileResponse:
+    demo = (PROJECT_ROOT / "aegis_3d_studio" / "apex_human_studio.html").resolve()
+    if not demo.exists():
+        raise HTTPException(status_code=404, detail="Human Studio showcase bulunamadi")
+    return FileResponse(demo, media_type="text/html")
+
+
 # ── Serve Built React Frontend SPA ───────────────────────────────────────────
 if FRONTEND_DIST.exists():
     assets_dir = FRONTEND_DIST / "assets"

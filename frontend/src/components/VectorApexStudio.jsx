@@ -872,18 +872,30 @@ export default function VectorApexStudio({ onClose }) {
         {tab === "omni" && (
           <div style={{ flex: 1, minHeight: 0, display: "grid", gridTemplateColumns: "390px 1fr", gap: 12 }}>
             <div className="scroll-thin" style={{ display: "flex", flexDirection: "column", gap: 8, overflowY: "auto", padding: 12, borderRadius: 8, border: "1px solid var(--border-hud)", background: "rgba(6, 15, 25, 0.72)" }}>
-              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
                 <div className="hud-title"><Zap size={13} /> VECTOR-APEX OMNI AGENT</div>
-                <button
-                  className="hud-btn emerald"
-                  style={{ padding: "4px 8px", fontSize: 10 }}
-                  onClick={() => {
-                    const tok = encodeURIComponent(getStoredToken() || "");
-                    setOmniPreviewUrl(`${getApiUrl("/api/omni/showcase/strada")}${tok ? `?token=${tok}` : ""}`);
-                  }}
-                >
-                  ▶ Strada Apex GT Oyna
-                </button>
+                <div style={{ display: "flex", gap: 5 }}>
+                  <button
+                    className="hud-btn emerald"
+                    style={{ padding: "4px 8px", fontSize: 10 }}
+                    onClick={() => {
+                      const tok = encodeURIComponent(getStoredToken() || "");
+                      setOmniPreviewUrl(`${getApiUrl("/api/omni/showcase/strada")}${tok ? `?token=${tok}` : ""}`);
+                    }}
+                  >
+                    ▶ Strada GT
+                  </button>
+                  <button
+                    className="hud-btn active"
+                    style={{ padding: "4px 8px", fontSize: 10 }}
+                    onClick={() => {
+                      const tok = encodeURIComponent(getStoredToken() || "");
+                      setOmniPreviewUrl(`${getApiUrl("/api/omni/showcase/human")}${tok ? `?token=${tok}` : ""}`);
+                    }}
+                  >
+                    ▶ İnsan Stüdyosu
+                  </button>
+                </div>
               </div>
               <div style={{ fontSize: 11, color: "#94a3b8", lineHeight: 1.45 }}>
                 Otonom Astra Döngüsü: 4-Kanal PBR Doku → Opsiyonel Neural 3D + Draco LOD → Çok Turlu Kod &amp; Doğrulama → Auto-Checkpoint/Rollback → .ZIP Paket.
