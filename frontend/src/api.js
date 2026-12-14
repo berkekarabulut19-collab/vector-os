@@ -3131,6 +3131,41 @@ export function getUnifiedGatewayConfig() {
   };
 }
 
+const SELECTED_MODEL_STORAGE = "vector_apex_selected_model";
+
+export const MODEL_CHOICES = [
+  { id: "vector-apex", label: "VECTOR-APEX (Oto)", short: "Oto", badge: "AUTO", tag: "", desc: "İsteğe göre en uygun motoru seçer" },
+  { id: "vector-apex-3d", label: "APEX-3D Flagship (Astra/Fable/Kimi)", short: "Astra 3D", badge: "VIP 3D", tag: "[3d] ", desc: "GPT-6.2-Astra, Fable 5.2, Kimi K3.1 Pro" },
+  { id: "vector-apex-code", label: "APEX-KOD (0 TL Kod/3D)", short: "0 TL Kod", badge: "0 TL KOD", tag: "[kod] ", desc: "Groq 120B, DSv4.1, Kimi K3.1, Nemotron 550B" },
+  { id: "vector-apex-fast", label: "APEX-HIZLI (0.2s Flash)", short: "Hızlı", badge: "0.2s", tag: "[hızlı] ", desc: "Groq, Gemini, Sandbase Flash" },
+  { id: "vector-apex-free", label: "APEX-SERBEST (Açık Ağırlık)", short: "Serbest", badge: "AÇIK", tag: "[serbest] ", desc: "0 kredi, sansürsüz açık ağırlık havuz" },
+];
+
+export function getSelectedUnifiedModel() {
+  try {
+    const val = localStorage.getItem(SELECTED_MODEL_STORAGE) || "vector-apex";
+    return MODEL_CHOICES.some((m) => m.id === val) ? val : "vector-apex";
+  } catch {
+    return "vector-apex";
+  }
+}
+
+export function setSelectedUnifiedModel(id) {
+  const clean = MODEL_CHOICES.some((m) => m.id === id) ? id : "vector-apex";
+  try {
+    localStorage.setItem(SELECTED_MODEL_STORAGE, clean);
+  } catch {}
+  return clean;
+}
+
+export function applySelectedModelTag(rawText, modelId = getSelectedUnifiedModel()) {
+  const txt = String(rawText || "").trim();
+  if (!txt || txt.startsWith("/")) return txt;
+  if (/^\s*\[(3d|flagship|kod|code|h[ıi]zl[ıi]|fast|serbest|free)\]/i.test(txt)) return txt;
+  const choice = MODEL_CHOICES.find((m) => m.id === modelId);
+  return choice?.tag ? `${choice.tag}${txt}` : txt;
+}
+
 export async function runPersistentForgeLoop({ prompt, mode = "html", rounds = 3, tierMode = "free", onProgress, signal }) {
   const safePrompt = String(prompt || "").trim();
   if (!safePrompt) {

@@ -36,6 +36,8 @@ import {
   Users,
   Video,
   Box,
+  Maximize2,
+  Minimize2,
 } from "lucide-react";
 import JarvisCoreCanvas from "../components/JarvisCoreCanvas.jsx";
 import TelemetryPanel from "../components/TelemetryPanel.jsx";
@@ -46,7 +48,18 @@ import InAppBrowser from "../components/InAppBrowser.jsx";
 import PcControlCenter from "../components/PcControlCenter.jsx";
 import HudFocusCard from "../components/HudFocusCard.jsx";
 import VectorApexStudio from "../components/VectorApexStudio.jsx";
-import { apiFetch, executeDirectTool, getApiUrl, getStoredToken, voicePlayer } from "../api.js";
+import {
+  MODEL_CHOICES,
+  apiFetch,
+  applySelectedModelTag,
+  executeDirectTool,
+  getApiUrl,
+  getSelectedUnifiedModel,
+  getStoredToken,
+  readWebUrlMarkdown,
+  setSelectedUnifiedModel,
+  voicePlayer,
+} from "../api.js";
 
 function latLonToTile(lat, lon, zoom) {
   const latRad = (lat * Math.PI) / 180;
@@ -104,8 +117,12 @@ export default function DesktopHUD({
   onClearMemory,
 }) {
   const [input, setInput] = useState("");
+  const [drawerChatInput, setDrawerChatInput] = useState("");
+  const [selectedModel, setSelectedModel] = useState(() => getSelectedUnifiedModel());
+  const [chatWide, setChatWide] = useState(false);
+  const [urlReading, setUrlReading] = useState(false);
   const [volume, setVolume] = useState(50);
-  const [drawer, setDrawer] = useState("none"); // none | tools | chat | pcscreen | phone | browser
+  const [drawer, setDrawer] = useState("none"); // none | tools | chat | pcscreen | phone | browser | studio3d
   const [qrTab, setQrTab] = useState("apk");
   const [toast, setToast] = useState("");
   const [now, setNow] = useState(() => new Date());
@@ -132,7 +149,7 @@ export default function DesktopHUD({
     return () => window.removeEventListener("resize", onResize);
   }, []);
 
-  // Keyboard shortcuts: F4 mic toggle, F6 camera toggle, Escape close drawer
+  // Keyboard shortcuts: F4 mic, F6 camera, Ctrl+K chat, Ctrl+3 3D Studio, Ctrl+Shift+P PC Deck, Escape close
   useEffect(() => {
     const onKey = (e) => {
       if (e.key === "F4") {
@@ -141,6 +158,15 @@ export default function DesktopHUD({
       } else if (e.key === "F6") {
         e.preventDefault();
         onToggleCamera?.();
+      } else if (e.ctrlKey && e.key.toLowerCase() === "k") {
+        e.preventDefault();
+        setDrawer((d) => (d === "chat" ? "none" : "chat"));
+      } else if (e.ctrlKey && e.key === "3") {
+        e.preventDefault();
+        setDrawer((d) => (d === "studio3d" ? "none" : "studio3d"));
+      } else if (e.ctrlKey && e.shiftKey && e.key.toLowerCase() === "p") {
+        e.preventDefault();
+        setDrawer((d) => (d === "tools" ? "none" : "tools"));
       } else if (e.key === "Escape" && drawer !== "none") {
         setDrawer("none");
       }
@@ -167,10 +193,41 @@ export default function DesktopHUD({
     }
   }, [messages.length]);
 
+  const sendWithSelectedModel = async (rawText) => {
+    const clean = String(rawText || "").trim();
+    if (!clean) return;
+    const okuMatch = clean.match(/^\/oku\s+(https?:\/\/\S+)/i);
+    if (okuMatch) {
+      setUrlReading(true);
+      flash("Web sayfası okunuyor (Jina 0 TL)...");
+      const res = await readWebUrlMarkdown(okuMatch[1], 10000);
+      setUrlReading(false);
+      if (res?.ok && res?.content) {
+        onSendCommand(
+          applySelectedModelTag(
+            `Şu web sayfasının içeriğini Türkçe özetle ve önemli teknik noktaları çıkar (${okuMatch[1]}):\n\n${res.content}`,
+            selectedModel
+          )
+        );
+      } else {
+        flash(res?.error || "URL okunamadı");
+      }
+      return;
+    }
+    onSendCommand(applySelectedModelTag(clean, selectedModel));
+  };
+
+  const handleModelChange = (nextId) => {
+    const saved = setSelectedUnifiedModel(nextId);
+    setSelectedModel(saved);
+    const info = MODEL_CHOICES.find((m) => m.id === saved);
+    if (info) flash(`Aktif Model: ${info.label}`);
+  };
+
   const handleSubmit = (e) => {
     e.preventDefault();
     if (!input.trim()) return;
-    onSendCommand(input.trim());
+    sendWithSelectedModel(input.trim());
     setInput("");
   };
 
@@ -356,22 +413,54 @@ export default function DesktopHUD({
             <Users size={13} /> Konsey
           </button>
 
+          <select
+            className="hud-input mono"
+            value={selectedModel}
+            onChange={(e) => handleModelChange(e.target.value)}
+            title="Aktif VECTOR-APEX Model Modu Seç"
+            style={{
+              width: "auto",
+              maxWidth: 165,
+              padding: "4px 7px",
+              fontSize: 10.5,
+              fontWeight: 700,
+              color: "var(--cyan)",
+              borderColor: "var(--border-hud)",
+              background: "rgba(4, 12, 20, 0.9)",
+            }}
+          >
+            {MODEL_CHOICES.map((mc) => (
+              <option key={mc.id} value={mc.id}>
+                {mc.short} · {mc.badge}
+              </option>
+            ))}
+          </select>
+
+          <button
+            className={`hud-btn ${drawer === "chat" ? "active" : ""}`}
+            style={{ whiteSpace: "nowrap", fontSize: 10.5, padding: "5px 9px" }}
+            onClick={() => setDrawer(drawer === "chat" ? "none" : "chat")}
+            title="Pro Sohbet & Kod Akışı (Ctrl+K)"
+          >
+            <MessageSquare size={13} /> Sohbet
+          </button>
+
           <button
             className={`hud-btn ${drawer === "studio3d" ? "active" : ""}`}
             style={{ whiteSpace: "nowrap", fontSize: 10.5, padding: "5px 9px" }}
             onClick={() => setDrawer(drawer === "studio3d" ? "none" : "studio3d")}
-            title="VECTOR-APEX 3D Stüdyo (.glb Önizleyici, Persistent Forge, 0 TL Modeller)"
+            title="VECTOR-APEX 3D Stüdyo (.glb Önizleyici, Persistent Forge, 0 TL Modeller) (Ctrl+3)"
           >
-            <Box size={13} /> 3D Stüdyo
+            <Box size={13} /> 3D
           </button>
 
           <button
-            className={`hud-btn ${drawer !== "none" && drawer !== "studio3d" ? "active" : ""}`}
+            className={`hud-btn ${drawer === "tools" ? "active" : ""}`}
             style={{ whiteSpace: "nowrap", fontSize: 10.5, padding: "5px 9px" }}
             onClick={() => setDrawer(drawer === "tools" ? "none" : "tools")}
-            title="Komuta Merkezi (Rota, Boost, Tarayıcı, Telefon, Makrolar)"
+            title="PC Komuta Merkezi (Süreçler, Pencereler, Kısayollar) (Ctrl+Shift+P)"
           >
-            <SlidersHorizontal size={13} /> Komuta
+            <SlidersHorizontal size={13} /> PC
           </button>
 
           <button
@@ -666,10 +755,13 @@ export default function DesktopHUD({
                 <input
                   className="hud-input"
                   style={{ border: "none", background: "transparent", padding: "6px 4px", fontSize: 12.5 }}
-                  placeholder="KONUŞ YA DA YAZ..."
+                  placeholder={`KONUŞ, YAZ YA DA /oku <url> (${MODEL_CHOICES.find((m) => m.id === selectedModel)?.short || "Oto"})...`}
                   value={input}
                   onChange={(e) => setInput(e.target.value)}
                 />
+                <span className="mono" style={{ fontSize: 9.5, padding: "2px 6px", borderRadius: 4, border: "1px solid var(--border-hud)", color: "var(--cyan)", flexShrink: 0 }}>
+                  {MODEL_CHOICES.find((m) => m.id === selectedModel)?.badge || "AUTO"}
+                </span>
                 <button
                   type="button"
                   className="hud-btn"
@@ -840,7 +932,7 @@ export default function DesktopHUD({
           </div>
         )}
 
-        {/* SLIDE-OVER CHAT & CODE DRAWER */}
+        {/* SLIDE-OVER PRO CHAT & CODE DRAWER */}
         {drawer === "chat" && (
           <aside
             className="hud-panel"
@@ -849,18 +941,41 @@ export default function DesktopHUD({
               top: 12,
               right: 12,
               bottom: 12,
-              width: 390,
-              maxWidth: "90vw",
+              width: chatWide ? 700 : 440,
+              maxWidth: "94vw",
               padding: 14,
               display: "flex",
               flexDirection: "column",
-              gap: 10,
+              gap: 9,
               zIndex: 30,
+              transition: "width 0.2s ease",
             }}
           >
-            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-              <div className="hud-title">SOHBET & KOD AKIŞI</div>
-              <div style={{ display: "flex", gap: 6 }}>
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 6 }}>
+              <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+                <div className="hud-title">PRO SOHBET</div>
+                <select
+                  className="hud-input mono"
+                  value={selectedModel}
+                  onChange={(e) => handleModelChange(e.target.value)}
+                  style={{ width: "auto", padding: "3px 6px", fontSize: 10, color: "var(--cyan)" }}
+                >
+                  {MODEL_CHOICES.map((mc) => (
+                    <option key={mc.id} value={mc.id}>
+                      {mc.label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div style={{ display: "flex", gap: 5 }}>
+                <button
+                  className="hud-btn"
+                  style={{ padding: "4px 7px", fontSize: 10 }}
+                  onClick={() => setChatWide((v) => !v)}
+                  title={chatWide ? "Daralt" : "Genişlet"}
+                >
+                  {chatWide ? <Minimize2 size={12} /> : <Maximize2 size={12} />}
+                </button>
                 <button className="hud-btn" style={{ padding: "4px 8px", fontSize: 10 }} onClick={onClearMemory}>
                   <Trash2 size={12} /> Temizle
                 </button>
@@ -869,7 +984,62 @@ export default function DesktopHUD({
                 </button>
               </div>
             </div>
-            <CommandFeed messages={messages} pcOnline={true} />
+
+            {/* Quick Slash Prompt Chips */}
+            <div style={{ display: "flex", gap: 4, flexWrap: "wrap", flexShrink: 0 }}>
+              {[
+                { label: "[3d] Astra/Fable", fill: "[3d] " },
+                { label: "[kod] 0 TL", fill: "[kod] " },
+                { label: "/oku URL", fill: "/oku https://" },
+                { label: "Görsel Çiz", fill: "Görsel çiz: " },
+                { label: "Sistem Teşhisi", fill: "Sistem durumumu ve FPS performansımı analiz et" },
+              ].map((chipItem) => (
+                <button
+                  key={chipItem.label}
+                  type="button"
+                  className="hud-btn"
+                  style={{ padding: "2px 7px", fontSize: 9.5 }}
+                  onClick={() => setDrawerChatInput(chipItem.fill)}
+                >
+                  {chipItem.label}
+                </button>
+              ))}
+            </div>
+
+            <CommandFeed
+              messages={messages}
+              chip={chip}
+              pcOnline={true}
+              onRegenerate={(prevPrompt) => sendWithSelectedModel(prevPrompt)}
+            />
+
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                if (!drawerChatInput.trim() || urlReading) return;
+                sendWithSelectedModel(drawerChatInput.trim());
+                setDrawerChatInput("");
+              }}
+              style={{
+                display: "flex",
+                gap: 6,
+                paddingTop: 6,
+                borderTop: "1px solid var(--border-hud)",
+                flexShrink: 0,
+              }}
+            >
+              <input
+                className="hud-input"
+                style={{ flex: 1, padding: "7px 10px", fontSize: 12 }}
+                placeholder={urlReading ? "Sayfa okunuyor..." : "Mesaj yaz veya /oku https://... yapıştır"}
+                value={drawerChatInput}
+                onChange={(e) => setDrawerChatInput(e.target.value)}
+                disabled={urlReading}
+              />
+              <button type="submit" className="hud-btn active" style={{ padding: "7px 11px" }} disabled={urlReading}>
+                <Send size={13} />
+              </button>
+            </form>
           </aside>
         )}
 
@@ -882,8 +1052,8 @@ export default function DesktopHUD({
               top: 12,
               left: 12,
               bottom: 12,
-              width: 330,
-              maxWidth: "90vw",
+              width: 390,
+              maxWidth: "92vw",
               padding: 14,
               display: "flex",
               flexDirection: "column",
@@ -892,14 +1062,14 @@ export default function DesktopHUD({
             }}
           >
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-              <div className="hud-title">SİSTEM ARAÇLARI</div>
+              <div className="hud-title">PC KOMUTA & SİSTEM ARAÇLARI</div>
               <button className="hud-btn" style={{ padding: "4px 8px" }} onClick={() => setDrawer("none")}>
                 <X size={13} />
               </button>
             </div>
 
             <TelemetryPanel telemetry={telemetry} />
-            <PcControlCenter onToast={flash} />
+            <PcControlCenter onToast={flash} onOpenScreen={() => setDrawer("pcscreen")} />
 
             <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 7 }}>
               <button className="hud-btn" onClick={() => setDrawer("phone")}>
