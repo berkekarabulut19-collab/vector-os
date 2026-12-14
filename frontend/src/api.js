@@ -3000,3 +3000,223 @@ class VoiceAudioPlayer {
 }
 
 export const voicePlayer = new VoiceAudioPlayer();
+
+// =============================================================================
+// VECTOR-APEX 3D STUDIO & WORKER v20.0 HELPERS (0 TL ClawLabs, Jina, Ollama, Forge Loop)
+// =============================================================================
+
+function _stripThinkTags(raw) {
+  return String(raw || "")
+    .replace(/<think>[\s\S]*?<\/think>/gi, "")
+    .replace(/<think>[\s\S]*$/gi, "")
+    .trim();
+}
+
+function _extractFencedCodeBlock(raw, preferredLangs = []) {
+  const clean = _stripThinkTags(raw);
+  const matches = [...clean.matchAll(/```([a-zA-Z0-9_-]*)\s*\n([\s\S]*?)```/g)];
+  if (matches.length) {
+    for (const m of matches) {
+      if (preferredLangs.includes(String(m[1] || "").toLowerCase())) {
+        return String(m[2] || "").trim();
+      }
+    }
+    return String(matches[0][2] || "").trim();
+  }
+  const openMatch = clean.match(/```[a-zA-Z0-9_-]*\s*\n([\s\S]*)$/);
+  if (openMatch) {
+    return String(openMatch[1] || "").replace(/\n?```\s*$/, "").trim();
+  }
+  return clean;
+}
+
+export async function fetchLiveFreeModels() {
+  try {
+    const res = await fetch(`${getSuperBrainBaseUrl()}/v1/free-models`, {
+      headers: getSuperBrainHeaders(),
+    });
+    if (res.ok) {
+      const data = await res.json();
+      if (Array.isArray(data?.models) && data.models.length > 0) {
+        return { ok: true, source: data.source || "worker-v20", models: data.models.slice(0, 10) };
+      }
+    }
+  } catch {}
+
+  try {
+    const gh = await fetch("https://raw.githubusercontent.com/ClawLabsAI/free-ai-models/main/data/models.json");
+    if (gh.ok) {
+      const raw = await gh.json();
+      const models = (Array.isArray(raw?.models) ? raw.models : [])
+        .filter((m) => m && typeof m.id === "string" && m.id.endsWith(":free") && m.health !== "sick" && Number(m.score) > 0)
+        .sort((a, b) => Number(b.score || 0) - Number(a.score || 0))
+        .slice(0, 10)
+        .map((m) => ({
+          id: m.id,
+          name: m.name || m.id,
+          score: Number(m.score || 0),
+          context_window: Number(m.context_window || 0),
+          supports_tools: Boolean(m.supports_tools),
+          data_use: m.data_use || null,
+          health: m.health || "ok",
+        }));
+      return { ok: models.length > 0, source: "ClawLabsAI/free-ai-models", models };
+    }
+  } catch {}
+
+  return { ok: false, source: "offline", models: [] };
+}
+
+export async function readWebUrlMarkdown(targetUrl, maxChars = 12000) {
+  const cleanUrl = String(targetUrl || "").trim();
+  if (!/^https?:\/\//i.test(cleanUrl)) {
+    return { ok: false, error: "Geçersiz URL (http:// veya https:// gerekli)." };
+  }
+  try {
+    const res = await fetch(`${getSuperBrainBaseUrl()}/v1/read-url`, {
+      method: "POST",
+      headers: getSuperBrainHeaders(),
+      body: JSON.stringify({ url: cleanUrl, max_chars: maxChars }),
+    });
+    if (res.ok) {
+      const d = await res.json();
+      if (d?.ok && d?.content) return d;
+    }
+  } catch {}
+
+  try {
+    const jr = await fetch(`https://r.jina.ai/${cleanUrl}`, {
+      headers: { Accept: "text/markdown" },
+    });
+    if (jr.ok) {
+      const text = (await jr.text()).slice(0, maxChars);
+      return { ok: Boolean(text.trim()), engine: "jina-reader-direct", url: cleanUrl, chars: text.length, content: text };
+    }
+  } catch (e) {
+    return { ok: false, error: String(e?.message || e) };
+  }
+  return { ok: false, error: "Sayfa okunamadı." };
+}
+
+export async function listLocalOllamaModels() {
+  const ctrl = new AbortController();
+  const tid = setTimeout(() => ctrl.abort(), 2000);
+  try {
+    const res = await fetch("http://127.0.0.1:11434/api/tags", { signal: ctrl.signal });
+    clearTimeout(tid);
+    if (!res.ok) return { ok: false, models: [] };
+    const d = await res.json();
+    const models = (Array.isArray(d?.models) ? d.models : []).map((m) => {
+      const name = String(m?.name || "");
+      return {
+        name,
+        sizeGb: m?.size ? Number((m.size / (1024 ** 3)).toFixed(2)) : 0,
+        isApex3D: /(apex|titan|qwen4|omni3d|3d)/i.test(name),
+      };
+    });
+    return { ok: true, models };
+  } catch {
+    clearTimeout(tid);
+    return { ok: false, models: [] };
+  }
+}
+
+export async function runPersistentForgeLoop({ prompt, mode = "html", rounds = 3, onProgress, signal }) {
+  const safePrompt = String(prompt || "").trim();
+  if (!safePrompt) {
+    return { ok: false, error: "Boş prompt.", code: "", engine: "", roundsCompleted: 0 };
+  }
+
+  const totalRounds = Math.min(Math.max(Number(rounds) || 3, 1), 6);
+  const workerUrl = getSuperBrainBaseUrl();
+
+  const langSpec =
+    mode === "py"
+      ? {
+          exts: ["python", "py"],
+          userPrefix: "python script kod yaz:",
+          sys: "Sen VECTOR-APEX baş mekanik ve görsel mühendisisin. Blender 4.x `bpy` ile şeffaf cam ardında gerçek iç detaylar, Armature/keyframe animasyonları, procedural PBR materyaller ve `.glb` dışa aktarma dahil tek parça eksiksiz Python scripti yaz. Sadece tek bir ```python kod bloğu döndür; yarım bırakma veya TODO ekleme.",
+        }
+      : mode === "gd"
+      ? {
+          exts: ["gdscript", "gd", "python"],
+          userPrefix: "gdscript kod yaz:",
+          sys: "Sen VECTOR-APEX baş oyun motoru mühendisisin. Godot 4 için fizik, kamera, karakter/araç kontrolü, aydınlatma ve HUD bağlantıları eksiksiz tek dosya GDScript yaz. Sadece tek bir ```gdscript kod bloğu döndür; placeholder bırakma.",
+        }
+      : {
+          exts: ["html", "htm"],
+          userPrefix: "html javascript kod yaz:",
+          sys: "Sen VECTOR-APEX baş interaktif WebGL/Three.js mimarısın. Tek dosya `index.html` içinde PBR materyaller, dinamik ışık/gölge, akıcı kontroller, kokpit/kamera geçişleri, Web Audio ses efekti ve oyun HUD'ı dahil eksiksiz çalışan tarayıcı deneyimi üret. Sadece tek bir ```html kod bloğu döndür; asla kesme veya placeholder bırakma.",
+        };
+
+  let currentCode = "";
+  let lastEngine = "worker-free";
+  let roundsCompleted = 0;
+
+  for (let round = 1; round <= totalRounds; round++) {
+    if (signal?.aborted) {
+      throw new DOMException("Aborted", "AbortError");
+    }
+
+    const phase = round === 1 ? "generate" : "polish";
+    onProgress?.({ round, totalRounds, phase, engine: lastEngine, chars: currentCode.length, code: currentCode });
+
+    let messages;
+    if (round === 1) {
+      messages = [
+        { role: "system", content: langSpec.sys },
+        { role: "user", content: `${langSpec.userPrefix} ${safePrompt}` },
+      ];
+    } else {
+      const codeSlice = currentCode.slice(0, 26000);
+      messages = [
+        { role: "system", content: langSpec.sys },
+        {
+          role: "user",
+          content: `${langSpec.userPrefix} Aşağıdaki üretilen kodu eleştir ve Tur ${round}/${totalRounds} için bir üst kalite seviyesine yükselt.
+HEDEF İSTEK: ${safePrompt}
+
+KONTROL LİSTESİ:
+1. Eksik geometri, havada asılı parça, karanlık/düz materyal veya sönük ışık varsa PBR clearcoat, rim light ve çevre detayı ekle.
+2. Kontrolleri, kamera açılarını, partikül/efektleri ve kullanıcı arayüzü/geri bildirimini güçlendir.
+3. Olası runtime hatası, tanımlanmamış değişken veya eksik import varsa tamamen düzelt ve TEK PARÇA TAM ÇALIŞIR kodu yeniden yaz.
+
+MEVCUT KOD:
+\`\`\`${langSpec.exts[0]}
+${codeSlice}
+\`\`\``,
+        },
+      ];
+    }
+
+    const res = await fetch(workerUrl, {
+      method: "POST",
+      headers: getSuperBrainHeaders(),
+      body: JSON.stringify({
+        messages,
+        temperature: round === 1 ? 0.35 : 0.25,
+        chip: "jarvis",
+      }),
+      signal,
+    });
+
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok || data?.ok === false) {
+      if (currentCode) {
+        return { ok: true, code: currentCode, engine: lastEngine, roundsCompleted };
+      }
+      return { ok: false, error: data?.error || `HTTP ${res.status}`, code: "", engine: "", roundsCompleted };
+    }
+
+    lastEngine = data?.engine || res.headers.get("X-Aegis-Engine") || lastEngine;
+    const rawReply = data?.choices?.[0]?.message?.content || "";
+    const extracted = _extractFencedCodeBlock(rawReply, langSpec.exts);
+    if (extracted && extracted.length >= (currentCode.length ? currentCode.length * 0.65 : 80)) {
+      currentCode = extracted;
+    }
+    roundsCompleted = round;
+    onProgress?.({ round, totalRounds, phase: "done", engine: lastEngine, chars: currentCode.length, code: currentCode });
+  }
+
+  return { ok: Boolean(currentCode), code: currentCode, engine: lastEngine, roundsCompleted };
+}

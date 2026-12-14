@@ -35,6 +35,7 @@ import {
   Navigation,
   Users,
   Video,
+  Box,
 } from "lucide-react";
 import JarvisCoreCanvas from "../components/JarvisCoreCanvas.jsx";
 import TelemetryPanel from "../components/TelemetryPanel.jsx";
@@ -44,6 +45,7 @@ import PhoneScreenMirror from "../components/PhoneScreenMirror.jsx";
 import InAppBrowser from "../components/InAppBrowser.jsx";
 import PcControlCenter from "../components/PcControlCenter.jsx";
 import HudFocusCard from "../components/HudFocusCard.jsx";
+import VectorApexStudio from "../components/VectorApexStudio.jsx";
 import { apiFetch, executeDirectTool, getApiUrl, getStoredToken, voicePlayer } from "../api.js";
 
 function latLonToTile(lat, lon, zoom) {
@@ -355,7 +357,16 @@ export default function DesktopHUD({
           </button>
 
           <button
-            className={`hud-btn ${drawer !== "none" ? "active" : ""}`}
+            className={`hud-btn ${drawer === "studio3d" ? "active" : ""}`}
+            style={{ whiteSpace: "nowrap", fontSize: 10.5, padding: "5px 9px" }}
+            onClick={() => setDrawer(drawer === "studio3d" ? "none" : "studio3d")}
+            title="VECTOR-APEX 3D Stüdyo (.glb Önizleyici, Persistent Forge, 0 TL Modeller)"
+          >
+            <Box size={13} /> 3D Stüdyo
+          </button>
+
+          <button
+            className={`hud-btn ${drawer !== "none" && drawer !== "studio3d" ? "active" : ""}`}
             style={{ whiteSpace: "nowrap", fontSize: 10.5, padding: "5px 9px" }}
             onClick={() => setDrawer(drawer === "tools" ? "none" : "tools")}
             title="Komuta Merkezi (Rota, Boost, Tarayıcı, Telefon, Makrolar)"
@@ -960,6 +971,8 @@ export default function DesktopHUD({
             )}
           </aside>
         )}
+
+        {drawer === "studio3d" && <VectorApexStudio onClose={() => setDrawer("none")} />}
       </main>
     </div>
   );

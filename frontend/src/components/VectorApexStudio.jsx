@@ -1,0 +1,595 @@
+// language: JavaScript, file: frontend/src/components/VectorApexStudio.jsx, target: React 18
+import React, { useEffect, useMemo, useRef, useState } from "react";
+import {
+  Box,
+  Cpu,
+  Download,
+  ExternalLink,
+  Flame,
+  Globe,
+  Pause,
+  Play,
+  RefreshCw,
+  RotateCcw,
+  Sparkles,
+  Square,
+  Upload,
+  X,
+  Copy,
+} from "lucide-react";
+import {
+  fetchLiveFreeModels,
+  listLocalOllamaModels,
+  readWebUrlMarkdown,
+  runPersistentForgeLoop,
+} from "../api.js";
+
+const GLB_VIEWER_SRCDOC = `<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8" />
+<style>
+  html, body { margin: 0; width: 100%; height: 100%; overflow: hidden; background: radial-gradient(circle at 50% 35%, #0f172a 0%, #020617 100%); font-family: system-ui, sans-serif; color: #cbd5e1; }
+  canvas { display: block; width: 100%; height: 100%; }
+  #empty { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; pointer-events: none; gap: 8px; font-size: 13px; letter-spacing: 0.08em; color: #64748b; }
+</style>
+<script type="importmap">
+{
+  "imports": {
+    "three": "https://cdn.jsdelivr.net/npm/three@0.168.0/build/three.module.js",
+    "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.168.0/examples/jsm/"
+  }
+}
+</script>
+</head>
+<body>
+<div id="empty">DRAG &amp; DROP .GLB / .GLTF OR CHOOSE FILE</div>
+<script type="module">
+import * as THREE from "three";
+import { OrbitControls } from "three/addons/controls/OrbitControls.js";
+import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
+
+const scene = new THREE.Scene();
+const camera = new THREE.PerspectiveCamera(48, window.innerWidth / window.innerHeight, 0.05, 500);
+camera.position.set(3.2, 2.2, 3.6);
+
+const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+renderer.setSize(window.innerWidth, window.innerHeight);
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.15;
+renderer.shadowMap.enabled = true;
+document.body.appendChild(renderer.domElement);
+
+const controls = new OrbitControls(camera, renderer.domElement);
+controls.enableDamping = true;
+controls.autoRotate = true;
+controls.autoRotateSpeed = 1.2;
+
+scene.add(new THREE.HemisphereLight(0xdbeafe, 0x0f172a, 1.1));
+const keyLight = new THREE.DirectionalLight(0xffffff, 2.4);
+keyLight.position.set(5, 8, 6);
+keyLight.castShadow = true;
+scene.add(keyLight);
+const rimLight = new THREE.DirectionalLight(0x38bdf8, 1.4);
+rimLight.position.set(-6, 4, -5);
+scene.add(rimLight);
+
+const grid = new THREE.GridHelper(16, 32, 0x0ea5e9, 0x1e293b);
+grid.material.opacity = 0.35;
+grid.material.transparent = true;
+scene.add(grid);
+
+let currentRoot = null;
+let mixer = null;
+let animPlaying = true;
+let wireframeMode = false;
+const clock = new THREE.Clock();
+const loader = new GLTFLoader();
+
+function setWireframe(root, flag) {
+  if (!root) return;
+  root.traverse((obj) => {
+    if (obj.isMesh && obj.material) {
+      const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+      mats.forEach((m) => { m.wireframe = flag; });
+    }
+  });
+}
+
+function fitCameraToObject(root) {
+  const box = new THREE.Box3().setFromObject(root);
+  if (box.isEmpty()) return;
+  const size = box.getSize(new THREE.Vector3());
+  const center = box.getCenter(new THREE.Vector3());
+  root.position.x -= center.x;
+  root.position.z -= center.z;
+  root.position.y -= box.min.y;
+  const maxDim = Math.max(size.x, size.y, size.z, 0.5);
+  camera.position.set(maxDim * 1.45, Math.max(maxDim * 0.9, size.y * 0.75), maxDim * 1.65);
+  controls.target.set(0, size.y * 0.45, 0);
+  controls.update();
+}
+
+window.addEventListener("message", (ev) => {
+  const msg = ev.data || {};
+  if (msg.type === "LOAD_GLB" && msg.buffer) {
+    document.getElementById("empty").style.display = "none";
+    if (currentRoot) { scene.remove(currentRoot); currentRoot = null; }
+    if (mixer) { mixer.stopAllAction(); mixer = null; }
+    loader.parse(msg.buffer, "", (gltf) => {
+      currentRoot = gltf.scene || gltf.scenes[0];
+      scene.add(currentRoot);
+      fitCameraToObject(currentRoot);
+      setWireframe(currentRoot, wireframeMode);
+      let meshes = 0, tris = 0;
+      currentRoot.traverse((o) => {
+        if (o.isMesh && o.geometry) {
+          meshes += 1;
+          const idx = o.geometry.index;
+          const pos = o.geometry.attributes?.position;
+          tris += idx ? Math.floor(idx.count / 3) : pos ? Math.floor(pos.count / 3) : 0;
+        }
+      });
+      const clips = gltf.animations || [];
+      if (clips.length > 0) {
+        mixer = new THREE.AnimationMixer(currentRoot);
+        clips.forEach((clip) => mixer.clipAction(clip).play());
+      }
+      window.parent.postMessage({ type: "GLB_STATS", name: msg.name || "model.glb", meshes, tris, anims: clips.length }, "*");
+    }, (err) => {
+      window.parent.postMessage({ type: "GLB_ERROR", error: String(err?.message || err) }, "*");
+    });
+  } else if (msg.type === "WIREFRAME") {
+    wireframeMode = Boolean(msg.value);
+    setWireframe(currentRoot, wireframeMode);
+  } else if (msg.type === "AUTOROTATE") {
+    controls.autoRotate = Boolean(msg.value);
+  } else if (msg.type === "ANIM_PLAY") {
+    animPlaying = Boolean(msg.value);
+  } else if (msg.type === "RESET_CAM" && currentRoot) {
+    fitCameraToObject(currentRoot);
+  }
+});
+
+window.addEventListener("resize", () => {
+  camera.aspect = window.innerWidth / window.innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(window.innerWidth, window.innerHeight);
+});
+
+(function animate() {
+  requestAnimationFrame(animate);
+  const dt = clock.getDelta();
+  if (mixer && animPlaying) mixer.update(dt);
+  controls.update();
+  renderer.render(scene, camera);
+})();
+</script>
+</body>
+</html>`;
+
+export default function VectorApexStudio({ onClose }) {
+  const [tab, setTab] = useState("glb"); // glb | forge | cloud
+  const [glbStats, setGlbStats] = useState(null);
+  const [glbError, setGlbError] = useState("");
+  const [wireframe, setWireframe] = useState(false);
+  const [autoRotate, setAutoRotate] = useState(true);
+  const [animPlaying, setAnimPlaying] = useState(true);
+  const glbFrameRef = useRef(null);
+  const fileInputRef = useRef(null);
+
+  const [forgePrompt, setForgePrompt] = useState(
+    "Gece sahil yolunda clearcoat boyalı, şeffaf cam ardında canlı RPM göstergeli kokpit, dönen direksiyon ve aktif arka kanatlı 3D hypercar yarış oyunu"
+  );
+  const [forgeMode, setForgeMode] = useState("html"); // html | py | gd
+  const [forgeRounds, setForgeRounds] = useState(3);
+  const [forgeRunning, setForgeRunning] = useState(false);
+  const [forgeLog, setForgeLog] = useState([]);
+  const [forgeCode, setForgeCode] = useState("");
+  const [forgeEngine, setForgeEngine] = useState("");
+  const [forgePreviewOpen, setForgePreviewOpen] = useState(true);
+  const forgeAbortRef = useRef(null);
+
+  const [freeModels, setFreeModels] = useState([]);
+  const [freeSource, setFreeSource] = useState("");
+  const [ollamaModels, setOllamaModels] = useState([]);
+  const [ollamaOnline, setOllamaOnline] = useState(false);
+  const [urlInput, setUrlInput] = useState("https://github.com/ClawLabsAI/free-ai-models");
+  const [urlResult, setUrlResult] = useState("");
+  const [urlBusy, setUrlBusy] = useState(false);
+  const [copied, setCopied] = useState(false);
+
+  useEffect(() => {
+    const onMsg = (ev) => {
+      if (ev.data?.type === "GLB_STATS") {
+        setGlbError("");
+        setGlbStats(ev.data);
+      } else if (ev.data?.type === "GLB_ERROR") {
+        setGlbError(ev.data.error || "GLB yükleme hatası");
+      }
+    };
+    window.addEventListener("message", onMsg);
+    return () => window.removeEventListener("message", onMsg);
+  }, []);
+
+  const refreshCloudAndLocal = async () => {
+    const [fm, ol] = await Promise.all([fetchLiveFreeModels(), listLocalOllamaModels()]);
+    setFreeModels(fm.models || []);
+    setFreeSource(fm.source || "");
+    setOllamaOnline(Boolean(ol.ok));
+    setOllamaModels(ol.models || []);
+  };
+
+  useEffect(() => {
+    if (tab === "cloud") {
+      refreshCloudAndLocal();
+    }
+  }, [tab]);
+
+  const loadGlbFile = async (file) => {
+    if (!file || !glbFrameRef.current?.contentWindow) return;
+    setGlbError("");
+    const buffer = await file.arrayBuffer();
+    glbFrameRef.current.contentWindow.postMessage({ type: "LOAD_GLB", buffer, name: file.name }, "*", [buffer]);
+  };
+
+  const postViewerCmd = (type, value) => {
+    glbFrameRef.current?.contentWindow?.postMessage({ type, value }, "*");
+  };
+
+  const handleStartForge = async () => {
+    if (forgeRunning) {
+      forgeAbortRef.current?.abort();
+      setForgeRunning(false);
+      return;
+    }
+    const ctrl = new AbortController();
+    forgeAbortRef.current = ctrl;
+    setForgeRunning(true);
+    setForgeLog([]);
+    try {
+      const res = await runPersistentForgeLoop({
+        prompt: forgePrompt,
+        mode: forgeMode,
+        rounds: forgeRounds,
+        signal: ctrl.signal,
+        onProgress: ({ round, totalRounds, phase, engine, chars, code }) => {
+          setForgeEngine(engine || "");
+          if (code) setForgeCode(code);
+          const label =
+            phase === "generate"
+              ? `Tur ${round}/${totalRounds}: İlk tam mimari üretiliyor...`
+              : phase === "polish"
+              ? `Tur ${round}/${totalRounds}: Kod eleştiriliyor & PBR/kontrol cilalanıyor...`
+              : `Tur ${round}/${totalRounds} tamam (${engine}, ${chars.toLocaleString()} karakter)`;
+          setForgeLog((prev) => [...prev.slice(-14), label]);
+        },
+      });
+      if (!res.ok) {
+        setForgeLog((prev) => [...prev, `Hata: ${res.error || "Üretim başarısız"}`]);
+      } else {
+        setForgeCode(res.code);
+        setForgeEngine(res.engine);
+      }
+    } catch (e) {
+      if (e?.name !== "AbortError") {
+        setForgeLog((prev) => [...prev, `Durduruldu: ${e?.message || e}`]);
+      } else {
+        setForgeLog((prev) => [...prev, "Kullanıcı tarafından durduruldu."]);
+      }
+    } finally {
+      setForgeRunning(false);
+    }
+  };
+
+  const handleDownloadForge = () => {
+    if (!forgeCode) return;
+    const ext = forgeMode === "py" ? "py" : forgeMode === "gd" ? "gd" : "html";
+    const blob = new Blob([forgeCode], { type: "text/plain;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `vector_apex_build.${ext}`;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
+  const handleReadUrl = async () => {
+    setUrlBusy(true);
+    const res = await readWebUrlMarkdown(urlInput, 12000);
+    setUrlBusy(false);
+    if (res.ok) setUrlResult(res.content);
+    else setUrlResult(`Hata: ${res.error || "Sayfa okunamadı"}`);
+  };
+
+  const forgeDownloadLabel = useMemo(
+    () => (forgeMode === "py" ? ".py İndir" : forgeMode === "gd" ? ".gd İndir" : ".html İndir"),
+    [forgeMode]
+  );
+
+  return (
+    <div
+      style={{
+        position: "fixed",
+        inset: 14,
+        zIndex: 60,
+        borderRadius: 10,
+        border: "1px solid var(--cyan)",
+        background: "rgba(3, 8, 14, 0.96)",
+        boxShadow: "0 0 40px rgba(6, 182, 212, 0.25)",
+        display: "flex",
+        flexDirection: "column",
+        overflow: "hidden",
+      }}
+    >
+      {/* Header */}
+      <div
+        style={{
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "space-between",
+          padding: "10px 16px",
+          borderBottom: "1px solid var(--border-hud)",
+          background: "rgba(6, 15, 25, 0.9)",
+        }}
+      >
+        <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+          <Box size={18} color="var(--cyan)" />
+          <span className="mono" style={{ fontWeight: 800, letterSpacing: "0.14em", fontSize: 13, color: "#fff" }}>
+            VECTOR-APEX 3D STÜDYO
+          </span>
+          <span className="mono" style={{ fontSize: 10, color: "var(--cyan)", opacity: 0.85 }}>
+            0 TL · PERSISTENT FORGE + GLB + V20
+          </span>
+        </div>
+        <div style={{ display: "flex", gap: 6, alignItems: "center" }}>
+          <button className={`hud-btn ${tab === "glb" ? "active" : ""}`} style={{ padding: "5px 10px", fontSize: 11 }} onClick={() => setTab("glb")}>
+            <Box size={13} /> GLB Önizleyici
+          </button>
+          <button className={`hud-btn ${tab === "forge" ? "active" : ""}`} style={{ padding: "5px 10px", fontSize: 11 }} onClick={() => setTab("forge")}>
+            <Flame size={13} /> Persistent Forge
+          </button>
+          <button className={`hud-btn ${tab === "cloud" ? "active" : ""}`} style={{ padding: "5px 10px", fontSize: 11 }} onClick={() => setTab("cloud")}>
+            <Sparkles size={13} /> 0 TL Fabrikalar & Modeller
+          </button>
+          <button className="hud-btn" style={{ padding: "5px 8px" }} onClick={onClose} title="Kapat">
+            <X size={14} />
+          </button>
+        </div>
+      </div>
+
+      {/* Body */}
+      <div style={{ flex: 1, minHeight: 0, display: "flex", flexDirection: "column", padding: 14, gap: 10, overflow: "hidden" }}>
+        {tab === "glb" && (
+          <>
+            <div style={{ display: "flex", flexWrap: "wrap", gap: 8, alignItems: "center", justifyContent: "space-between" }}>
+              <div style={{ display: "flex", gap: 6, alignItems: "center" }}>
+                <input
+                  ref={fileInputRef}
+                  type="file"
+                  accept=".glb,.gltf"
+                  style={{ display: "none" }}
+                  onChange={(e) => loadGlbFile(e.target.files?.[0])}
+                />
+                <button className="hud-btn active" style={{ padding: "6px 11px", fontSize: 11 }} onClick={() => fileInputRef.current?.click()}>
+                  <Upload size={13} /> .GLB / .GLTF Aç
+                </button>
+                <button
+                  className={`hud-btn ${wireframe ? "active" : ""}`}
+                  style={{ padding: "6px 10px", fontSize: 11 }}
+                  onClick={() => { const v = !wireframe; setWireframe(v); postViewerCmd("WIREFRAME", v); }}
+                >
+                  Wireframe
+                </button>
+                <button
+                  className={`hud-btn ${autoRotate ? "active" : ""}`}
+                  style={{ padding: "6px 10px", fontSize: 11 }}
+                  onClick={() => { const v = !autoRotate; setAutoRotate(v); postViewerCmd("AUTOROTATE", v); }}
+                >
+                  Oto-Dönüş
+                </button>
+                <button
+                  className={`hud-btn ${animPlaying ? "active" : ""}`}
+                  style={{ padding: "6px 10px", fontSize: 11 }}
+                  onClick={() => { const v = !animPlaying; setAnimPlaying(v); postViewerCmd("ANIM_PLAY", v); }}
+                >
+                  {animPlaying ? <Pause size={12} /> : <Play size={12} />} Animasyon
+                </button>
+                <button className="hud-btn" style={{ padding: "6px 10px", fontSize: 11 }} onClick={() => postViewerCmd("RESET_CAM", true)}>
+                  <RotateCcw size={12} /> Sıfırla
+                </button>
+              </div>
+              <div className="mono" style={{ fontSize: 11, color: glbError ? "#f87171" : "var(--cyan)" }}>
+                {glbError
+                  ? glbError
+                  : glbStats
+                  ? `${glbStats.name} · ${glbStats.meshes} mesh · ${glbStats.tris.toLocaleString()} üçgen · ${glbStats.anims} animasyon`
+                  : "Henüz .glb yüklenmedi (sürükle-bırak destekli)"}
+              </div>
+            </div>
+            <div
+              style={{ flex: 1, minHeight: 0, borderRadius: 8, border: "1px solid var(--border-hud)", overflow: "hidden" }}
+              onDragOver={(e) => e.preventDefault()}
+              onDrop={(e) => { e.preventDefault(); loadGlbFile(e.dataTransfer?.files?.[0]); }}
+            >
+              <iframe
+                ref={glbFrameRef}
+                title="GLB Viewer"
+                srcDoc={GLB_VIEWER_SRCDOC}
+                style={{ width: "100%", height: "100%", border: "none" }}
+              />
+            </div>
+          </>
+        )}
+
+        {tab === "forge" && (
+          <div style={{ flex: 1, minHeight: 0, display: "grid", gridTemplateColumns: forgeMode === "html" && forgePreviewOpen ? "380px 1fr" : "1fr", gap: 12 }}>
+            <div style={{ display: "flex", flexDirection: "column", gap: 8, minHeight: 0 }}>
+              <textarea
+                className="hud-input"
+                rows={4}
+                style={{ width: "100%", resize: "vertical", padding: 10, fontSize: 12, lineHeight: 1.45 }}
+                value={forgePrompt}
+                onChange={(e) => setForgePrompt(e.target.value)}
+                placeholder="Ne üretmek istediğini yaz (yarış oyunu, FPS, blender aracı, godot mekaniği)..."
+              />
+              <div style={{ display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center" }}>
+                <select className="hud-input" style={{ width: "auto", padding: "6px 8px", fontSize: 11 }} value={forgeMode} onChange={(e) => setForgeMode(e.target.value)}>
+                  <option value="html">Three.js Oyun (.html)</option>
+                  <option value="py">Blender 4.x Rig (.py)</option>
+                  <option value="gd">Godot 4 Script (.gd)</option>
+                </select>
+                <select className="hud-input" style={{ width: "auto", padding: "6px 8px", fontSize: 11 }} value={forgeRounds} onChange={(e) => setForgeRounds(Number(e.target.value))}>
+                  <option value={2}>2 Tur (Hızlı Cila)</option>
+                  <option value={3}>3 Tur (Dengeli)</option>
+                  <option value={5}>5 Tur (Maksimum Kalite)</option>
+                </select>
+                <button className={`hud-btn ${forgeRunning ? "danger" : "active"}`} style={{ padding: "6px 12px", fontSize: 11 }} onClick={handleStartForge}>
+                  {forgeRunning ? <><Square size={12} /> Durdur</> : <><Flame size={12} /> Persistent İnşa Başlat (0 TL)</>}
+                </button>
+                {forgeCode && (
+                  <>
+                    <button className="hud-btn" style={{ padding: "6px 10px", fontSize: 11 }} onClick={handleDownloadForge}>
+                      <Download size={12} /> {forgeDownloadLabel}
+                    </button>
+                    <button
+                      className="hud-btn"
+                      style={{ padding: "6px 10px", fontSize: 11 }}
+                      onClick={() => { navigator.clipboard?.writeText(forgeCode); setCopied(true); setTimeout(() => setCopied(false), 1500); }}
+                    >
+                      <Copy size={12} /> {copied ? "Kopyalandı" : "Kopyala"}
+                    </button>
+                    {forgeMode === "html" && (
+                      <button className="hud-btn" style={{ padding: "6px 10px", fontSize: 11 }} onClick={() => setForgePreviewOpen((v) => !v)}>
+                        {forgePreviewOpen ? "Önizlemeyi Gizle" : "Canlı Oynat"}
+                      </button>
+                    )}
+                  </>
+                )}
+              </div>
+              <div className="mono scroll-thin" style={{ maxHeight: 110, overflowY: "auto", padding: 8, borderRadius: 6, background: "rgba(0,0,0,0.45)", border: "1px solid var(--border-hud)", fontSize: 10.5, color: "#94a3b8" }}>
+                {forgeLog.length ? forgeLog.map((l, idx) => <div key={idx}>› {l}</div>) : "Hazır: 0 TL CODE_ARCHITECT çok turlu üret -> eleştir -> cilala döngüsü."}
+                {forgeEngine && <div style={{ color: "var(--cyan)", marginTop: 4 }}>Aktif Motor: {forgeEngine}</div>}
+              </div>
+              <pre className="mono scroll-thin" style={{ flex: 1, minHeight: 0, overflow: "auto", margin: 0, padding: 10, borderRadius: 6, background: "#020617", border: "1px solid var(--border-hud)", fontSize: 10.5, color: "#cbd5e1", whiteSpace: "pre-wrap" }}>
+                {forgeCode || "// Üretilen tam kod burada görünecek..."}
+              </pre>
+            </div>
+
+            {forgeMode === "html" && forgePreviewOpen && (
+              <div style={{ display: "flex", flexDirection: "column", minHeight: 0, borderRadius: 8, border: "1px solid var(--border-hud)", overflow: "hidden", background: "#000" }}>
+                <div className="mono" style={{ padding: "6px 10px", fontSize: 10.5, color: "var(--cyan)", background: "rgba(6,15,25,0.9)", borderBottom: "1px solid var(--border-hud)" }}>
+                  CANLI TARAYICI ÖNİZLEMESİ
+                </div>
+                <iframe
+                  title="Persistent Forge Game Preview"
+                  srcDoc={forgeCode || "<html><body style='background:#020617;color:#64748b;display:flex;align-items:center;justify-content:center;height:100vh;font-family:monospace'>Persistent İnşa Başlat'a basıldığında oyun burada canlı açılır...</body></html>"}
+                  style={{ flex: 1, width: "100%", border: "none" }}
+                />
+              </div>
+            )}
+          </div>
+        )}
+
+        {tab === "cloud" && (
+          <div className="scroll-thin" style={{ flex: 1, minHeight: 0, overflowY: "auto", display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 }}>
+            {/* Left: Colab 0 TL Factories + Local Ollama */}
+            <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+              <div style={{ padding: 12, borderRadius: 8, border: "1px solid var(--border-hud)", background: "rgba(6, 15, 25, 0.65)", display: "flex", flexDirection: "column", gap: 8 }}>
+                <div className="hud-title">COLAB PRO 0 TL FABRİKALARI</div>
+                {[
+                  { label: "VECTOR-APEX-35B (Qwen4-35B A100/L4 Eğitim)", url: "https://colab.research.google.com/github/berkekarabulut19-collab/vector-os/blob/main/colab_train/AEGIS_Qwen4_35B_Omni3D.ipynb?authuser=1" },
+                  { label: "Evrensel Gerçekçi 3D & Karakter Fabrikası (T4 OK)", url: "https://colab.research.google.com/github/berkekarabulut19-collab/vector-os/blob/main/colab_train/AEGIS_Realistic_3D_Factory.ipynb?authuser=1" },
+                  { label: "Oyun Ses, NPC TTS & Müzik Fabrikası (0 TL)", url: "https://colab.research.google.com/github/berkekarabulut19-collab/vector-os/blob/main/colab_train/AEGIS_Audio_Factory.ipynb?authuser=1" },
+                  { label: "Titan3D 14B Hafif Eğitim Defteri (T4 OK)", url: "https://colab.research.google.com/github/berkekarabulut19-collab/vector-os/blob/main/colab_train/AEGIS_Qwen3_14B_Titan3D.ipynb?authuser=1" },
+                ].map((item) => (
+                  <a
+                    key={item.url}
+                    href={item.url}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="hud-btn"
+                    style={{ justifyContent: "space-between", textDecoration: "none", padding: "7px 10px", fontSize: 11 }}
+                  >
+                    <span>{item.label}</span>
+                    <ExternalLink size={12} />
+                  </a>
+                ))}
+              </div>
+
+              <div style={{ padding: 12, borderRadius: 8, border: "1px solid var(--border-hud)", background: "rgba(6, 15, 25, 0.65)", display: "flex", flexDirection: "column", gap: 8 }}>
+                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+                  <div className="hud-title"><Cpu size={12} /> LOKAL OLLAMA (127.0.0.1:11434)</div>
+                  <button className="hud-btn" style={{ padding: "3px 8px", fontSize: 10 }} onClick={refreshCloudAndLocal}>
+                    <RefreshCw size={11} /> Tara
+                  </button>
+                </div>
+                {!ollamaOnline ? (
+                  <div style={{ fontSize: 11.5, color: "#94a3b8" }}>Yerel Ollama algılanmadı. PC'de `ollama serve` açtığında Drive'daki Titan3D / VECTOR-APEX-35B modelleri otomatik görünür.</div>
+                ) : ollamaModels.length === 0 ? (
+                  <div style={{ fontSize: 11.5, color: "#94a3b8" }}>Ollama çevrimiçi fakat model yüklü değil.</div>
+                ) : (
+                  ollamaModels.map((m) => (
+                    <div key={m.name} className="mono" style={{ display: "flex", justifyContent: "space-between", fontSize: 11, padding: "4px 6px", borderRadius: 4, background: m.isApex3D ? "rgba(6, 182, 212, 0.14)" : "rgba(255,255,255,0.03)" }}>
+                      <span style={{ color: m.isApex3D ? "var(--cyan)" : "#e2e8f0" }}>{m.name}</span>
+                      <span style={{ color: "#94a3b8" }}>{m.sizeGb} GB</span>
+                    </div>
+                  ))
+                )}
+              </div>
+
+              {/* Jina Reader Box */}
+              <div style={{ padding: 12, borderRadius: 8, border: "1px solid var(--border-hud)", background: "rgba(6, 15, 25, 0.65)", display: "flex", flexDirection: "column", gap: 8 }}>
+                <div className="hud-title"><Globe size={12} /> CANLI WEB OKUYUCU (JINA 0 TL)</div>
+                <div style={{ display: "flex", gap: 6 }}>
+                  <input className="hud-input" style={{ flex: 1, fontSize: 11, padding: "6px 8px" }} value={urlInput} onChange={(e) => setUrlInput(e.target.value)} />
+                  <button className="hud-btn active" style={{ padding: "6px 10px", fontSize: 11 }} onClick={handleReadUrl} disabled={urlBusy}>
+                    {urlBusy ? "Okunuyor..." : "Oku"}
+                  </button>
+                </div>
+                {urlResult && (
+                  <pre className="mono scroll-thin" style={{ maxHeight: 150, overflow: "auto", margin: 0, padding: 8, background: "#020617", borderRadius: 6, fontSize: 10, color: "#cbd5e1", whiteSpace: "pre-wrap" }}>
+                    {urlResult}
+                  </pre>
+                )}
+              </div>
+            </div>
+
+            {/* Right: ClawLabs Live Free Models Ranking */}
+            <div style={{ padding: 12, borderRadius: 8, border: "1px solid var(--border-hud)", background: "rgba(6, 15, 25, 0.65)", display: "flex", flexDirection: "column", gap: 8 }}>
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+                <div className="hud-title">CLAWLABS CANLI 0 TL MODEL SIRALAMASI</div>
+                <button className="hud-btn" style={{ padding: "3px 8px", fontSize: 10 }} onClick={refreshCloudAndLocal}>
+                  <RefreshCw size={11} /> Yenile
+                </button>
+              </div>
+              <div className="mono" style={{ fontSize: 10, color: "#94a3b8" }}>Kaynak: {freeSource || "yükleniyor..."}</div>
+              {freeModels.length === 0 ? (
+                <div style={{ fontSize: 11.5, color: "#94a3b8" }}>Liste alınıyor...</div>
+              ) : (
+                <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+                  {freeModels.map((m, idx) => (
+                    <div key={m.id} style={{ padding: "7px 9px", borderRadius: 6, background: "rgba(255,255,255,0.03)", border: "1px solid rgba(255,255,255,0.06)", display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8 }}>
+                      <div>
+                        <div className="mono" style={{ fontSize: 11, fontWeight: 700, color: "#f8fafc" }}>
+                          #{idx + 1} {m.name}
+                        </div>
+                        <div className="mono" style={{ fontSize: 10, color: "#94a3b8" }}>
+                          {m.id} · ctx {m.context_window ? `${Math.round(m.context_window / 1000)}K` : "?"} {m.supports_tools ? "· tools" : ""}
+                        </div>
+                      </div>
+                      <span className="mono" style={{ fontSize: 11, fontWeight: 800, color: "var(--cyan)" }}>
+                        {m.score}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
