@@ -1568,6 +1568,24 @@ async def api_ba_file(slug: str, filename: str) -> FileResponse:
     return FileResponse(target)
 
 
+# ── VECTOR-APEX MULTI-TEACHER DISTILLATION & DPO FORGE ──────────────────────
+class DistillHarvestRequest(BaseModel):
+    limit: int = 4
+    model_id: str = "vector-apex-max"
+
+
+@app.post("/api/distill/build-gold", dependencies=[Depends(require_auth)])
+async def api_distill_build_gold() -> dict[str, Any]:
+    from apex_distill_forge import build_local_gold_distill_pack
+    return await asyncio.to_thread(build_local_gold_distill_pack, sync_to_colab_train=True)
+
+
+@app.post("/api/distill/harvest", dependencies=[Depends(require_auth)])
+async def api_distill_harvest(req: DistillHarvestRequest) -> dict[str, Any]:
+    from apex_distill_forge import harvest_teacher_samples
+    return await asyncio.to_thread(harvest_teacher_samples, req.limit, req.model_id)
+
+
 # ── Serve Built React Frontend SPA ───────────────────────────────────────────
 if FRONTEND_DIST.exists():
     assets_dir = FRONTEND_DIST / "assets"
