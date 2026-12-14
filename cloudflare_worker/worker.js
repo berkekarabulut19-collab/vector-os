@@ -1271,16 +1271,17 @@ export default {
       }
     }
 
-    // AGENT 5: VISION_COPILOT (NVIDIA 120B Vision — VIP ONLY)
+    // AGENT 5: VISION_COPILOT (0 TL Free Guest NIM Vision w/ rate-limit + VIP Priority)
     if (request.method === "POST" && url.pathname === "/v1/vision") {
-      if (!isVip) {
+      if (!isVip && !(await checkGuestRateLimit(request, 20, 60000, "vision"))) {
         return new Response(
-          JSON.stringify({ ok: false, tier: "guest", error: "Bu uzman modül yalnızca yetkili VIP cihazlara açıktır." }),
-          { status: 403, headers: { ...CORS_HEADERS, "Content-Type": "application/json", "X-Aegis-Tier": "guest" } }
+          JSON.stringify({ ok: false, tier: "guest", error: "Ücretsiz Vision hız limiti aşıldı (dk 20). Biraz bekle veya Colab Vision kullan." }),
+          { status: 429, headers: { ...CORS_HEADERS, "Content-Type": "application/json", "X-Aegis-Tier": "guest" } }
         );
       }
       try {
-        const nvKey = splitKeys(env.NVIDIA_API_KEY)[0] || "";
+        const nvKeys = splitKeys(isVip ? env.NVIDIA_API_KEY : (env.GUEST_NVIDIA_API_KEY || env.NVIDIA_API_KEY));
+        const nvKey = nvKeys[0] || "";
         if (!nvKey) return new Response(JSON.stringify({ ok: false, error: "No vision key" }), { status: 503, headers: { ...CORS_HEADERS, "Content-Type": "application/json", "X-Aegis-Tier": tier } });
         const b = await request.json();
         const dataUrl = String(b?.image_url || "").trim();
@@ -1342,11 +1343,12 @@ export default {
     }
 
     // MULTI-AGENT COUNCIL (/v1/squad — VIP ONLY)
+    // AGENT 6: 0 TL MULTI-AGENT SQUAD (0-credit NIM Kimi / Sandbase DeepSeek / Groq -> VIP extra Opus/Sonnet)
     if (request.method === "POST" && url.pathname === "/v1/squad") {
-      if (!isVip) {
+      if (!isVip && !(await checkGuestRateLimit(request, 15, 60000, "squad"))) {
         return new Response(
-          JSON.stringify({ ok: false, tier: "guest", error: "Bu uzman modül yalnızca yetkili VIP cihazlara açıktır." }),
-          { status: 403, headers: { ...CORS_HEADERS, "Content-Type": "application/json", "X-Aegis-Tier": "guest" } }
+          JSON.stringify({ ok: false, tier: "guest", error: "Ücretsiz Konsey hız limiti aşıldı (dk 15). Biraz bekle." }),
+          { status: 429, headers: { ...CORS_HEADERS, "Content-Type": "application/json", "X-Aegis-Tier": "guest" } }
         );
       }
       try {
@@ -1354,8 +1356,8 @@ export default {
         const task = String(b?.task || "").trim();
         if (!task) return new Response(JSON.stringify({ ok: false, error: "Empty task" }), { status: 400, headers: { ...CORS_HEADERS, "Content-Type": "application/json", "X-Aegis-Tier": tier } });
 
-        const ctKeys = splitKeys(env.CANTRUST_API_KEY);
-        const nvKeys = splitKeys(env.NVIDIA_API_KEY);
+        const ctKeys = isVip ? splitKeys(env.CANTRUST_API_KEY) : [];
+        const nvKeys = splitKeys(isVip ? env.NVIDIA_API_KEY : (env.GUEST_NVIDIA_API_KEY || env.NVIDIA_API_KEY));
         const gqKeys = splitKeys(env.GROQ_API_KEY);
         const gmKeys = splitKeys(env.GEMINI_API_KEY);
         const sbApiKeys = splitKeys(env.SANDBASE_API_KEY);

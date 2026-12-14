@@ -19,7 +19,9 @@ import {
   Layers,
   Zap,
   Package,
+  FolderOpen,
 } from "lucide-react";
+import WorkspaceAgentPanel from "./WorkspaceAgentPanel.jsx";
 import {
   COLAB_SERVER_NOTEBOOK_URL,
   apiFetch,
@@ -180,7 +182,14 @@ window.addEventListener("resize", () => {
 </html>`;
 
 export default function VectorApexStudio({ onClose }) {
-  const [tab, setTab] = useState("glb"); // glb | forge | cloud
+  const [isMobileLayout, setIsMobileLayout] = useState(() => (typeof window !== "undefined" ? window.innerWidth < 760 : false));
+  const [tab, setTab] = useState("glb"); // glb | workspace | blender_astra | omni | multimodel | forge | cloud
+
+  useEffect(() => {
+    const onResize = () => setIsMobileLayout(window.innerWidth < 760);
+    window.addEventListener("resize", onResize);
+    return () => window.removeEventListener("resize", onResize);
+  }, []);
   const [glbStats, setGlbStats] = useState(null);
   const [glbError, setGlbError] = useState("");
   const [wireframe, setWireframe] = useState(false);
@@ -569,6 +578,9 @@ export default function VectorApexStudio({ onClose }) {
       style={{
         position: "fixed",
         inset: "max(8px, env(safe-area-inset-top, 8px)) 8px max(8px, env(safe-area-inset-bottom, 8px))",
+        width: "calc(100vw - 16px)",
+        maxWidth: "calc(100vw - 16px)",
+        boxSizing: "border-box",
         zIndex: 92,
         borderRadius: 18,
         border: "1px solid var(--border-bright)",
@@ -610,12 +622,15 @@ export default function VectorApexStudio({ onClose }) {
           className="apex-seg"
           style={{
             display: "grid",
-            gridTemplateColumns: "repeat(auto-fit, minmax(104px, 1fr))",
+            gridTemplateColumns: isMobileLayout ? "repeat(3, minmax(0, 1fr))" : "repeat(7, minmax(0, 1fr))",
+            width: "100%",
+            maxWidth: "100%",
             gap: 4,
           }}
         >
           {[
             { id: "glb", label: "GLB", Icon: Box },
+            { id: "workspace", label: "PC & Ekip", Icon: FolderOpen },
             { id: "blender_astra", label: "Blender Astra", Icon: Sparkles },
             { id: "omni", label: "Omni Agent", Icon: Zap },
             { id: "multimodel", label: "Gerçekçi 3D", Icon: Layers },
@@ -626,17 +641,19 @@ export default function VectorApexStudio({ onClose }) {
               key={id}
               type="button"
               className={`apex-seg-btn ${tab === id ? "active" : ""}`}
-              style={{ padding: "6px 7px", fontSize: 10.5 }}
+              style={{ padding: "6px 5px", fontSize: 10, minWidth: 0, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}
               onClick={() => setTab(id)}
             >
-              <Icon size={12} style={{ flexShrink: 0 }} /> {label}
+              <Icon size={12} style={{ flexShrink: 0 }} /> <span style={{ overflow: "hidden", textOverflow: "ellipsis" }}>{label}</span>
             </button>
           ))}
         </div>
       </div>
 
       {/* Body */}
-      <div className="scroll-thin" style={{ flex: 1, minHeight: 0, display: "flex", flexDirection: "column", padding: 12, gap: 10 }}>
+      <div className="scroll-thin" style={{ flex: 1, minHeight: 0, minWidth: 0, width: "100%", overflowX: "hidden", display: "flex", flexDirection: "column", padding: 12, gap: 10 }}>
+        {tab === "workspace" && <WorkspaceAgentPanel isMobileLayout={isMobileLayout} />}
+
         {tab === "glb" && (
           <>
             <div style={{ display: "flex", flexWrap: "wrap", gap: 8, alignItems: "center", justifyContent: "space-between" }}>
@@ -701,7 +718,7 @@ export default function VectorApexStudio({ onClose }) {
         )}
 
         {tab === "forge" && (
-          <div style={{ flex: 1, minHeight: 0, display: "grid", gridTemplateColumns: forgeMode === "html" && forgePreviewOpen ? "repeat(auto-fit, minmax(280px, 1fr))" : "minmax(0, 1fr)", gap: 12 }}>
+          <div style={{ flex: 1, minHeight: 0, minWidth: 0, display: "grid", gridTemplateColumns: isMobileLayout ? "minmax(0, 1fr)" : (forgeMode === "html" && forgePreviewOpen ? "380px minmax(0, 1fr)" : "minmax(0, 1fr)"), gap: 12 }}>
             <div style={{ display: "flex", flexDirection: "column", gap: 8, minHeight: 0 }}>
               <textarea
                 className="hud-input"
@@ -815,7 +832,7 @@ export default function VectorApexStudio({ onClose }) {
         )}
 
         {tab === "cloud" && (
-          <div className="scroll-thin" style={{ flex: 1, minHeight: 0, overflowY: "auto", display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(280px, 1fr))", gap: 12 }}>
+          <div className="scroll-thin" style={{ flex: 1, minHeight: 0, minWidth: 0, overflowY: "auto", overflowX: "hidden", display: "grid", gridTemplateColumns: isMobileLayout ? "minmax(0, 1fr)" : "minmax(0, 1fr) minmax(0, 1fr)", gap: 12 }}>
             {/* Left: Unified vector-apex Gateway + Colab 0 TL Factories + Local Ollama */}
             <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
               <div style={{ padding: 12, borderRadius: 8, border: "1px solid var(--cyan)", background: "rgba(6, 182, 212, 0.08)", display: "flex", flexDirection: "column", gap: 6 }}>
@@ -939,7 +956,7 @@ export default function VectorApexStudio({ onClose }) {
         )}
 
         {tab === "multimodel" && (
-          <div style={{ flex: 1, minHeight: 0, display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(280px, 1fr))", gap: 12 }}>
+          <div className="scroll-thin" style={{ flex: 1, minHeight: 0, minWidth: 0, overflowY: isMobileLayout ? "auto" : "hidden", display: "grid", gridTemplateColumns: isMobileLayout ? "minmax(0, 1fr)" : "360px minmax(0, 1fr)", gap: 12 }}>
             <div style={{ display: "flex", flexDirection: "column", gap: 8, padding: 12, borderRadius: 8, border: "1px solid var(--border-hud)", background: "rgba(6, 15, 25, 0.65)" }}>
               <div className="hud-title"><Layers size={13} /> 0 TL MULTİ-MODEL 3D MOTORU</div>
               <div style={{ fontSize: 11, color: "#94a3b8", lineHeight: 1.45 }}>
@@ -1023,7 +1040,7 @@ export default function VectorApexStudio({ onClose }) {
         )}
 
         {tab === "blender_astra" && (
-          <div style={{ flex: 1, minHeight: 0, display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(280px, 1fr))", gap: 12 }}>
+          <div className="scroll-thin" style={{ flex: 1, minHeight: 0, minWidth: 0, overflowY: isMobileLayout ? "auto" : "hidden", display: "grid", gridTemplateColumns: isMobileLayout ? "minmax(0, 1fr)" : "390px minmax(0, 1fr)", gap: 12 }}>
             <div className="scroll-thin" style={{ display: "flex", flexDirection: "column", gap: 8, overflowY: "auto", padding: 12, borderRadius: 8, border: "1px solid var(--border-hud)", background: "rgba(6, 15, 25, 0.72)" }}>
               <div className="hud-title"><Sparkles size={13} /> BLENDER ASTRA (100% KODSUZ)</div>
               <div style={{ fontSize: 11, color: "#94a3b8", lineHeight: 1.45 }}>
@@ -1129,7 +1146,7 @@ export default function VectorApexStudio({ onClose }) {
         )}
 
         {tab === "omni" && (
-          <div style={{ flex: 1, minHeight: 0, display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(280px, 1fr))", gap: 12 }}>
+          <div className="scroll-thin" style={{ flex: 1, minHeight: 0, minWidth: 0, overflowY: isMobileLayout ? "auto" : "hidden", display: "grid", gridTemplateColumns: isMobileLayout ? "minmax(0, 1fr)" : "390px minmax(0, 1fr)", gap: 12 }}>
             <div className="scroll-thin" style={{ display: "flex", flexDirection: "column", gap: 8, overflowY: "auto", padding: 12, borderRadius: 8, border: "1px solid var(--border-hud)", background: "rgba(6, 15, 25, 0.72)" }}>
               <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
                 <div className="hud-title"><Zap size={13} /> VECTOR-APEX OMNI AGENT</div>

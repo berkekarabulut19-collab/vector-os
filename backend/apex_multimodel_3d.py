@@ -159,7 +159,69 @@ def _extract_glb_from_gradio(out: Any, prefer_last: bool = True) -> str | None:
     return found[-1] if prefer_last else found[0]
 
 
-def image_to_3d_neural_glb(image_path: Path, out_glb: Path, mode: str) -> tuple[bool, str]:
+def _build_angle_prompt(prompt: str, mode: str, angle: str = "front") -> str:
+    base = _build_studio_prompt(prompt, mode)
+    angle_map = {
+        "front": "front three-quarter view facing slightly right, crisp studio lighting",
+        "left": "exact 90 degree left side profile view facing left, neutral orthographic-like product shot",
+        "back": "rear three-quarter view showing taillights/back silhouette cleanly, isolated white studio background",
+    }
+    return f"{base}, {angle_map.get(angle, angle_map['front'])}"
+
+
+def generate_multiview_turnaround(prompt: str, mode: str, out_dir: Path) -> dict[str, Path]:
+    """Generate synchronized 0 TL front/left/back concept views via Pollinations FLUX."""
+    from concurrent.futures import ThreadPoolExecutor
+
+    out_dir.mkdir(parents=True, exist_ok=True)
+    paths: dict[str, Path] = {}
+
+    def _one(ang: str) -> tuple[str, Path | None]:
+        dst = out_dir / f"concept_{ang}.png"
+        ok, _ = generate_concept_image(_build_angle_prompt(prompt, mode, ang), mode, dst)
+        return ang, (dst if ok and dst.exists() else None)
+
+    with ThreadPoolExecutor(max_workers=3) as pool:
+        for ang, p in pool.map(_one, ("front", "left", "back")):
+            if p is not None:
+                paths[ang] = p
+    return paths
+
+
+def image_to_3d_neural_glb(image_path: Path, out_glb: Path, mode: str, mv_views: dict[str, Path] | None = None) -> tuple[bool, str]:
+    cfg = load_config()
+    colab_url = str(cfg.get("colab_api_url") or "").strip().rstrip("/")
+    colab_key = str(cfg.get("colab_api_key") or "").strip()
+    if colab_url.startswith(("http://", "https://")) and image_path.exists():
+        try:
+            import base64
+
+            headers = {"Content-Type": "application/json", "User-Agent": "VECTOR-APEX-OS/24"}
+            if colab_key:
+                headers["Authorization"] = f"Bearer {colab_key}"
+            body = {
+                "image_base64": base64.b64encode(image_path.read_bytes()).decode("ascii"),
+                "mode": mode,
+            }
+            if mv_views:
+                for k in ("front", "left", "back"):
+                    if k in mv_views and mv_views[k].exists():
+                        body[f"{k}_base64"] = base64.b64encode(mv_views[k].read_bytes()).decode("ascii")
+            req = urllib.request.Request(
+                f"{colab_url}/v1/3d/generate",
+                data=json.dumps(body).encode("utf-8"),
+                headers=headers,
+                method="POST",
+            )
+            with urllib.request.urlopen(req, timeout=180) as resp:
+                cd = json.loads(resp.read().decode("utf-8"))
+            if cd.get("ok") and cd.get("glb_base64"):
+                out_glb.write_bytes(base64.b64decode(cd["glb_base64"]))
+                if out_glb.exists() and out_glb.stat().st_size > 1024:
+                    return True, str(cd.get("engine") or "colab:neural-3d")
+        except Exception:
+            pass
+
     try:
         from gradio_client import Client, handle_file
     except ImportError:
@@ -167,8 +229,10 @@ def image_to_3d_neural_glb(image_path: Path, out_glb: Path, mode: str) -> tuple[
 
     errors: list[str] = []
     img_str = str(image_path)
-    cfg = load_config()
     hf_token = (os.environ.get("HF_TOKEN") or os.environ.get("HUGGINGFACE_HUB_TOKEN") or str(cfg.get("hf_token") or "")).strip() or None
+    mv_front = handle_file(str(mv_views["front"])) if mv_views and "front" in mv_views else None
+    mv_back = handle_file(str(mv_views["back"])) if mv_views and "back" in mv_views else None
+    mv_left = handle_file(str(mv_views["left"])) if mv_views and "left" in mv_views else None
 
     # 1. Primary (FREE ZeroGPU ~14s, 236K faces): tencent/Hunyuan3D-2.1 /shape_generation
     #    (First try /generation_all if user has HF PRO token, else immediately use /shape_generation)
@@ -179,7 +243,7 @@ def image_to_3d_neural_glb(image_path: Path, out_glb: Path, mode: str) -> tuple[
             try:
                 res_all = c.predict(
                     image=handle_file(img_str),
-                    mv_image_front=None, mv_image_back=None, mv_image_left=None, mv_image_right=None,
+                    mv_image_front=mv_front, mv_image_back=mv_back, mv_image_left=mv_left, mv_image_right=None,
                     steps=25, guidance_scale=5.0, seed=1234, octree_resolution=256,
                     check_box_rembg=True, num_chunks=8000, randomize_seed=True,
                     api_name="/generation_all",
@@ -192,7 +256,7 @@ def image_to_3d_neural_glb(image_path: Path, out_glb: Path, mode: str) -> tuple[
                 pass
         res = c.predict(
             image=handle_file(img_str),
-            mv_image_front=None, mv_image_back=None, mv_image_left=None, mv_image_right=None,
+            mv_image_front=mv_front, mv_image_back=mv_back, mv_image_left=mv_left, mv_image_right=None,
             steps=20, guidance_scale=5.0, seed=1234, octree_resolution=256,
             check_box_rembg=True, num_chunks=8000, randomize_seed=True,
             api_name="/shape_generation",
@@ -622,11 +686,16 @@ def generate_multimodel_3d_asset(
     final_glb = work_dir / f"{slug}.glb"
     preview_png = work_dir / "preview.png"
 
-    ok_img, img_engine = generate_concept_image(clean_prompt, mode, concept_png)
+    mv_views = generate_multiview_turnaround(clean_prompt, mode, work_dir)
+    if "front" in mv_views and mv_views["front"].exists():
+        shutil.copy2(mv_views["front"], concept_png)
+        ok_img, img_engine = True, f"pollinations:flux-multiview({len(mv_views)}x)"
+    else:
+        ok_img, img_engine = generate_concept_image(clean_prompt, mode, concept_png)
     if not ok_img:
         return {"ok": False, "stage": "concept_image", "error": img_engine}
 
-    ok_3d, engine_3d = image_to_3d_neural_glb(concept_png, raw_glb, mode)
+    ok_3d, engine_3d = image_to_3d_neural_glb(concept_png, raw_glb, mode, mv_views=mv_views)
     if not ok_3d:
         return {"ok": False, "stage": "neural_3d", "error": engine_3d, "concept_url": f"/api/apex3d/file/{slug}/concept.png"}
 

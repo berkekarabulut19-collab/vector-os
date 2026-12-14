@@ -1620,6 +1620,210 @@ async def api_colab_config(req: ColabConfigRequest) -> dict[str, Any]:
     return {"ok": True, "colab_api_url": cfg["colab_api_url"]}
 
 
+# ── VECTOR-APEX LIVE PC WORKSPACE AGENT & STUDIO TEAM (0 TL) ────────────────
+class WorkspaceAttachRequest(BaseModel):
+    directory: str
+
+
+class WorkspaceReadRequest(BaseModel):
+    path: str
+    start_line: int = 1
+    end_line: int = 240
+
+
+class WorkspacePatchRequest(BaseModel):
+    patches: list[dict[str, Any]]
+    label: str = "manual_patch"
+
+
+class WorkspaceTaskRequest(BaseModel):
+    goal: str
+    max_rounds: int = 3
+    auto_rollback_on_fail: bool = False
+
+
+class WorkspaceRollbackRequest(BaseModel):
+    snapshot_id: str = ""
+
+
+@app.get("/api/workspace/status", dependencies=[Depends(require_auth)])
+async def api_workspace_status() -> dict[str, Any]:
+    from apex_workspace_agent import get_attached_workspace, inspect_workspace
+    st = get_attached_workspace()
+    if st.get("attached"):
+        idx = await asyncio.to_thread(inspect_workspace, Path(st["workspace_root"]))
+        return {**st, "files": idx["files"], "file_count": idx["file_count"]}
+    return st
+
+
+@app.post("/api/workspace/attach", dependencies=[Depends(require_auth)])
+async def api_workspace_attach(req: WorkspaceAttachRequest) -> dict[str, Any]:
+    from apex_workspace_agent import attach_workspace
+    try:
+        return await asyncio.to_thread(attach_workspace, req.directory)
+    except (ValueError, FileNotFoundError, PermissionError) as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+
+
+@app.post("/api/workspace/detach", dependencies=[Depends(require_auth)])
+async def api_workspace_detach() -> dict[str, Any]:
+    from apex_workspace_agent import detach_workspace
+    return detach_workspace()
+
+
+@app.post("/api/workspace/read", dependencies=[Depends(require_auth)])
+async def api_workspace_read(req: WorkspaceReadRequest) -> dict[str, Any]:
+    from apex_workspace_agent import read_workspace_file
+    try:
+        return await asyncio.to_thread(read_workspace_file, req.path, req.start_line, req.end_line)
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+
+
+@app.get("/api/workspace/search", dependencies=[Depends(require_auth)])
+async def api_workspace_search(q: str = "") -> dict[str, Any]:
+    from apex_workspace_agent import search_workspace_text
+    try:
+        return await asyncio.to_thread(search_workspace_text, q)
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+
+
+@app.post("/api/workspace/patch", dependencies=[Depends(require_auth)])
+async def api_workspace_patch(req: WorkspacePatchRequest) -> dict[str, Any]:
+    from apex_workspace_agent import apply_surgical_patches
+    try:
+        return await asyncio.to_thread(apply_surgical_patches, req.patches, req.label)
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+
+
+@app.post("/api/workspace/verify", dependencies=[Depends(require_auth)])
+async def api_workspace_verify(run_webgl_qa: bool = True) -> dict[str, Any]:
+    from apex_workspace_agent import verify_workspace
+    try:
+        return await asyncio.to_thread(verify_workspace, "", run_webgl_qa)
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+
+
+@app.post("/api/workspace/rollback", dependencies=[Depends(require_auth)])
+async def api_workspace_rollback(req: WorkspaceRollbackRequest) -> dict[str, Any]:
+    from apex_workspace_agent import rollback_snapshot
+    try:
+        return await asyncio.to_thread(rollback_snapshot, req.snapshot_id)
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+
+
+@app.post("/api/workspace/task/start", dependencies=[Depends(require_auth)])
+async def api_workspace_task_start(req: WorkspaceTaskRequest) -> dict[str, Any]:
+    from apex_workspace_agent import start_workspace_task
+    res = start_workspace_task(req.goal, req.max_rounds, req.auto_rollback_on_fail)
+    if not res.get("ok"):
+        raise HTTPException(status_code=400, detail=res.get("error") or "Workspace gorevi baslatilamadi")
+    return res
+
+
+@app.get("/api/workspace/task/status/{task_id}", dependencies=[Depends(require_auth)])
+async def api_workspace_task_status(task_id: str) -> dict[str, Any]:
+    from apex_workspace_agent import get_workspace_task
+    t = get_workspace_task(task_id)
+    if not t:
+        raise HTTPException(status_code=404, detail="Gorev bulunamadi.")
+    return t
+
+
+@app.post("/api/workspace/task/cancel/{task_id}", dependencies=[Depends(require_auth)])
+async def api_workspace_task_cancel(task_id: str) -> dict[str, Any]:
+    from apex_workspace_agent import cancel_workspace_task
+    return {"ok": cancel_workspace_task(task_id)}
+
+
+@app.websocket("/ws/workspace")
+async def ws_workspace(ws: WebSocket, token: str | None = Query(default=None)) -> None:
+    if not _check_auth_token(token):
+        await ws.close(code=4401)
+        return
+    await ws.accept()
+    from apex_workspace_agent import _WS_SUBSCRIBERS, get_attached_workspace
+    loop = asyncio.get_running_loop()
+    q: asyncio.Queue[dict[str, Any]] = asyncio.Queue(maxsize=64)
+
+    def _on_evt(ev: dict[str, Any]) -> None:
+        try:
+            loop.call_soon_threadsafe(q.put_nowait, ev)
+        except Exception:
+            pass
+
+    _WS_SUBSCRIBERS.add(_on_evt)
+    try:
+        await ws.send_json({"type": "workspace_status", **get_attached_workspace()})
+        while True:
+            ev = await q.get()
+            await ws.send_json(ev)
+    except WebSocketDisconnect:
+        pass
+    finally:
+        _WS_SUBSCRIBERS.discard(_on_evt)
+
+
+# ── VECTOR-APEX 0 TL STUDIO TEAM & ASSET VAULT ───────────────────────────────
+class StudioTeamStartRequest(BaseModel):
+    prompt: str
+    max_rounds: int = 2
+
+
+@app.get("/api/vault/modules", dependencies=[Depends(require_auth)])
+async def api_vault_modules() -> dict[str, Any]:
+    from apex_asset_vault import list_vault_modules
+    return {"ok": True, "modules": list_vault_modules()}
+
+
+@app.post("/api/studio-team/start", dependencies=[Depends(require_auth)])
+async def api_studio_team_start(req: StudioTeamStartRequest) -> dict[str, Any]:
+    from apex_studio_team import start_studio_team_job
+    return start_studio_team_job(req.prompt, req.max_rounds)
+
+
+@app.get("/api/studio-team/status/{job_id}", dependencies=[Depends(require_auth)])
+async def api_studio_team_status(job_id: str) -> dict[str, Any]:
+    from apex_studio_team import get_studio_team_job
+    j = get_studio_team_job(job_id)
+    if not j:
+        raise HTTPException(status_code=404, detail="Studio isi bulunamadi.")
+    return j
+
+
+@app.get("/api/studio-team/projects", dependencies=[Depends(require_auth)])
+async def api_studio_team_projects() -> dict[str, Any]:
+    from apex_studio_team import list_studio_team_projects
+    return {"ok": True, "projects": list_studio_team_projects()}
+
+
+@app.get("/api/studio-team/download/{slug}", dependencies=[Depends(require_auth)])
+async def api_studio_team_download(slug: str) -> FileResponse:
+    from apex_studio_team import STUDIO_PROJECTS_DIR
+    safe = re.sub(r"[^a-zA-Z0-9_-]", "", slug)
+    zp = (STUDIO_PROJECTS_DIR / safe / f"{safe}.zip").resolve()
+    if not zp.exists() or STUDIO_PROJECTS_DIR.resolve() not in zp.parents:
+        raise HTTPException(status_code=404, detail="Studio ZIP bulunamadi.")
+    return FileResponse(zp, media_type="application/zip", filename=zp.name)
+
+
+@app.get("/api/studio-team/file/{slug}/{file_path:path}")
+async def api_studio_team_file(slug: str, file_path: str, token: str | None = Query(default=None), authorization: str | None = Header(default=None)) -> FileResponse:
+    from apex_studio_team import STUDIO_PROJECTS_DIR
+    if not _check_auth_token(token or _extract_bearer(authorization)):
+        raise HTTPException(status_code=401, detail="Unauthorized")
+    safe = re.sub(r"[^a-zA-Z0-9_-]", "", slug)
+    proj = (STUDIO_PROJECTS_DIR / safe).resolve()
+    fp = (proj / file_path).resolve()
+    if not fp.exists() or not fp.is_file() or proj not in fp.parents:
+        raise HTTPException(status_code=404, detail="Dosya bulunamadi.")
+    return FileResponse(fp)
+
+
 # ── Serve Built React Frontend SPA ───────────────────────────────────────────
 if FRONTEND_DIST.exists():
     assets_dir = FRONTEND_DIST / "assets"

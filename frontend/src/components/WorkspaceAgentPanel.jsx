@@ -1,0 +1,459 @@
+// language: JavaScript, file: frontend/src/components/WorkspaceAgentPanel.jsx, target: React 18
+import React, { useEffect, useState } from "react";
+import {
+  CheckCircle2,
+  Cpu,
+  FileCode2,
+  FolderOpen,
+  Layers,
+  Package,
+  Play,
+  RefreshCw,
+  RotateCcw,
+  ShieldCheck,
+  Sparkles,
+  Square,
+  Terminal,
+  Zap,
+} from "lucide-react";
+import { apiFetch, getApiUrl, getStoredToken, getWsBase } from "../api.js";
+
+export default function WorkspaceAgentPanel({ isMobileLayout = false }) {
+  const [subMode, setSubMode] = useState("workspace"); // workspace | studio_team | vault
+  const [dirInput, setDirInput] = useState("");
+  const [wsStatus, setWsStatus] = useState(null);
+  const [wsFiles, setWsFiles] = useState([]);
+  const [selectedFile, setSelectedFile] = useState(null);
+  const [taskGoal, setTaskGoal] = useState("Oyuna şeffaf camlı kokpit + ıslak asfalt GLSL yansıma shader'ı ekle ve build/WebGL QA doğrula");
+  const [taskMaxRounds, setTaskMaxRounds] = useState(3);
+  const [autoRollback, setAutoRollback] = useState(false);
+  const [activeTask, setActiveTask] = useState(null);
+  const [verifyRes, setVerifyRes] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState("");
+
+  // 0 TL Studio Team state
+  const [stPrompt, setStPrompt] = useState("Gece yağmurlu sahil yolunda şeffaf kokpitli, canlı RPM/hız ekranlı, V10 sesli hiper-araba oyunu");
+  const [stJob, setStJob] = useState(null);
+  const [stProjects, setStProjects] = useState([]);
+  const [stPlayUrl, setStPlayUrl] = useState("");
+
+  // Vault & 0 TL Distill state
+  const [vaultMods, setVaultMods] = useState([]);
+  const [distillRes, setDistillRes] = useState("");
+
+  const loadWorkspaceStatus = async () => {
+    try {
+      const d = await apiFetch("/api/workspace/status");
+      setWsStatus(d);
+      setWsFiles(d?.files || []);
+      if (d?.workspace_root && !dirInput) setDirInput(d.workspace_root);
+    } catch {}
+  };
+
+  const loadStudioProjectsAndVault = async () => {
+    try {
+      const [sp, vm] = await Promise.all([
+        apiFetch("/api/studio-team/projects").catch(() => ({ projects: [] })),
+        apiFetch("/api/vault/modules").catch(() => ({ modules: [] })),
+      ]);
+      setStProjects(sp?.projects || []);
+      setVaultMods(vm?.modules || []);
+    } catch {}
+  };
+
+  useEffect(() => {
+    loadWorkspaceStatus();
+    loadStudioProjectsAndVault();
+    let ws = null;
+    try {
+      const tok = encodeURIComponent(getStoredToken() || "");
+      ws = new WebSocket(`${getWsBase()}/ws/workspace?token=${tok}`);
+      ws.onmessage = (ev) => {
+        try {
+          const data = JSON.parse(ev.data);
+          if (data?.type === "workspace_task" && data.task) {
+            setActiveTask(data.task);
+            if (data.task.status !== "running") loadWorkspaceStatus();
+          }
+        } catch {}
+      };
+    } catch {}
+    return () => {
+      try { ws?.close(); } catch {}
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!activeTask || activeTask.status !== "running") return;
+    const id = setInterval(async () => {
+      try {
+        const t = await apiFetch(`/api/workspace/task/status/${activeTask.task_id}`);
+        if (t?.task_id) {
+          setActiveTask(t);
+          if (t.status !== "running") loadWorkspaceStatus();
+        }
+      } catch {}
+    }, 2000);
+    return () => clearInterval(id);
+  }, [activeTask?.task_id, activeTask?.status]);
+
+  useEffect(() => {
+    if (!stJob || stJob.status !== "running") return;
+    const id = setInterval(async () => {
+      try {
+        const j = await apiFetch(`/api/studio-team/status/${stJob.job_id}`);
+        if (j?.job_id) {
+          setStJob(j);
+          if (j.status !== "running") loadStudioProjectsAndVault();
+        }
+      } catch {}
+    }, 2000);
+    return () => clearInterval(id);
+  }, [stJob?.job_id, stJob?.status]);
+
+  const handleAttach = async (e) => {
+    e.preventDefault();
+    if (!dirInput.trim() || busy) return;
+    setBusy(true);
+    setMsg("");
+    try {
+      const res = await apiFetch("/api/workspace/attach", {
+        method: "POST",
+        body: JSON.stringify({ directory: dirInput.trim() }),
+      });
+      setWsStatus({ attached: true, ...res });
+      setWsFiles(res?.files || []);
+      setMsg(`Bağlandı (${res?.engine || "project"}, ${res?.file_count || 0} dosya)`);
+    } catch (err) {
+      setMsg(`Bağlanamadı: ${err?.message || err}`);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleInspectFile = async (relPath) => {
+    try {
+      const res = await apiFetch("/api/workspace/read", {
+        method: "POST",
+        body: JSON.stringify({ path: relPath, start_line: 1, end_line: 140 }),
+      });
+      if (res?.ok) setSelectedFile(res);
+    } catch (err) {
+      setMsg(String(err?.message || err));
+    }
+  };
+
+  const handleStartTask = async () => {
+    if (activeTask?.status === "running") {
+      await apiFetch(`/api/workspace/task/cancel/${activeTask.task_id}`, { method: "POST" }).catch(() => {});
+      return;
+    }
+    if (!taskGoal.trim()) return;
+    setMsg("");
+    try {
+      const res = await apiFetch("/api/workspace/task/start", {
+        method: "POST",
+        body: JSON.stringify({ goal: taskGoal.trim(), max_rounds: taskMaxRounds, auto_rollback_on_fail: autoRollback }),
+      });
+      setActiveTask(res);
+    } catch (err) {
+      setMsg(`Görev hatası: ${err?.message || err}`);
+    }
+  };
+
+  const handleVerifyNow = async () => {
+    setBusy(true);
+    setMsg("");
+    try {
+      const res = await apiFetch("/api/workspace/verify?run_webgl_qa=true", { method: "POST" });
+      setVerifyRes(res);
+      setMsg(res?.ok ? "Doğrulama PASS!" : "Doğrulamada hata bulundu.");
+    } catch (err) {
+      setMsg(String(err?.message || err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleRollback = async (snapId = "") => {
+    setBusy(true);
+    setMsg("");
+    try {
+      const res = await apiFetch("/api/workspace/rollback", {
+        method: "POST",
+        body: JSON.stringify({ snapshot_id: snapId }),
+      });
+      if (res?.ok) {
+        setMsg(`Geri alındı (${res.snapshot_id}): ${(res.restored || []).length} dosya kurtarıldı.`);
+        loadWorkspaceStatus();
+      } else {
+        setMsg(res?.error || "Rollback başarısız.");
+      }
+    } catch (err) {
+      setMsg(String(err?.message || err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleStartStudioTeam = async () => {
+    if (!stPrompt.trim()) return;
+    setMsg("");
+    try {
+      const res = await apiFetch("/api/studio-team/start", {
+        method: "POST",
+        body: JSON.stringify({ prompt: stPrompt.trim(), max_rounds: 2 }),
+      });
+      setStJob(res);
+    } catch (err) {
+      setMsg(String(err?.message || err));
+    }
+  };
+
+  const handleDistillAction = async (kind) => {
+    setBusy(true);
+    setDistillRes("");
+    try {
+      const res =
+        kind === "gold"
+          ? await apiFetch("/api/distill/build-gold", { method: "POST" })
+          : await apiFetch("/api/distill/harvest", { method: "POST", body: JSON.stringify({ limit: 4, model_id: "vector-apex-code" }) });
+      setDistillRes(
+        kind === "gold"
+          ? `Gold Paket OK: ${res.sft_count || 0} SFT + ${res.dpo_count || 0} DPO Colab'a yazıldı.`
+          : `0 TL Öğretmen Hasadı: ${res.accepted || 0}/${res.tried || 0} doğrulandı.`
+      );
+    } catch (err) {
+      setDistillRes(String(err?.message || err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div style={{ flex: 1, minHeight: 0, minWidth: 0, width: "100%", maxWidth: "100%", display: "flex", flexDirection: "column", gap: 10, overflow: "hidden" }}>
+      <div style={{ display: "grid", gridTemplateColumns: isMobileLayout ? "repeat(3, minmax(0, 1fr))" : "repeat(3, auto)", justifyContent: isMobileLayout ? "stretch" : "start", gap: 6, flexShrink: 0, width: "100%" }}>
+        {[
+          { id: "workspace", label: "PC Proje", Icon: FolderOpen },
+          { id: "studio_team", label: "8-Uzman Ekip", Icon: Sparkles },
+          { id: "vault", label: "Vault & Distill", Icon: Layers },
+        ].map(({ id, label, Icon }) => (
+          <button
+            key={id}
+            type="button"
+            className={`hud-btn ${subMode === id ? "active" : ""}`}
+            style={{ padding: "5px 6px", fontSize: 10, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}
+            onClick={() => setSubMode(id)}
+          >
+            <Icon size={11} style={{ flexShrink: 0 }} /> <span style={{ overflow: "hidden", textOverflow: "ellipsis" }}>{label}</span>
+          </button>
+        ))}
+      </div>
+
+      {subMode === "workspace" && (
+        <div className="scroll-thin" style={{ flex: 1, minHeight: 0, minWidth: 0, width: "100%", overflowY: "auto", overflowX: "hidden", display: "grid", gridTemplateColumns: isMobileLayout ? "minmax(0, 1fr)" : "minmax(0, 1fr) minmax(0, 1fr)", gap: 12 }}>
+          <div style={{ minWidth: 0, maxWidth: "100%", display: "flex", flexDirection: "column", gap: 8, padding: 11, borderRadius: 8, border: "1px solid var(--border-hud)", background: "rgba(6, 15, 25, 0.72)" }}>
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
+              <span className="hud-title"><FolderOpen size={13} /> CANLI PC WORKSPACE AJANI</span>
+              <span className="mono" style={{ fontSize: 10, color: wsStatus?.attached ? "#4ade80" : "#94a3b8" }}>
+                {wsStatus?.attached ? `BAĞLI · ${wsStatus.engine}` : "BAĞLI DEĞİL"}
+              </span>
+            </div>
+            <form onSubmit={handleAttach} style={{ display: "flex", gap: 6 }}>
+              <input
+                type="text"
+                className="hud-input mono"
+                placeholder="C:\Users\...\oyun_projem"
+                value={dirInput}
+                onChange={(e) => setDirInput(e.target.value)}
+                style={{ flex: 1, minWidth: 0, fontSize: 11 }}
+              />
+              <button type="submit" className="hud-btn active" style={{ padding: "6px 10px", fontSize: 11, flexShrink: 0 }} disabled={busy}>
+                Bağlan
+              </button>
+            </form>
+
+            <textarea
+              className="hud-input"
+              rows={3}
+              value={taskGoal}
+              onChange={(e) => setTaskGoal(e.target.value)}
+              placeholder="PC'deki oyuna ne eklensin / düzeltilsin?"
+              style={{ width: "100%", resize: "vertical", padding: 8, fontSize: 11.5 }}
+            />
+            <div style={{ display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center" }}>
+              <select className="hud-input" style={{ width: "auto", padding: "5px 8px", fontSize: 11 }} value={taskMaxRounds} onChange={(e) => setTaskMaxRounds(Number(e.target.value))}>
+                <option value={2}>2 Tur</option>
+                <option value={3}>3 Tur (Önerilen)</option>
+                <option value={5}>5 Tur (Derin QA)</option>
+              </select>
+              <label style={{ display: "inline-flex", alignItems: "center", gap: 4, fontSize: 10.5, color: "#cbd5e1" }}>
+                <input type="checkbox" checked={autoRollback} onChange={(e) => setAutoRollback(e.target.checked)} />
+                Hata olursa otomatik Rollback
+              </label>
+            </div>
+            <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+              <button
+                type="button"
+                className={`hud-btn ${activeTask?.status === "running" ? "danger" : "active"}`}
+                style={{ flex: 1, padding: "7px 10px", fontSize: 11 }}
+                onClick={handleStartTask}
+              >
+                {activeTask?.status === "running" ? <><Square size={12} /> Durdur</> : <><Zap size={12} /> Dosyaya Bağlan &amp; Geliştir</>}
+              </button>
+              <button type="button" className="hud-btn" style={{ padding: "7px 10px", fontSize: 11 }} onClick={handleVerifyNow} disabled={busy}>
+                <ShieldCheck size={12} /> Build + WebGL Test
+              </button>
+              <button type="button" className="hud-btn danger" style={{ padding: "7px 10px", fontSize: 11 }} onClick={() => handleRollback(activeTask?.last_snapshot_id || "")} disabled={busy}>
+                <RotateCcw size={12} /> Geri Al
+              </button>
+            </div>
+            {msg && <div className="mono" style={{ fontSize: 10.5, color: "#38bdf8" }}>{msg}</div>}
+
+            {activeTask && (
+              <div style={{ padding: 8, borderRadius: 6, background: "rgba(0,0,0,0.45)", border: "1px solid var(--border-hud)", display: "flex", flexDirection: "column", gap: 5 }}>
+                <div className="mono" style={{ display: "flex", justifyContent: "space-between", fontSize: 10.5, color: "var(--cyan)" }}>
+                  <span>{activeTask.status} ({activeTask.phase})</span>
+                  <span>{activeTask.last_snapshot_id ? `snap:${activeTask.last_snapshot_id.slice(-6)}` : ""}</span>
+                </div>
+                <div className="mono scroll-thin" style={{ maxHeight: 130, overflowY: "auto", fontSize: 10, color: "#cbd5e1", lineHeight: 1.45 }}>
+                  {(activeTask.logs || []).map((l, i) => <div key={i}>{l}</div>)}
+                </div>
+              </div>
+            )}
+
+            {verifyRes && (
+              <div style={{ padding: 8, borderRadius: 6, border: `1px solid ${verifyRes.ok ? "rgba(74,222,128,0.5)" : "rgba(251,113,133,0.5)"}`, background: "rgba(2, 8, 18, 0.8)" }}>
+                <div className="mono" style={{ fontSize: 10.5, color: verifyRes.ok ? "#4ade80" : "#fb7185" }}>
+                  Doğrulama ({verifyRes.engine}): {verifyRes.ok ? "TÜM KONTROLLER PASS" : "HATA / UYARI"}
+                </div>
+                {(verifyRes.checks || []).map((c, idx) => (
+                  <div key={idx} className="mono" style={{ fontSize: 10, color: c.ok ? "#94a3b8" : "#fda4af", marginTop: 3 }}>
+                    • {c.tool}: {c.ok ? "OK" : "FAIL"} {c.note || ""}
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+
+          <div style={{ minWidth: 0, maxWidth: "100%", display: "flex", flexDirection: "column", gap: 8, padding: 11, borderRadius: 8, border: "1px solid var(--border-hud)", background: "rgba(6, 15, 25, 0.72)" }}>
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+              <span className="hud-title"><FileCode2 size={13} /> PROJE DOSYA HARİTASI &amp; DİFF</span>
+              <button type="button" className="hud-btn" style={{ padding: "3px 8px", fontSize: 10 }} onClick={loadWorkspaceStatus}>
+                <RefreshCw size={10} /> Yenile
+              </button>
+            </div>
+            <div className="scroll-thin" style={{ maxHeight: 165, overflowY: "auto", display: "flex", flexDirection: "column", gap: 4 }}>
+              {wsFiles.length === 0 ? (
+                <div style={{ fontSize: 11, color: "#64748b" }}>Bağlı klasör yok veya taranmadı.</div>
+              ) : (
+                wsFiles.slice(0, 60).map((f) => (
+                  <button
+                    key={f.path}
+                    type="button"
+                    onClick={() => f.kind === "code" && handleInspectFile(f.path)}
+                    className="hud-btn"
+                    style={{ justifyContent: "space-between", padding: "4px 8px", fontSize: 10.5, textAlign: "left" }}
+                  >
+                    <span className="mono" style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{f.path}</span>
+                    <span className="mono" style={{ color: "#94a3b8", flexShrink: 0 }}>{f.lines ? `${f.lines}L` : f.ext}</span>
+                  </button>
+                ))
+              )}
+            </div>
+            {(activeTask?.diffs || []).length > 0 && (
+              <pre className="mono scroll-thin" style={{ maxHeight: 160, overflow: "auto", margin: 0, padding: 8, borderRadius: 6, background: "#020617", border: "1px solid rgba(56,189,248,0.3)", fontSize: 10, color: "#86efac", whiteSpace: "pre-wrap" }}>
+                {activeTask.diffs.map((d) => d.diff).join("\n")}
+              </pre>
+            )}
+            {selectedFile && (
+              <pre className="mono scroll-thin" style={{ maxHeight: 190, overflow: "auto", margin: 0, padding: 8, borderRadius: 6, background: "#020617", border: "1px solid var(--border-hud)", fontSize: 10, color: "#cbd5e1", whiteSpace: "pre-wrap" }}>
+                {selectedFile.content}
+              </pre>
+            )}
+          </div>
+        </div>
+      )}
+
+      {subMode === "studio_team" && (
+        <div className="scroll-thin" style={{ flex: 1, minHeight: 0, minWidth: 0, width: "100%", overflowY: "auto", overflowX: "hidden", display: "grid", gridTemplateColumns: isMobileLayout ? "minmax(0, 1fr)" : "minmax(0, 1fr) minmax(0, 1fr)", gap: 12 }}>
+          <div style={{ minWidth: 0, maxWidth: "100%", display: "flex", flexDirection: "column", gap: 8, padding: 11, borderRadius: 8, border: "1px solid var(--border-hud)", background: "rgba(6, 15, 25, 0.72)" }}>
+            <div className="hud-title"><Sparkles size={13} /> 0 TL 8-ALT SİSTEM STÜDYO EKİBİ</div>
+            <div style={{ fontSize: 11, color: "#94a3b8", lineHeight: 1.45 }}>
+              Director Blueprint → Shader Vault + PolyHaven CC0 → Paralel EnvMaster &amp; Kokpit Lead → Web Audio V10 → Headless Playwright WebGL + 0 TL Vision QA.
+            </div>
+            <textarea className="hud-input" rows={4} value={stPrompt} onChange={(e) => setStPrompt(e.target.value)} style={{ width: "100%", padding: 8, fontSize: 11.5 }} />
+            <button type="button" className="hud-btn active" style={{ padding: "8px 12px", fontSize: 11.5 }} onClick={handleStartStudioTeam} disabled={stJob?.status === "running"}>
+              <Play size={12} /> {stJob?.status === "running" ? "8-Uzman Ekip Çalışıyor..." : "0 TL Ekip İnşasını Başlat"}
+            </button>
+            {stJob && (
+              <div style={{ padding: 8, borderRadius: 6, background: "rgba(0,0,0,0.45)", border: "1px solid var(--border-hud)" }}>
+                <div className="mono" style={{ fontSize: 10.5, color: "var(--cyan)", marginBottom: 4 }}>
+                  Durum: {stJob.status} ({stJob.phase})
+                </div>
+                <div className="mono scroll-thin" style={{ maxHeight: 130, overflowY: "auto", fontSize: 10, color: "#cbd5e1", lineHeight: 1.45 }}>
+                  {(stJob.logs || []).map((l, idx) => <div key={idx}>{l}</div>)}
+                </div>
+                {stJob.zip_url && (
+                  <a className="hud-btn emerald" style={{ marginTop: 6, textDecoration: "none", justifyContent: "center", padding: "5px 8px", fontSize: 11 }} href={`${getApiUrl(stJob.zip_url)}?token=${encodeURIComponent(getStoredToken() || "")}`}>
+                    <Package size={12} /> Studio Paketini (.ZIP) İndir
+                  </a>
+                )}
+              </div>
+            )}
+            {stProjects.slice(0, 5).map((p) => {
+              const tok = encodeURIComponent(getStoredToken() || "");
+              return (
+                <div key={p.slug} style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 6, padding: "5px 8px", borderRadius: 5, background: "rgba(255,255,255,0.03)", border: "1px solid var(--border-hud)" }}>
+                  <span className="mono" style={{ fontSize: 10, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{p.slug}</span>
+                  <button type="button" className="hud-btn active" style={{ padding: "2px 8px", fontSize: 10 }} onClick={() => setStPlayUrl(`${getApiUrl(p.play_url)}?token=${tok}`)}>
+                    Oyna
+                  </button>
+                </div>
+              );
+            })}
+          </div>
+          <div style={{ minWidth: 0, maxWidth: "100%", display: "flex", flexDirection: "column", minHeight: 260, borderRadius: 8, border: "1px solid var(--border-hud)", overflow: "hidden", background: "#020617" }}>
+            <div className="mono" style={{ padding: "6px 10px", fontSize: 10.5, color: "var(--cyan)", background: "rgba(6,15,25,0.9)", borderBottom: "1px solid var(--border-hud)" }}>
+              STUDIO EKİP CANLI WEBGL ÇIKTISI
+            </div>
+            {stPlayUrl ? (
+              <iframe title="Studio Team Live Game" src={stPlayUrl} style={{ flex: 1, width: "100%", border: "none" }} />
+            ) : (
+              <div style={{ flex: 1, display: "flex", alignItems: "center", justifyContent: "center", color: "#64748b", fontSize: 11.5, padding: 16, textAlign: "center" }}>
+                Soldan 0 TL 8-Uzman Ekip inşasını başlattığında doğrulanmış oyun burada canlı oynanır.
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
+      {subMode === "vault" && (
+        <div className="scroll-thin" style={{ flex: 1, minHeight: 0, minWidth: 0, width: "100%", overflowY: "auto", overflowX: "hidden", display: "flex", flexDirection: "column", gap: 10 }}>
+          <div style={{ padding: 11, borderRadius: 8, border: "1px solid var(--border-hud)", background: "rgba(6, 15, 25, 0.72)", display: "flex", flexDirection: "column", gap: 8 }}>
+            <div className="hud-title"><Terminal size={13} /> 0 TL ÖĞRETMEN DAMITMA &amp; DPO FABRİKASI</div>
+            <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+              <button type="button" className="hud-btn active" style={{ padding: "6px 10px", fontSize: 10.5, maxWidth: "100%", whiteSpace: "normal", textAlign: "center" }} disabled={busy} onClick={() => handleDistillAction("gold")}>
+                <CheckCircle2 size={12} /> Gold Vault SFT+DPO Paketle (0 TL)
+              </button>
+              <button type="button" className="hud-btn" style={{ padding: "6px 10px", fontSize: 10.5, maxWidth: "100%", whiteSpace: "normal", textAlign: "center" }} disabled={busy} onClick={() => handleDistillAction("harvest")}>
+                <Cpu size={12} /> Ücretsiz Öğretmen Hasadı (Kimi / DeepSeek)
+              </button>
+            </div>
+            {distillRes && <div className="mono" style={{ fontSize: 10.5, color: "#4ade80" }}>{distillRes}</div>}
+          </div>
+          <div style={{ display: "grid", gridTemplateColumns: isMobileLayout ? "minmax(0, 1fr)" : "repeat(auto-fit, minmax(220px, 1fr))", gap: 8 }}>
+            {vaultMods.map((m) => (
+              <div key={m.file} style={{ padding: 10, borderRadius: 8, border: "1px solid var(--border-hud)", background: "rgba(4, 10, 18, 0.85)" }}>
+                <div className="mono" style={{ fontSize: 11, fontWeight: 700, color: "var(--cyan)" }}>{m.file}</div>
+                <div style={{ fontSize: 10.5, color: "#cbd5e1", marginTop: 4 }}>{m.summary}</div>
+                <div className="mono" style={{ fontSize: 9.5, color: "#64748b", marginTop: 4 }}>{m.chars} karakter</div>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

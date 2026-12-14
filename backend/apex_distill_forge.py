@@ -44,6 +44,16 @@ DISTILL_CURRICULUM: list[dict[str, str]] = [
         "prompt": "3D koordinat uzayinda Z=0 zemin oturtma, quaternion kamera lookAt, WorldToScreen matris projeksiyonu ve 13-kemikli Gaussian mesafe agirliklandirmasini (<think> icinde matematiksel dogrulayarak) Python olarak yaz.",
         "rejected_stub": "def project(p):\n    # TODO matrix math\n    return (0, 0)",
     },
+    {
+        "domain": "threejs_photoreal",
+        "prompt": "Tek dosya HTML icinde Three.js r170, HTMLCanvasElement prosedurel karbon/asfalt/kadran PBR dokulari, ExtrudeGeometry egimli hiper-araba, seffaf kokpit cami, donen direksiyon, RoomEnvironment + ACESFilmic + UnrealBloomPass ve Web Audio V10 motor sesi olan surus sahnesi yaz.",
+        "rejected_stub": "<html><body><script>const box=new THREE.Mesh(new THREE.BoxGeometry(1,1,2),new THREE.MeshBasicMaterial());</script></body></html>",
+    },
+    {
+        "domain": "threejs_photoreal",
+        "prompt": "Ozel GLSL islak asfalt puddle shader'i, dinamik firtina/yagmur partikulleri ve eklemli humanoid karakter yuruyus animasyon dongusu iceren Three.js sahnesi yaz.",
+        "rejected_stub": "<html><body><script>scene.add(new THREE.Mesh(new THREE.PlaneGeometry(10,10)));</script></body></html>",
+    },
 ]
 
 # Self-contained, compiler-verified gold samples for domains that must fit cleanly inside an 8192-token context without truncation
@@ -489,13 +499,30 @@ def build_local_gold_distill_pack(
     }
 
 
-def harvest_teacher_samples(limit: int = 4, model_id: str = "vector-apex-max") -> dict[str, Any]:
-    """Calls VECTOR-APEX MAX teacher, verifies output with real Python AST / Node.js, appends to JSONL."""
+def harvest_teacher_samples(limit: int = 6, model_id: str = "vector-apex-code") -> dict[str, Any]:
+    """Calls 0 TL open teachers (Colab GPU / Kimi K3.1 / DeepSeek V4.1 :free), verifies via AST/Node.js/WebGL, appends to SFT & DPO."""
     sft_path = DISTILL_DIR / "distill_sft_live.jsonl"
     dpo_path = DISTILL_DIR / "distill_dpo_live.jsonl"
     accepted = 0
     tried = 0
     results: list[dict[str, Any]] = []
+
+    try:
+        from apex_asset_vault import VAULT_MODULES
+        vault_gold_path = DISTILL_DIR / "distill_sft_vault.jsonl"
+        with vault_gold_path.open("w", encoding="utf-8") as vf:
+            for mod_name, mod_info in VAULT_MODULES.items():
+                vf.write(json.dumps({
+                    "messages": [
+                        {"role": "system", "content": "Sen VECTOR-APEX 3D Shader, Kokpit, Rig ve WebAudio uzmanisin."},
+                        {"role": "user", "content": f"Three.js ES modulu olarak {mod_info['summary']} kodunu sifir hata ile yaz ({mod_name})."},
+                        {"role": "assistant", "content": f"```javascript\n{mod_info['code'].strip()}\n```"},
+                    ],
+                    "domain": "threejs_vault",
+                    "verified": True,
+                }, ensure_ascii=False) + "\n")
+    except Exception:
+        pass
 
     for item in DISTILL_CURRICULUM[: max(1, min(limit, len(DISTILL_CURRICULUM)))]:
         tried += 1

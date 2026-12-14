@@ -62,11 +62,13 @@ html,
 body,
 #root {
   width: 100%;
+  max-width: 100vw;
   height: 100%;
   background: var(--bg-deep);
   color: var(--text-main);
   font-family: "Segoe UI", "Inter", system-ui, -apple-system, sans-serif;
   overflow: hidden;
+  overflow-x: clip;
   transition: background 0.35s ease, color 0.35s ease;
 }
 
