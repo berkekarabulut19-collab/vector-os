@@ -335,14 +335,10 @@ export default function MobileSuperHub({ onNotify, onOpenHoloRoute, pcOnline = f
 
       {/* Segmented Control Sub-Tabs (Zero Clutter Navigation) */}
       <div
+        className="apex-seg"
         style={{
           display: "grid",
           gridTemplateColumns: "repeat(4, minmax(0, 1fr))",
-          gap: 5,
-          padding: 4,
-          borderRadius: 14,
-          background: "rgba(3, 10, 22, 0.85)",
-          border: "1px solid var(--border-hud)",
         }}
       >
         {[
@@ -354,8 +350,8 @@ export default function MobileSuperHub({ onNotify, onOpenHoloRoute, pcOnline = f
           <button
             key={t.id}
             type="button"
-            className={`hud-btn ${hubTab === t.id ? "active" : ""}`}
-            style={{ padding: "7px 4px", fontSize: 10, borderRadius: 10, border: hubTab === t.id ? undefined : "1px solid transparent", background: hubTab === t.id ? undefined : "transparent" }}
+            className={`apex-seg-btn ${hubTab === t.id ? "active" : ""}`}
+            style={{ padding: "7px 4px", fontSize: 10 }}
             onClick={() => setHubTab(t.id)}
           >
             {t.lbl}
@@ -477,10 +473,10 @@ export default function MobileSuperHub({ onNotify, onOpenHoloRoute, pcOnline = f
                         display: "flex",
                         justifyContent: "space-between",
                         alignItems: "center",
-                        padding: "5px 8px",
-                        borderRadius: 8,
-                        background: "rgba(2, 8, 22, 0.72)",
-                        border: "1px solid rgba(255,255,255,0.06)",
+                        padding: "6px 9px",
+                        borderRadius: 10,
+                        background: "rgba(8, 15, 29, 0.78)",
+                        border: "1px solid rgba(148, 163, 184, 0.12)",
                         fontSize: 10.5,
                         gap: 6,
                       }}
@@ -738,9 +734,9 @@ export default function MobileSuperHub({ onNotify, onOpenHoloRoute, pcOnline = f
           <button type="submit" className="hud-btn active" style={{ padding: "6px 10px", fontSize: 11 }}>Ekle</button>
         </form>
         {notes.length > 0 && (
-          <div style={{ display: "flex", flexDirection: "column", gap: 5, maxHeight: 120, overflowY: "auto" }}>
+          <div className="scroll-thin" style={{ display: "flex", flexDirection: "column", gap: 5, maxHeight: 130, overflowY: "auto" }}>
             {notes.map((n) => (
-              <div key={n.id} style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 6, padding: "5px 8px", borderRadius: 6, background: "rgba(255,255,255,0.03)", fontSize: 11.5 }}>
+              <div key={n.id} style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 6, padding: "6px 9px", borderRadius: 10, background: "rgba(255,255,255,0.035)", border: "1px solid rgba(148,163,184,0.1)", fontSize: 11.5 }}>
                 <span style={{ flex: 1, overflow: "hidden", textOverflow: "ellipsis" }}>
                   <span className="mono" style={{ fontSize: 9.5, color: "var(--cyan)", marginRight: 6 }}>{n.ts}</span>
                   {n.text}

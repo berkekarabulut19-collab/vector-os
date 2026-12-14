@@ -374,8 +374,8 @@ export default function DesktopHUD({
           {toast && <span className="hud-badge ok">{toast}</span>}
         </div>
 
-        {/* ULTRA-CLEAN 6-CONTROL TOP BAR (Zero Crowding, Zero Overflow!) */}
-        <div style={{ display: "flex", alignItems: "center", gap: 6, flexShrink: 0 }}>
+        {/* ULTRA-CLEAN TOP ACTION BAR (No Clipping, Zero Overflow) */}
+        <div className="no-scrollbar" style={{ display: "flex", alignItems: "center", gap: 6, minWidth: 0, overflowX: "auto" }}>
           <button
             className={`hud-btn ${isMicActive && !sleepLocked ? "active" : ""}`}
             style={{ whiteSpace: "nowrap", fontSize: 10.5, padding: "5px 10px" }}
@@ -590,7 +590,7 @@ export default function DesktopHUD({
                   style={{
                     width: "100%",
                     height: 142,
-                    borderRadius: 6,
+                    borderRadius: 12,
                     border: "1px solid var(--border-hud)",
                     background: "rgba(4, 10, 14, 0.85)",
                     position: "relative",
@@ -820,7 +820,7 @@ export default function DesktopHUD({
               <div
                 style={{
                   padding: "12px 14px",
-                  borderRadius: 6,
+                  borderRadius: 12,
                   border: "1px solid var(--border-hud)",
                   background: "rgba(4, 10, 14, 0.72)",
                   display: "flex",
@@ -888,7 +888,7 @@ export default function DesktopHUD({
                   style={{
                     width: "100%",
                     height: 146,
-                    borderRadius: 6,
+                    borderRadius: 12,
                     border: "1px solid var(--border-hud)",
                     overflow: "hidden",
                     position: "relative",
@@ -1357,7 +1357,7 @@ export default function DesktopHUD({
                   </div>
                 </div>
                 <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-                  <div style={{ background: "#fff", padding: 5, borderRadius: 6, width: 84, height: 84, flexShrink: 0 }} dangerouslySetInnerHTML={{ __html: activeQrSvg }} />
+                  <div style={{ background: "#fff", padding: 5, borderRadius: 10, width: 84, height: 84, flexShrink: 0 }} dangerouslySetInnerHTML={{ __html: activeQrSvg }} />
                   <div style={{ fontSize: 11, color: "var(--text-dim)", lineHeight: 1.4 }}>
                     {qrTab === "apk" ? "APK v4.0 — Kamerayla okut kur, otomatik bağlanır." : qrTab === "public" ? "Ev dışından 4G/5G ile PC kontrolü." : "Ev içi hızlı Wi-Fi erişimi."}
                   </div>

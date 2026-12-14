@@ -207,8 +207,8 @@ export default function SettingsModal({ open, onClose, tunnelInfo, onTunnelRefre
           </button>
         </div>
 
-        {/* Clean Tabbed Navigation (Exact JARVIS V4 Clarity!) */}
-        <div style={{ display: "flex", gap: 6, flexWrap: "wrap", borderBottom: "1px solid var(--border-hud)", paddingBottom: 10 }}>
+        {/* Clean Segmented Tabbed Navigation */}
+        <div className="apex-seg no-scrollbar" style={{ overflowX: "auto" }}>
           {[
             { id: "genel", label: "GENEL & AI" },
             { id: "ses", label: "SES & MİKROFON" },
@@ -219,8 +219,8 @@ export default function SettingsModal({ open, onClose, tunnelInfo, onTunnelRefre
             <button
               key={t.id}
               type="button"
-              className={`hud-btn ${tab === t.id ? "active" : ""}`}
-              style={{ fontSize: 10.5, padding: "5px 11px", letterSpacing: "0.12em" }}
+              className={`apex-seg-btn ${tab === t.id ? "active" : ""}`}
+              style={{ fontSize: 10.5, padding: "6px 11px", letterSpacing: "0.08em" }}
               onClick={() => setTab(t.id)}
             >
               {t.label}
@@ -236,7 +236,7 @@ export default function SettingsModal({ open, onClose, tunnelInfo, onTunnelRefre
               gridTemplateColumns: "126px minmax(0, 1fr)",
               gap: 14,
               padding: 12,
-              borderRadius: 6,
+              borderRadius: 14,
               background: "var(--accent-glow)",
               border: "1px solid var(--border-hud)",
               alignItems: "center",
@@ -246,7 +246,7 @@ export default function SettingsModal({ open, onClose, tunnelInfo, onTunnelRefre
               style={{
                 background: "#ffffff",
                 padding: 6,
-                borderRadius: 6,
+                borderRadius: 10,
                 width: 122,
                 height: 122,
                 display: "flex",

@@ -537,70 +537,82 @@ export default function VectorApexStudio({ onClose }) {
 
   return (
     <div
+      className="hud-panel"
       style={{
         position: "fixed",
-        inset: 14,
-        zIndex: 60,
-        borderRadius: 10,
-        border: "1px solid var(--cyan)",
-        background: "rgba(3, 8, 14, 0.96)",
-        boxShadow: "0 0 40px rgba(6, 182, 212, 0.25)",
+        inset: "max(8px, env(safe-area-inset-top, 8px)) 8px max(8px, env(safe-area-inset-bottom, 8px))",
+        zIndex: 92,
+        borderRadius: 18,
+        border: "1px solid var(--border-bright)",
+        background: "rgba(5, 11, 22, 0.98)",
+        boxShadow: "0 18px 50px rgba(0, 0, 0, 0.78), 0 0 36px var(--accent-glow)",
         display: "flex",
         flexDirection: "column",
         overflow: "hidden",
       }}
     >
-      {/* Header */}
+      {/* Responsive Dual-Row Spatial Header (Zero Mobile Overflow!) */}
       <div
         style={{
           display: "flex",
-          alignItems: "center",
-          justifyContent: "space-between",
-          padding: "10px 16px",
+          flexDirection: "column",
+          gap: 8,
+          padding: "10px 14px",
           borderBottom: "1px solid var(--border-hud)",
-          background: "rgba(6, 15, 25, 0.9)",
+          background: "rgba(6, 14, 28, 0.94)",
+          flexShrink: 0,
         }}
       >
-        <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-          <Box size={18} color="var(--cyan)" />
-          <span className="mono" style={{ fontWeight: 800, letterSpacing: "0.14em", fontSize: 13, color: "#fff" }}>
-            VECTOR-APEX 3D STÜDYO
-          </span>
-          <span className="mono" style={{ fontSize: 10, color: "var(--cyan)", opacity: 0.85 }}>
-            0 TL · PERSISTENT FORGE + GLB + V20
-          </span>
-        </div>
-        <div style={{ display: "flex", gap: 6, alignItems: "center" }}>
-          <button className={`hud-btn ${tab === "glb" ? "active" : ""}`} style={{ padding: "5px 10px", fontSize: 11 }} onClick={() => setTab("glb")}>
-            <Box size={13} /> GLB
-          </button>
-          <button className={`hud-btn ${tab === "blender_astra" ? "active" : ""}`} style={{ padding: "5px 10px", fontSize: 11 }} onClick={() => setTab("blender_astra")}>
-            <Sparkles size={13} /> Blender Astra
-          </button>
-          <button className={`hud-btn ${tab === "omni" ? "active" : ""}`} style={{ padding: "5px 10px", fontSize: 11 }} onClick={() => setTab("omni")}>
-            <Zap size={13} /> Omni Agent
-          </button>
-          <button className={`hud-btn ${tab === "multimodel" ? "active" : ""}`} style={{ padding: "5px 10px", fontSize: 11 }} onClick={() => setTab("multimodel")}>
-            <Layers size={13} /> Gerçekçi 3D
-          </button>
-          <button className={`hud-btn ${tab === "forge" ? "active" : ""}`} style={{ padding: "5px 10px", fontSize: 11 }} onClick={() => setTab("forge")}>
-            <Flame size={13} /> Forge
-          </button>
-          <button className={`hud-btn ${tab === "cloud" ? "active" : ""}`} style={{ padding: "5px 10px", fontSize: 11 }} onClick={() => setTab("cloud")}>
-            <Sparkles size={13} /> 0 TL
-          </button>
-          <button className="hud-btn" style={{ padding: "5px 8px" }} onClick={onClose} title="Kapat">
+        <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
+          <div style={{ display: "flex", alignItems: "center", gap: 8, minWidth: 0 }}>
+            <Box size={17} color="var(--cyan)" style={{ flexShrink: 0 }} />
+            <span className="mono" style={{ fontWeight: 800, letterSpacing: "0.1em", fontSize: 12.5, color: "#fff", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
+              VECTOR-APEX 3D STÜDYO
+            </span>
+            <span className="hud-badge" style={{ fontSize: 9, padding: "2px 7px", flexShrink: 0 }}>
+              OMNI 3D
+            </span>
+          </div>
+          <button className="hud-btn" style={{ padding: "5px 9px", borderRadius: 999, flexShrink: 0 }} onClick={onClose} title="Kapat">
             <X size={14} />
           </button>
+        </div>
+
+        <div
+          className="apex-seg"
+          style={{
+            display: "grid",
+            gridTemplateColumns: "repeat(auto-fit, minmax(104px, 1fr))",
+            gap: 4,
+          }}
+        >
+          {[
+            { id: "glb", label: "GLB", Icon: Box },
+            { id: "blender_astra", label: "Blender Astra", Icon: Sparkles },
+            { id: "omni", label: "Omni Agent", Icon: Zap },
+            { id: "multimodel", label: "Gerçekçi 3D", Icon: Layers },
+            { id: "forge", label: "Forge", Icon: Flame },
+            { id: "cloud", label: "0 TL", Icon: Globe },
+          ].map(({ id, label, Icon }) => (
+            <button
+              key={id}
+              type="button"
+              className={`apex-seg-btn ${tab === id ? "active" : ""}`}
+              style={{ padding: "6px 7px", fontSize: 10.5 }}
+              onClick={() => setTab(id)}
+            >
+              <Icon size={12} style={{ flexShrink: 0 }} /> {label}
+            </button>
+          ))}
         </div>
       </div>
 
       {/* Body */}
-      <div style={{ flex: 1, minHeight: 0, display: "flex", flexDirection: "column", padding: 14, gap: 10, overflow: "hidden" }}>
+      <div className="scroll-thin" style={{ flex: 1, minHeight: 0, display: "flex", flexDirection: "column", padding: 12, gap: 10 }}>
         {tab === "glb" && (
           <>
             <div style={{ display: "flex", flexWrap: "wrap", gap: 8, alignItems: "center", justifyContent: "space-between" }}>
-              <div style={{ display: "flex", gap: 6, alignItems: "center" }}>
+              <div style={{ display: "flex", flexWrap: "wrap", gap: 6, alignItems: "center" }}>
                 <input
                   ref={fileInputRef}
                   type="file"
@@ -608,31 +620,31 @@ export default function VectorApexStudio({ onClose }) {
                   style={{ display: "none" }}
                   onChange={(e) => loadGlbFile(e.target.files?.[0])}
                 />
-                <button className="hud-btn active" style={{ padding: "6px 11px", fontSize: 11 }} onClick={() => fileInputRef.current?.click()}>
-                  <Upload size={13} /> .GLB / .GLTF Aç
+                <button className="hud-btn active" style={{ padding: "6px 10px", fontSize: 10.5, whiteSpace: "nowrap" }} onClick={() => fileInputRef.current?.click()}>
+                  <Upload size={12} /> .GLB Aç
                 </button>
                 <button
                   className={`hud-btn ${wireframe ? "active" : ""}`}
-                  style={{ padding: "6px 10px", fontSize: 11 }}
+                  style={{ padding: "6px 9px", fontSize: 10.5, whiteSpace: "nowrap" }}
                   onClick={() => { const v = !wireframe; setWireframe(v); postViewerCmd("WIREFRAME", v); }}
                 >
                   Wireframe
                 </button>
                 <button
                   className={`hud-btn ${autoRotate ? "active" : ""}`}
-                  style={{ padding: "6px 10px", fontSize: 11 }}
+                  style={{ padding: "6px 9px", fontSize: 10.5, whiteSpace: "nowrap" }}
                   onClick={() => { const v = !autoRotate; setAutoRotate(v); postViewerCmd("AUTOROTATE", v); }}
                 >
                   Oto-Dönüş
                 </button>
                 <button
                   className={`hud-btn ${animPlaying ? "active" : ""}`}
-                  style={{ padding: "6px 10px", fontSize: 11 }}
+                  style={{ padding: "6px 9px", fontSize: 10.5, whiteSpace: "nowrap" }}
                   onClick={() => { const v = !animPlaying; setAnimPlaying(v); postViewerCmd("ANIM_PLAY", v); }}
                 >
                   {animPlaying ? <Pause size={12} /> : <Play size={12} />} Animasyon
                 </button>
-                <button className="hud-btn" style={{ padding: "6px 10px", fontSize: 11 }} onClick={() => postViewerCmd("RESET_CAM", true)}>
+                <button className="hud-btn" style={{ padding: "6px 9px", fontSize: 10.5, whiteSpace: "nowrap" }} onClick={() => postViewerCmd("RESET_CAM", true)}>
                   <RotateCcw size={12} /> Sıfırla
                 </button>
               </div>

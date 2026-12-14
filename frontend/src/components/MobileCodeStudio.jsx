@@ -150,13 +150,13 @@ export default function MobileCodeStudio({ messages = [], pcOnline = false, init
       {/* Top 2-Mode Studio Header */}
       <div className="hud-panel" style={{ padding: 10, display: "flex", flexDirection: "column", gap: 8 }}>
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 6 }}>
-          <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
-            {studioMode === "image" ? <ImageIcon size={15} color="#c084fc" /> : <Code2 size={15} color="var(--cyan)" />}
-            <span className="mono" style={{ fontSize: 11.5, fontWeight: 800, color: "var(--cyan)", letterSpacing: "0.09em" }}>
-              {studioMode === "image" ? "ÜCRETSİZ GÖRSEL STÜDYO" : "SİTE & KOD STÜDYOSU"}
+          <div style={{ display: "flex", alignItems: "center", gap: 6, minWidth: 0 }}>
+            {studioMode === "image" ? <ImageIcon size={15} color="#c084fc" style={{ flexShrink: 0 }} /> : <Code2 size={15} color="var(--cyan)" style={{ flexShrink: 0 }} />}
+            <span className="mono" style={{ fontSize: 11, fontWeight: 800, color: "var(--cyan)", letterSpacing: "0.06em", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
+              {studioMode === "image" ? "GÖRSEL STÜDYO" : "SİTE & KOD STÜDYO"}
             </span>
           </div>
-          <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+          <div style={{ display: "flex", alignItems: "center", gap: 5, flexShrink: 0 }}>
             <span
               className="mono"
               style={{
@@ -164,6 +164,8 @@ export default function MobileCodeStudio({ messages = [], pcOnline = false, init
                 padding: "2px 8px",
                 borderRadius: 999,
                 fontWeight: 700,
+                whiteSpace: "nowrap",
+                flexShrink: 0,
                 color: vip ? "#ffd166" : "#38bdf8",
                 border: `1px solid ${vip ? "rgba(255,209,102,0.5)" : "rgba(56,189,248,0.4)"}`,
                 background: vip ? "rgba(255,209,102,0.12)" : "rgba(56,189,248,0.1)",
@@ -171,26 +173,24 @@ export default function MobileCodeStudio({ messages = [], pcOnline = false, init
             >
               {vip ? "👑 VIP" : "🔒 Ücretsiz"}
             </span>
-            <button type="button" className="hud-btn" style={{ padding: "3px 8px", fontSize: 10, borderRadius: 999 }} onClick={() => onOpenChat?.()}>
+            <button type="button" className="hud-btn" style={{ padding: "3px 8px", fontSize: 10, borderRadius: 999, whiteSpace: "nowrap" }} onClick={() => onOpenChat?.()}>
               <MessageSquare size={10} /> Sohbet
             </button>
           </div>
         </div>
 
-        {/* 2-Pill Mode Switcher */}
-        <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 6 }}>
+        {/* 2-Pill Segmented Mode Switcher */}
+        <div className="apex-seg" style={{ display: "grid", gridTemplateColumns: "1fr 1fr" }}>
           <button
             type="button"
-            className={`hud-btn ${studioMode === "code" ? "active" : ""}`}
-            style={{ padding: "7px 8px", fontSize: 11, borderRadius: 11 }}
+            className={`apex-seg-btn ${studioMode === "code" ? "active" : ""}`}
             onClick={() => setStudioMode("code")}
           >
             💻 Kod &amp; Site
           </button>
           <button
             type="button"
-            className={`hud-btn ${studioMode === "image" ? "emerald" : ""}`}
-            style={{ padding: "7px 8px", fontSize: 11, borderRadius: 11 }}
+            className={`apex-seg-btn ${studioMode === "image" ? "active" : ""}`}
             onClick={() => setStudioMode("image")}
           >
             🎨 Görsel Stüdyo
@@ -201,7 +201,7 @@ export default function MobileCodeStudio({ messages = [], pcOnline = false, init
       {studioMode === "code" ? (
         <>
           <div className="hud-panel" style={{ padding: 11, display: "flex", flexDirection: "column", gap: 9 }}>
-            <div style={{ display: "flex", gap: 5, overflowX: "auto", paddingBottom: 2 }}>
+            <div className="no-scrollbar" style={{ display: "flex", gap: 5, overflowX: "auto", paddingBottom: 2 }}>
               {PROJECT_TYPES.map((t) => (
                 <button
                   key={t.id}
@@ -352,7 +352,7 @@ export default function MobileCodeStudio({ messages = [], pcOnline = false, init
                 value={imgPrompt}
                 onChange={(e) => setImgPrompt(e.target.value)}
               />
-              <div style={{ display: "flex", gap: 5, overflowX: "auto", paddingBottom: 2 }}>
+              <div className="no-scrollbar" style={{ display: "flex", gap: 5, overflowX: "auto", paddingBottom: 2 }}>
                 {IMAGE_STYLES.map((st) => (
                   <button
                     key={st.id}
@@ -447,7 +447,7 @@ export default function MobileCodeStudio({ messages = [], pcOnline = false, init
         >
           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
             <span className="mono" style={{ fontSize: 12, color: "var(--cyan)", fontWeight: 800 }}>
-              ▶ A.E.G.I.S. STÜDYO CANLI ÖNİZLEME
+              ▶ VECTOR-APEX STÜDYO CANLI ÖNİZLEME
             </span>
             <button type="button" className="hud-btn danger" onClick={() => setPreviewHtml("")}>
               <X size={14} /> Kapat

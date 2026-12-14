@@ -425,15 +425,15 @@ export default function MobileCompanion({
         <div
           style={{
             width: "100%",
-            maxWidth: 460,
+            maxWidth: 480,
             display: "flex",
             alignItems: "center",
             justifyContent: "space-between",
             padding: "5px 10px",
             borderRadius: 999,
-            background: "rgba(2, 10, 16, 0.78)",
-            border: "1px solid var(--border-hud)",
-            boxShadow: "0 8px 26px rgba(0,0,0,0.5)",
+            background: "rgba(6, 13, 26, 0.9)",
+            border: "1px solid rgba(148, 163, 184, 0.22)",
+            boxShadow: "0 8px 28px rgba(0,0,0,0.48), inset 0 1px 0 rgba(255,255,255,0.06)",
             gap: 6,
           }}
         >
@@ -529,7 +529,19 @@ export default function MobileCompanion({
             >
               <RotateCcw size={13} />
             </button>
-            <button className="hud-btn" style={{ padding: "6px 8px", borderRadius: 999 }} onClick={pcOnline ? onOpenSettings : onCheckOnline} title="Ayarlar">
+            <button
+              className="hud-btn"
+              style={{ padding: "6px 8px", borderRadius: 999 }}
+              onClick={() => {
+                buzz();
+                if (pcOnline) onOpenSettings?.();
+                else {
+                  notify("PC çevrimdışı · Bağlantı taranıyor (Ayarlar için PC açık olmalı)");
+                  onCheckOnline?.();
+                }
+              }}
+              title="Ayarlar / Bağlantı Kontrol"
+            >
               <Settings size={13} />
             </button>
           </div>
@@ -721,22 +733,8 @@ export default function MobileCompanion({
                   justifyContent: "center",
                 }}
               >
-                <div
-                  style={{
-                    width: "100%",
-                    maxWidth: 520,
-                    maxHeight: "78dvh",
-                    overflowY: "auto",
-                    borderTopLeftRadius: 24,
-                    borderTopRightRadius: 24,
-                    background: "linear-gradient(180deg, rgba(4, 16, 24, 0.98), rgba(2, 7, 13, 0.99))",
-                    borderTop: "1.5px solid var(--border-bright)",
-                    padding: "16px 14px 24px",
-                    display: "flex",
-                    flexDirection: "column",
-                    gap: 12,
-                  }}
-                >
+                <div className="apex-sheet">
+                  <div className="apex-sheet-handle" />
                   <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
                     <span className="mono" style={{ fontSize: 11.5, fontWeight: 800, color: "var(--cyan)", letterSpacing: "0.16em" }}>
                       {customChipNames[chip] || (chip === "ultron" ? "V.O.I.D." : chip === "friday" ? "N.O.V.A." : "V.E.C.T.O.R.")} · v{APP_CLIENT_VERSION}
@@ -995,7 +993,7 @@ export default function MobileCompanion({
                   {/* SECTION 4: TEK DOKUNUŞ KOMUTLAR (Temiz yatay kaydırmalı şerit) */}
                   <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
                     <span className="mono" style={{ fontSize: 9.5, color: "#64748b", letterSpacing: "0.14em" }}>HIZLI KOMUTLAR</span>
-                    <div style={{ display: "flex", gap: 7, overflowX: "auto", paddingBottom: 2 }}>
+                    <div className="no-scrollbar" style={{ display: "flex", gap: 7, overflowX: "auto", paddingBottom: 2 }}>
                       {[
                         { ico: "🌅", lbl: "Günaydın", cmd: "Günaydın" },
                         { ico: "🏠", lbl: "Eve Dönüş", cmd: "Eve gidiyorum" },
@@ -1870,20 +1868,20 @@ export default function MobileCompanion({
         <div
           style={{
             width: "100%",
-            maxWidth: 420,
+            maxWidth: 440,
             display: "grid",
             gridTemplateColumns: "repeat(5, minmax(0, 1fr))",
             gap: 3,
             padding: 5,
             borderRadius: 999,
-            background: "rgba(6, 10, 20, 0.88)",
-            border: "1px solid var(--border-hud)",
-            boxShadow: "0 12px 32px rgba(0,0,0,0.72), 0 0 24px var(--accent-glow), inset 0 1px 0 rgba(255,255,255,0.08)",
+            background: "rgba(6, 12, 24, 0.94)",
+            border: "1px solid rgba(148, 163, 184, 0.22)",
+            boxShadow: "0 12px 34px rgba(0,0,0,0.74), 0 0 24px var(--accent-glow), inset 0 1px 0 rgba(255,255,255,0.08)",
           }}
         >
           {[
             { id: "chat", label: "Sohbet", icon: MessageSquare },
-            { id: "voice", label: "Canlı Ses", icon: Mic },
+            { id: "voice", label: "Ses", icon: Mic },
             { id: "studio", label: "Stüdyo", icon: Code2 },
             { id: "screen", label: "PC", icon: Monitor },
             { id: "apps", label: "Merkez", icon: SlidersHorizontal },
@@ -1900,21 +1898,21 @@ export default function MobileCompanion({
                   background: active ? "var(--accent-glow)" : "transparent",
                   border: active ? "1px solid var(--border-bright)" : "1px solid transparent",
                   borderRadius: 999,
-                  color: active ? "var(--text-bright)" : "var(--text-dim)",
+                  color: active ? "#f8fafc" : "#94a3b8",
                   display: "flex",
                   alignItems: "center",
                   justifyContent: "center",
-                  gap: 5,
-                  padding: "9px 6px",
+                  gap: 4,
+                  padding: "9px 4px",
                   fontSize: 10.5,
-                  fontWeight: 700,
+                  fontWeight: active ? 700 : 600,
                   cursor: "pointer",
                   transition: "all 0.2s cubic-bezier(0.22, 1, 0.36, 1)",
                   minWidth: 0,
                 }}
               >
-                <Icon size={15} />
-                <span style={{ whiteSpace: "nowrap" }}>{label}</span>
+                <Icon size={14} style={{ flexShrink: 0, color: active ? "var(--cyan)" : "currentColor" }} />
+                <span style={{ whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{label}</span>
               </button>
             );
           })}
