@@ -2392,6 +2392,19 @@ export async function sendStandaloneMobileAI(userText, history = [], chipMode = 
     }
   };
 
+  // Priority -3 (0 TL COLAB GPU API SERVER: PC/Telefon 0 CPU/RAM yükü, T4/L4/A100 gerçek SSE + akıllı failover):
+  const colabHit = await tryColabGpuChat({
+    messages,
+    temperature: sharpTemp,
+    model: activeUnifiedModel,
+    externalSignal,
+    onToken,
+  });
+  if (colabHit?.aborted) return colabHit;
+  if (colabHit?.reply && !isWeakOrRefusal(colabHit.reply)) {
+    return { ...colabHit, reply: extractAndRunInlineActions(colabHit.reply) };
+  }
+
   // Priority -2 (DIRECT VECTOR-APEX SUPER-BRAIN FIRST WITH REAL-TIME SSE STREAMING + INSTANT STOP!):
   if (!w.openrouter_api_key && !w.groq_api_key && endpoints.length > 0 && endpoints[0].mode.startsWith("aegis-superbrain")) {
     const sbEp = endpoints[0];
@@ -2729,6 +2742,7 @@ export async function syncCloudStatePush({
   messages = [],
   memories = [],
   notes = [],
+  colab_api_url,
   updated_at = Date.now(),
   clear_messages = false,
   reset_ts = 0,
@@ -2737,11 +2751,20 @@ export async function syncCloudStatePush({
   const ctrl = new AbortController();
   const tid = setTimeout(() => ctrl.abort(), 6000);
   try {
+    const resolvedColab = colab_api_url !== undefined ? colab_api_url : getColabApiConfig().url || undefined;
     const r = await fetch(`${getSuperBrainBaseUrl()}/v1/sync`, {
       method: "POST",
       headers: getSuperBrainHeaders(),
       signal: ctrl.signal,
-      body: JSON.stringify({ messages, memories, notes, updated_at, clear_messages, reset_ts }),
+      body: JSON.stringify({
+        messages,
+        memories,
+        notes,
+        updated_at,
+        clear_messages,
+        reset_ts,
+        ...(resolvedColab !== undefined ? { colab_api_url: resolvedColab } : {}),
+      }),
     });
     if (!r.ok) return { ok: false };
     return await r.json();
@@ -3431,4 +3454,285 @@ ${codeSlice}
   }
 
   return { ok: Boolean(currentCode), code: currentCode, engine: lastEngine, roundsCompleted };
+}
+
+// ---------------------------------------------------------------------------
+// VECTOR-APEX 0 TL COLAB GPU API BRIDGE (Zero PC/Phone Load)
+// ---------------------------------------------------------------------------
+export const COLAB_API_URL_KEY = "vector_colab_api_url_v1";
+export const COLAB_API_KEY_STORAGE = "vector_colab_api_key_v1";
+export const COLAB_SERVER_NOTEBOOK_URL =
+  "https://colab.research.google.com/github/berkekarabulut19-collab/vector-os/blob/main/colab_train/VECTOR_APEX_Colab_API_Server.ipynb?authuser=1";
+
+let _colabDeadUntil = 0;
+let _colabProbeTs = 0;
+let _colabLastHealth = null;
+
+function _normalizeColabUrl(raw) {
+  const s = String(raw || "").trim().replace(/\/+$/, "");
+  if (!s) return "";
+  if (/^https?:\/\/[^\s]+/i.test(s)) return s;
+  return "";
+}
+
+function _emitColabStatus(detail) {
+  try {
+    if (typeof window !== "undefined") {
+      window.dispatchEvent(new CustomEvent("vector-colab-status", { detail: detail || _colabLastHealth }));
+    }
+  } catch {}
+}
+
+export function getColabApiConfig() {
+  let url = "";
+  let apiKey = "";
+  try {
+    url = _normalizeColabUrl(localStorage.getItem(COLAB_API_URL_KEY) || "");
+    apiKey = String(localStorage.getItem(COLAB_API_KEY_STORAGE) || "").trim();
+  } catch {}
+  if (!url || !apiKey) {
+    const w = getWakeConfig();
+    if (!url && w.colab_api_url) url = _normalizeColabUrl(w.colab_api_url);
+    if (!apiKey && w.colab_api_key) apiKey = String(w.colab_api_key || "").trim();
+  }
+  return { url, apiKey, cachedHealth: _colabLastHealth };
+}
+
+export function setColabApiConfig({ url, apiKey, health } = {}) {
+  const cleanUrl = url !== undefined ? _normalizeColabUrl(url) : getColabApiConfig().url;
+  const cleanKey = apiKey !== undefined ? String(apiKey || "").trim() : getColabApiConfig().apiKey;
+  try {
+    if (cleanUrl) localStorage.setItem(COLAB_API_URL_KEY, cleanUrl);
+    else localStorage.removeItem(COLAB_API_URL_KEY);
+    if (cleanKey) localStorage.setItem(COLAB_API_KEY_STORAGE, cleanKey);
+    else localStorage.removeItem(COLAB_API_KEY_STORAGE);
+  } catch {}
+  saveWakeConfig({ colab_api_url: cleanUrl, colab_api_key: cleanKey });
+  _colabDeadUntil = 0;
+  _colabProbeTs = health ? Date.now() : 0;
+  _colabLastHealth = health || (cleanUrl ? _colabLastHealth : null);
+  _emitColabStatus({ url: cleanUrl, health: _colabLastHealth });
+  return { url: cleanUrl, apiKey: cleanKey };
+}
+
+export function clearColabApiConfig() {
+  _colabDeadUntil = 0;
+  _colabProbeTs = 0;
+  _colabLastHealth = null;
+  setColabApiConfig({ url: "", apiKey: "", health: null });
+}
+
+export async function probeColabServer({ url, apiKey, timeoutMs = 3500, force = false } = {}) {
+  const cfg = getColabApiConfig();
+  const targetUrl = _normalizeColabUrl(url !== undefined ? url : cfg.url);
+  const targetKey = String(apiKey !== undefined ? apiKey : cfg.apiKey || "").trim();
+  if (!targetUrl) {
+    _colabLastHealth = null;
+    return { ok: false, error: "Colab URL boş." };
+  }
+  if (!force && _colabLastHealth?.ok && _colabLastHealth?.url === targetUrl && Date.now() - _colabProbeTs < 35000) {
+    return _colabLastHealth;
+  }
+  if (!force && Date.now() < _colabDeadUntil) {
+    return { ok: false, cachedOffline: true, error: "Colab geçici çevrimdışı (cooldown)." };
+  }
+
+  const ctrl = new AbortController();
+  const tid = setTimeout(() => ctrl.abort(), timeoutMs);
+  try {
+    const headers = targetKey ? { Authorization: `Bearer ${targetKey}` } : {};
+    const r = await fetch(`${targetUrl}/health`, { headers, signal: ctrl.signal, cache: "no-store" });
+    clearTimeout(tid);
+    if (!r.ok) throw new Error(`HTTP ${r.status}`);
+    const d = await r.json().catch(() => ({}));
+    if (!d?.ok) throw new Error(d?.error || "Health fail");
+    _colabDeadUntil = 0;
+    _colabProbeTs = Date.now();
+    _colabLastHealth = { ...d, ok: true, url: targetUrl, ts: _colabProbeTs };
+    _emitColabStatus({ url: targetUrl, health: _colabLastHealth });
+    return _colabLastHealth;
+  } catch (err) {
+    clearTimeout(tid);
+    _colabDeadUntil = Date.now() + 35000;
+    _colabProbeTs = Date.now();
+    _colabLastHealth = null;
+    const out = { ok: false, url: targetUrl, error: err?.name === "AbortError" ? "Zaman aşımı" : String(err?.message || err) };
+    _emitColabStatus({ url: targetUrl, health: null });
+    return out;
+  }
+}
+
+export function bootstrapColabFromUrlQuery() {
+  if (typeof window === "undefined") return null;
+  try {
+    const sp = new URLSearchParams(window.location.search || "");
+    const rawUrl = sp.get("colab_url") || sp.get("colab");
+    if (!rawUrl) return null;
+    const cleanUrl = _normalizeColabUrl(rawUrl);
+    if (!cleanUrl) return null;
+    const rawKey = sp.get("colab_key") || undefined;
+    setColabApiConfig({ url: cleanUrl, ...(rawKey !== undefined ? { apiKey: rawKey } : {}) });
+    sp.delete("colab_url");
+    sp.delete("colab");
+    sp.delete("colab_key");
+    const nextSearch = sp.toString();
+    const cleanLoc = `${window.location.pathname}${nextSearch ? `?${nextSearch}` : ""}${window.location.hash || ""}`;
+    window.history.replaceState({}, "", cleanLoc);
+    probeColabServer({ url: cleanUrl, force: true }).catch(() => {});
+    return { connected: true, url: cleanUrl };
+  } catch {
+    return null;
+  }
+}
+
+async function tryColabGpuChat({ messages, temperature = 0.65, model, externalSignal, onToken } = {}) {
+  const { url, apiKey } = getColabApiConfig();
+  if (!url) return null;
+  if (Date.now() < _colabDeadUntil) return null;
+
+  const health = await probeColabServer({ url, apiKey, timeoutMs: 3200 });
+  if (!health?.ok) return null;
+
+  const ctrl = new AbortController();
+  let unbind = () => {};
+  if (externalSignal) {
+    if (externalSignal.aborted) return { reply: "", mode: "aborted", aborted: true };
+    const onAbort = () => ctrl.abort();
+    externalSignal.addEventListener("abort", onAbort, { once: true });
+    unbind = () => externalSignal.removeEventListener("abort", onAbort);
+  }
+  const tid = setTimeout(() => ctrl.abort(), 45000);
+  const wantStream = typeof onToken === "function";
+
+  try {
+    const headers = {
+      "Content-Type": "application/json",
+      ...(apiKey ? { Authorization: `Bearer ${apiKey}` } : {}),
+    };
+    const r = await fetch(`${url}/v1/chat/completions`, {
+      method: "POST",
+      headers,
+      signal: ctrl.signal,
+      body: JSON.stringify({
+        model: health.model || model || UNIFIED_MODEL_ID,
+        messages,
+        temperature,
+        max_tokens: 2048,
+        stream: wantStream,
+      }),
+    });
+    clearTimeout(tid);
+    if (!r.ok) {
+      if (r.status === 502 || r.status === 503 || r.status === 530 || r.status === 404) {
+        _colabDeadUntil = Date.now() + 35000;
+        _colabLastHealth = null;
+        _emitColabStatus({ url, health: null });
+      }
+      return null;
+    }
+
+    const ct = r.headers.get("content-type") || "";
+    if (wantStream && r.body && ct.includes("text/event-stream")) {
+      const reader = r.body.getReader();
+      const decoder = new TextDecoder("utf-8");
+      let buf = "";
+      let full = "";
+      while (true) {
+        if (externalSignal?.aborted) {
+          try { await reader.cancel(); } catch {}
+          break;
+        }
+        const { value, done } = await reader.read();
+        if (done) break;
+        buf += decoder.decode(value, { stream: true });
+        const lines = buf.split("\n");
+        buf = lines.pop() || "";
+        for (const ln of lines) {
+          const s = ln.trim();
+          if (!s.startsWith("data:")) continue;
+          const payload = s.slice(5).trim();
+          if (!payload || payload === "[DONE]") continue;
+          try {
+            const j = JSON.parse(payload);
+            const chunk = j.choices?.[0]?.delta?.content || "";
+            if (chunk) {
+              full += chunk;
+              const cleanLive = full
+                .replace(/<think>[\s\S]*?<\/think>/gi, "")
+                .replace(/<think>[\s\S]*$/gi, "")
+                .replace(/\[\[ACTION:[\s\S]*$/g, "")
+                .trim();
+              if (cleanLive) onToken(cleanLive);
+            }
+          } catch {}
+        }
+      }
+      const finalClean = full.replace(/<think>[\s\S]*?<\/think>/gi, "").trim();
+      if (externalSignal?.aborted) {
+        return { reply: finalClean || "Yanıt durduruldu.", mode: "colab-gpu-stopped", streamed: true, aborted: true };
+      }
+      if (finalClean) {
+        return { reply: finalClean, mode: "colab-gpu-sse", engine: health.model || "Colab-GPU", streamed: true };
+      }
+      return null;
+    }
+
+    const d = await r.json().catch(() => ({}));
+    const txt = d?.choices?.[0]?.message?.content?.replace(/<think>[\s\S]*?<\/think>/gi, "").trim();
+    if (!txt) return null;
+    return { reply: txt, mode: "colab-gpu", engine: health.model || "Colab-GPU" };
+  } catch (err) {
+    if (externalSignal?.aborted || err?.name === "AbortError") {
+      return { reply: "", mode: "aborted", aborted: true };
+    }
+    _colabDeadUntil = Date.now() + 35000;
+    _colabLastHealth = null;
+    _emitColabStatus({ url, health: null });
+    return null;
+  } finally {
+    clearTimeout(tid);
+    unbind();
+  }
+}
+
+export async function runColabBlenderRender(bpyCode, { name = "apex_render", timeoutMs = 150000 } = {}) {
+  const { url, apiKey } = getColabApiConfig();
+  if (!url) {
+    return { ok: false, error: "Önce Colab GPU API URL'sini Merkez → Kasa & VIP veya Ayarlar'a bağla." };
+  }
+  const ctrl = new AbortController();
+  const tid = setTimeout(() => ctrl.abort(), timeoutMs);
+  try {
+    const r = await fetch(`${url}/v1/blender/render`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        ...(apiKey ? { Authorization: `Bearer ${apiKey}` } : {}),
+      },
+      signal: ctrl.signal,
+      body: JSON.stringify({ code: String(bpyCode || ""), name }),
+    });
+    clearTimeout(tid);
+    const d = await r.json().catch(() => ({}));
+    if (!r.ok || !d?.ok) {
+      return { ok: false, error: d?.error || `Colab Blender HTTP ${r.status}` };
+    }
+    let glbBuffer = null;
+    if (d.glb_base64) {
+      const bin = atob(d.glb_base64);
+      const bytes = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i += 1) bytes[i] = bin.charCodeAt(i);
+      glbBuffer = bytes.buffer;
+    }
+    return {
+      ok: true,
+      pngDataUrl: d.png_base64 ? `data:image/png;base64,${d.png_base64}` : "",
+      glbBuffer,
+      renderSec: d.render_sec || 0,
+      stats: d.stats || {},
+    };
+  } catch (err) {
+    clearTimeout(tid);
+    return { ok: false, error: err?.name === "AbortError" ? "Colab Blender render zaman aşımı (150sn)." : String(err?.message || err) };
+  }
 }

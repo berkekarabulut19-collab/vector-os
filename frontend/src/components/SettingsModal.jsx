@@ -1,7 +1,7 @@
 // language: JavaScript, file: frontend/src/components/SettingsModal.jsx, target: React 18
 import React, { useEffect, useRef, useState } from "react";
 import { X, Save, Globe, Key, Volume2, Power, Copy, Check, Smartphone, Play, Shield, Mic, Waves, MapPin } from "lucide-react";
-import { apiFetch, getStoredToken, isVipActive, saveWakeConfig, setVipKey, verifyAndActivateVip } from "../api.js";
+import { apiFetch, getColabApiConfig, getStoredToken, isVipActive, saveWakeConfig, setColabApiConfig, setVipKey, verifyAndActivateVip } from "../api.js";
 
 export default function SettingsModal({ open, onClose, tunnelInfo, onTunnelRefresh }) {
   const [cfg, setCfg] = useState(null);
@@ -74,9 +74,14 @@ export default function SettingsModal({ open, onClose, tunnelInfo, onTunnelRefre
     }).catch(() => {});
     apiFetch("/api/config")
       .then((res) => {
-        setCfg(res.config);
+        const localColab = getColabApiConfig();
+        setCfg({
+          ...(res.config || {}),
+          colab_api_url: res.config?.colab_api_url || localColab.url || "",
+          colab_api_key: res.config?.colab_api_key || localColab.apiKey || "",
+        });
         setVoices(res.voices || []);
-        setAdbAddr(res.config.phone_adb_address || "");
+        setAdbAddr(res.config?.phone_adb_address || "");
       })
       .catch(() => {});
     apiFetch("/api/phone/status")
@@ -113,6 +118,8 @@ export default function SettingsModal({ open, onClose, tunnelInfo, onTunnelRefre
         custom_api_url: cfg.custom_api_url || "",
         custom_api_key: cfg.custom_api_key || "",
         custom_model: cfg.custom_model || "",
+        colab_api_url: cfg.colab_api_url || "",
+        colab_api_key: cfg.colab_api_key || "",
         ollama_url: cfg.ollama_url || "http://127.0.0.1:11434",
         ollama_model: cfg.ollama_model || "dolphin-mistral",
         tts_voice: cfg.tts_voice,
@@ -146,6 +153,7 @@ export default function SettingsModal({ open, onClose, tunnelInfo, onTunnelRefre
         telegram_wake_bot_token: cfg.telegram_wake_bot_token,
         telegram_wake_chat_id: cfg.telegram_wake_chat_id,
       });
+      setColabApiConfig({ url: cfg.colab_api_url || "", apiKey: cfg.colab_api_key || "" });
       setSavedMsg("Kaydedildi! Google'sız AI & Çevrimdışı PC Uyandırma hazır.");
       setTimeout(() => setSavedMsg(""), 3000);
     } catch (err) {
@@ -346,6 +354,44 @@ export default function SettingsModal({ open, onClose, tunnelInfo, onTunnelRefre
               </div>
             )}
             {vipMsg && <div className="mono" style={{ fontSize: 10.5, color: vipOn ? "#ffd166" : "#fda4af" }}>{vipMsg}</div>}
+          </div>
+        )}
+
+        {/* 0 TL Colab GPU API Server Bridge */}
+        {tab === "genel" && (
+          <div
+            style={{
+              padding: 11,
+              borderRadius: 6,
+              background: cfg.colab_api_url ? "rgba(74, 222, 128, 0.08)" : "rgba(15, 23, 42, 0.65)",
+              border: `1px solid ${cfg.colab_api_url ? "rgba(74, 222, 128, 0.45)" : "var(--border-hud)"}`,
+              display: "flex",
+              flexDirection: "column",
+              gap: 8,
+            }}
+          >
+            <div className="hud-title" style={{ justifyContent: "space-between", flexWrap: "wrap", gap: 6 }}>
+              <span style={{ color: "#4ade80" }}>COLAB GPU API (0 TL · PC/TEL SIFIR YÜK)</span>
+              <span className="mono" style={{ fontSize: 9.5, color: cfg.colab_api_url ? "#4ade80" : "var(--text-dim)" }}>
+                {cfg.colab_api_url ? "URL KAYITLI" : "OPSİYONEL"}
+              </span>
+            </div>
+            <div style={{ display: "grid", gridTemplateColumns: "minmax(0, 1.5fr) minmax(0, 1fr)", gap: 8 }}>
+              <input
+                type="text"
+                className="hud-input mono"
+                placeholder="https://....trycloudflare.com"
+                value={cfg.colab_api_url || ""}
+                onChange={(e) => updateField("colab_api_url", e.target.value)}
+              />
+              <input
+                type="password"
+                className="hud-input mono"
+                placeholder="Colab API Key (Opsiyonel)"
+                value={cfg.colab_api_key || ""}
+                onChange={(e) => updateField("colab_api_key", e.target.value)}
+              />
+            </div>
           </div>
         )}
 

@@ -729,7 +729,7 @@ export default {
         try {
           const saved = await env.SYNC_KV.get("riot_sync_v1", "json");
           return new Response(
-            JSON.stringify({ ok: true, tier: "vip", data: saved || { messages: [], memories: [], notes: [], updated_at: 0, reset_ts: 0 } }),
+            JSON.stringify({ ok: true, tier: "vip", data: saved || { messages: [], memories: [], notes: [], colab_api_url: "", updated_at: 0, reset_ts: 0 } }),
             { headers: { ...CORS_HEADERS, "Content-Type": "application/json", "X-Aegis-Tier": tier } }
           );
         } catch (e) {
@@ -762,10 +762,12 @@ export default {
               ts: String(n?.ts || "").slice(0, 24),
             }))
             .filter((n) => n.text.length > 0);
+          const colabUrlRaw = typeof b?.colab_api_url === "string" ? b.colab_api_url.trim().slice(0, 260) : String(prevSaved?.colab_api_url || "");
           const payload = {
             messages: cleanMsgs,
             memories: cleanMems,
             notes: cleanNotes,
+            colab_api_url: colabUrlRaw.startsWith("https://") ? colabUrlRaw.replace(/\/+$/, "") : "",
             updated_at: Number(b?.updated_at) || Date.now(),
             reset_ts: effectiveResetTs,
           };

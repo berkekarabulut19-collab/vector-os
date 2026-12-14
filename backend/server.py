@@ -1586,6 +1586,40 @@ async def api_distill_harvest(req: DistillHarvestRequest) -> dict[str, Any]:
     return await asyncio.to_thread(harvest_teacher_samples, req.limit, req.model_id)
 
 
+# ── VECTOR-APEX COLAB GPU ZERO-LOAD API BRIDGE ──────────────────────────────
+class ColabConfigRequest(BaseModel):
+    colab_api_url: str = ""
+    colab_api_key: str = ""
+
+
+@app.get("/api/colab/status", dependencies=[Depends(require_auth)])
+async def api_colab_status(url: str = "") -> dict[str, Any]:
+    cfg = load_config()
+    target = (url or str(cfg.get("colab_api_url") or "")).strip().rstrip("/")
+    if not target.startswith("https://"):
+        return {"ok": False, "configured": False, "url": target}
+    try:
+        async with httpx.AsyncClient(timeout=4.5) as client:
+            r = await client.get(f"{target}/health")
+            if r.status_code == 200:
+                d = r.json()
+                return {"ok": bool(d.get("ok")), "configured": True, "url": target, **d}
+            return {"ok": False, "configured": True, "url": target, "error": f"HTTP {r.status_code}"}
+    except Exception as exc:
+        return {"ok": False, "configured": True, "url": target, "error": str(exc)[:140]}
+
+
+@app.post("/api/colab/config", dependencies=[Depends(require_auth)])
+async def api_colab_config(req: ColabConfigRequest) -> dict[str, Any]:
+    from config import save_config
+    cfg = load_config()
+    cfg["colab_api_url"] = req.colab_api_url.strip().rstrip("/")
+    if req.colab_api_key.strip():
+        cfg["colab_api_key"] = req.colab_api_key.strip()
+    save_config(cfg)
+    return {"ok": True, "colab_api_url": cfg["colab_api_url"]}
+
+
 # ── Serve Built React Frontend SPA ───────────────────────────────────────────
 if FRONTEND_DIST.exists():
     assets_dir = FRONTEND_DIST / "assets"

@@ -19,17 +19,25 @@ import {
   Share2,
   Moon,
   X,
+  Cpu,
+  ExternalLink,
 } from "lucide-react";
 import {
+  COLAB_SERVER_NOTEBOOK_URL,
   apiFetch,
+  clearColabApiConfig,
   executeClientAction,
   fetchLiveLimits,
   fetchStandaloneHoloRoute,
+  getColabApiConfig,
   getWakeConfig,
   isNativeAndroid,
   isVipActive,
+  probeColabServer,
+  setColabApiConfig,
   setVipKey,
   speakBrowserLocal,
+  syncCloudStatePush,
   verifyAndActivateVip,
 } from "../api.js";
 
@@ -76,6 +84,9 @@ export default function MobileSuperHub({ onNotify, onOpenHoloRoute, pcOnline = f
   const [vipOn, setVipOn] = useState(() => isVipActive());
   const [vipInput, setVipInput] = useState("");
   const [vipBusy, setVipBusy] = useState(false);
+  const [colabUrlInput, setColabUrlInput] = useState(() => getColabApiConfig().url || "");
+  const [colabHealth, setColabHealth] = useState(() => getColabApiConfig().cachedHealth || null);
+  const [colabBusy, setColabBusy] = useState(false);
 
   const loadLimits = async () => {
     setLimitsBusy(true);
@@ -86,6 +97,18 @@ export default function MobileSuperHub({ onNotify, onOpenHoloRoute, pcOnline = f
 
   useEffect(() => {
     let alive = true;
+    const onColabEvt = (ev) => {
+      if (!alive) return;
+      const cfg = getColabApiConfig();
+      if (cfg.url && !colabUrlInput) setColabUrlInput(cfg.url);
+      setColabHealth(ev?.detail?.health || cfg.cachedHealth || null);
+    };
+    window.addEventListener("vector-colab-status", onColabEvt);
+    if (getColabApiConfig().url) {
+      probeColabServer({ timeoutMs: 2800 }).then((h) => {
+        if (alive && h?.ok) setColabHealth(h);
+      });
+    }
     fetchLiveLimits().then((d) => {
       if (alive && d?.ok) setLimitsData(d);
     });
@@ -362,6 +385,110 @@ export default function MobileSuperHub({ onNotify, onOpenHoloRoute, pcOnline = f
       {/* SUB-TAB 1: VAULTS, VIP & LIVE LIMITS */}
       {hubTab === "vaults" && (
         <>
+          {/* 🟢 0 TL COLAB GPU API (Zero PC/Phone Load) */}
+          <div
+            className="hud-panel"
+            style={{
+              padding: 10,
+              display: "flex",
+              flexDirection: "column",
+              gap: 7,
+              borderColor: colabHealth?.ok ? "rgba(74,222,128,0.55)" : "rgba(74,222,128,0.22)",
+              background: colabHealth?.ok ? "rgba(74,222,128,0.08)" : undefined,
+            }}
+          >
+            <div className="hud-title" style={{ justifyContent: "space-between", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
+              <span style={{ color: "#4ade80", display: "inline-flex", alignItems: "center", gap: 5 }}>
+                <Cpu size={12} /> COLAB GPU API (0 TL)
+              </span>
+              <span
+                className="mono"
+                style={{
+                  fontSize: 9.5,
+                  padding: "2px 7px",
+                  borderRadius: 999,
+                  fontWeight: 700,
+                  color: colabHealth?.ok ? "#4ade80" : "#94a3b8",
+                  border: `1px solid ${colabHealth?.ok ? "rgba(74,222,128,0.5)" : "rgba(148,163,184,0.3)"}`,
+                }}
+              >
+                {colabHealth?.ok ? `AKTİF · ${colabHealth.gpu || "GPU"}` : "BAĞLI DEĞİL"}
+              </span>
+            </div>
+            {colabHealth?.ok && (
+              <div className="mono" style={{ fontSize: 10, color: "#cbd5e1", wordBreak: "break-word" }}>
+                Model: {colabHealth.model || "VECTOR-APEX"} · {colabHealth.vram_gb || "?"} GB VRAM
+                {colabHealth.blender ? " · Blender 4.x Hazır" : ""}
+              </div>
+            )}
+            <form
+              onSubmit={async (e) => {
+                e.preventDefault();
+                if (!colabUrlInput.trim() || colabBusy) return;
+                setColabBusy(true);
+                const saved = setColabApiConfig({ url: colabUrlInput.trim() });
+                const h = await probeColabServer({ url: saved.url, timeoutMs: 4500, force: true });
+                setColabBusy(false);
+                if (h?.ok) {
+                  setColabHealth(h);
+                  syncCloudStatePush({ colab_api_url: saved.url }).catch(() => {});
+                  onNotify?.(`Colab GPU bağlandı (${h.gpu || "GPU"})`);
+                } else {
+                  setColabHealth(null);
+                  onNotify?.(h?.error || "Colab sunucusu yanıt vermedi");
+                }
+              }}
+              style={{ display: "flex", gap: 5, flexWrap: "nowrap" }}
+            >
+              <input
+                type="url"
+                className="hud-input mono"
+                placeholder="https://....trycloudflare.com"
+                value={colabUrlInput}
+                onChange={(e) => setColabUrlInput(e.target.value)}
+                style={{ flex: 1, minWidth: 0, fontSize: 11 }}
+              />
+              <button
+                type="submit"
+                className="hud-btn active"
+                style={{ padding: "6px 10px", fontSize: 11, color: "#4ade80", borderColor: "rgba(74,222,128,0.5)", flexShrink: 0 }}
+                disabled={colabBusy}
+              >
+                {colabBusy ? "..." : "Bağlan"}
+              </button>
+              {colabUrlInput && (
+                <button
+                  type="button"
+                  className="hud-btn danger"
+                  style={{ padding: "6px 8px", fontSize: 11, flexShrink: 0 }}
+                  onClick={() => {
+                    clearColabApiConfig();
+                    setColabUrlInput("");
+                    setColabHealth(null);
+                    syncCloudStatePush({ colab_api_url: "" }).catch(() => {});
+                    onNotify?.("Colab URL temizlendi");
+                  }}
+                >
+                  <Trash2 size={12} />
+                </button>
+              )}
+            </form>
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
+              <span className="mono" style={{ fontSize: 9.5, color: "#94a3b8" }}>
+                PC ve telefon CPU/RAM yükü %0 · QR ile otomatik bağlanır
+              </span>
+              <a
+                href={COLAB_SERVER_NOTEBOOK_URL}
+                target="_blank"
+                rel="noreferrer"
+                className="hud-btn"
+                style={{ padding: "4px 8px", fontSize: 10, textDecoration: "none", display: "inline-flex", alignItems: "center", gap: 4 }}
+              >
+                <ExternalLink size={10} /> Colab Sunucu Aç
+              </a>
+            </div>
+          </div>
+
           {/* 👑 VIP Cihaz Kilidi (Sadece Yetkili Tel & PC) */}
           <div
             className="hud-panel"

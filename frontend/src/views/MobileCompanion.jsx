@@ -66,6 +66,7 @@ import {
   applySelectedModelTag,
   executeDirectTool,
   fireDirectMobileWake,
+  getColabApiConfig,
   getMobileMemories,
   getSelectedUnifiedModel,
   getWakeConfig,
@@ -73,6 +74,7 @@ import {
   isFreeChatMode,
   isNativeAndroid,
   isVipActive,
+  probeColabServer,
   removeMobileMemory,
   setDeepThinkEnabled,
   setFreeChatMode,
@@ -170,6 +172,7 @@ export default function MobileCompanion({
   const [memInput, setMemInput] = useState("");
   const [homeAddr, setHomeAddr] = useState(() => localStorage.getItem("vector_home_addr") || "");
   const [clockText, setClockText] = useState(() => new Date().toLocaleTimeString("tr-TR", { hour: "2-digit", minute: "2-digit" }));
+  const [colabOnline, setColabOnline] = useState(() => Boolean(getColabApiConfig().cachedHealth?.ok));
 
   useEffect(() => {
     const onOn = () => {
@@ -218,6 +221,14 @@ export default function MobileCompanion({
 
   useEffect(() => subscribeLocalAiStatus(setLocalAi), []);
   useEffect(() => subscribeLocalVoiceStatus(setLocalVoice), []);
+  useEffect(() => {
+    const onColab = (ev) => setColabOnline(Boolean(ev?.detail?.health?.ok || getColabApiConfig().cachedHealth?.ok));
+    window.addEventListener("vector-colab-status", onColab);
+    if (getColabApiConfig().url) {
+      probeColabServer({ timeoutMs: 2500 }).then((h) => setColabOnline(Boolean(h?.ok)));
+    }
+    return () => window.removeEventListener("vector-colab-status", onColab);
+  }, []);
   useEffect(() => {
     window.__onOtaStatus = (msg) => { if (msg) notify(String(msg)); };
     return () => { delete window.__onOtaStatus; };
@@ -478,6 +489,23 @@ export default function MobileCompanion({
                 }}
               >
                 <WifiOff size={9} /> ÇEVRİMDIŞI
+              </span>
+            )}
+            {colabOnline && (
+              <span
+                className="hud-badge"
+                style={{
+                  fontSize: 8.5,
+                  padding: "2px 6px",
+                  flexShrink: 0,
+                  borderRadius: 999,
+                  color: "#4ade80",
+                  borderColor: "rgba(74,222,128,0.55)",
+                  background: "rgba(74,222,128,0.14)",
+                  fontWeight: 800,
+                }}
+              >
+                COLAB
               </span>
             )}
             {isVipActive() && (

@@ -21,13 +21,16 @@ import {
   Package,
 } from "lucide-react";
 import {
+  COLAB_SERVER_NOTEBOOK_URL,
   apiFetch,
   fetchLiveFreeModels,
   getApiUrl,
+  getColabApiConfig,
   getStoredToken,
   getUnifiedGatewayConfig,
   listLocalOllamaModels,
   readWebUrlMarkdown,
+  runColabBlenderRender,
   runPersistentForgeLoop,
 } from "../api.js";
 
@@ -197,6 +200,8 @@ export default function VectorApexStudio({ onClose }) {
   const [forgeCode, setForgeCode] = useState("");
   const [forgeEngine, setForgeEngine] = useState("");
   const [forgePreviewOpen, setForgePreviewOpen] = useState(true);
+  const [colabRenderBusy, setColabRenderBusy] = useState(false);
+  const [colabRenderRes, setColabRenderRes] = useState(null);
   const forgeAbortRef = useRef(null);
 
   const [freeModels, setFreeModels] = useState([]);
@@ -510,6 +515,22 @@ export default function VectorApexStudio({ onClose }) {
     }
   };
 
+  const handleColabBlenderRender = async () => {
+    if (!forgeCode || colabRenderBusy) return;
+    setColabRenderBusy(true);
+    setColabRenderRes(null);
+    const res = await runColabBlenderRender(forgeCode, { name: "apex_forge_scene" });
+    setColabRenderRes(res);
+    setColabRenderBusy(false);
+  };
+
+  const openColabRenderedGlb = () => {
+    if (!colabRenderRes?.glbBuffer) return;
+    pendingGlbRef.current = { buffer: colabRenderRes.glbBuffer, name: "colab_blender_render.glb" };
+    setTab("glb");
+    setTimeout(flushPendingGlb, 350);
+  };
+
   const handleDownloadForge = () => {
     if (!forgeCode) return;
     const ext = forgeMode === "py" ? "py" : forgeMode === "gd" ? "gd" : "html";
@@ -673,7 +694,7 @@ export default function VectorApexStudio({ onClose }) {
         )}
 
         {tab === "forge" && (
-          <div style={{ flex: 1, minHeight: 0, display: "grid", gridTemplateColumns: forgeMode === "html" && forgePreviewOpen ? "380px 1fr" : "1fr", gap: 12 }}>
+          <div style={{ flex: 1, minHeight: 0, display: "grid", gridTemplateColumns: forgeMode === "html" && forgePreviewOpen ? "repeat(auto-fit, minmax(280px, 1fr))" : "minmax(0, 1fr)", gap: 12 }}>
             <div style={{ display: "flex", flexDirection: "column", gap: 8, minHeight: 0 }}>
               <textarea
                 className="hud-input"
@@ -718,9 +739,36 @@ export default function VectorApexStudio({ onClose }) {
                         {forgePreviewOpen ? "Önizlemeyi Gizle" : "Canlı Oynat"}
                       </button>
                     )}
+                    {forgeMode === "py" && (
+                      <button
+                        className="hud-btn active"
+                        style={{ padding: "6px 10px", fontSize: 11, color: "#4ade80", borderColor: "rgba(74,222,128,0.45)" }}
+                        disabled={colabRenderBusy}
+                        onClick={handleColabBlenderRender}
+                      >
+                        <Cpu size={12} /> {colabRenderBusy ? "Colab Renderlıyor..." : "Colab GPU'da Renderla (0 Yük)"}
+                      </button>
+                    )}
                   </>
                 )}
               </div>
+              {colabRenderRes && (
+                <div style={{ padding: 8, borderRadius: 6, border: `1px solid ${colabRenderRes.ok ? "rgba(74,222,128,0.45)" : "rgba(251,113,133,0.45)"}`, background: "rgba(2, 8, 18, 0.88)", display: "flex", flexDirection: "column", gap: 6 }}>
+                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+                    <span className="mono" style={{ fontSize: 10.5, color: colabRenderRes.ok ? "#4ade80" : "#fb7185" }}>
+                      {colabRenderRes.ok ? `Colab Cycles Render OK (${colabRenderRes.renderSec || "?"}s)` : colabRenderRes.error}
+                    </span>
+                    {colabRenderRes.glbBuffer && (
+                      <button className="hud-btn active" style={{ padding: "3px 8px", fontSize: 10 }} onClick={openColabRenderedGlb}>
+                        <Box size={11} /> 3D Sahnede Aç
+                      </button>
+                    )}
+                  </div>
+                  {colabRenderRes.pngDataUrl && (
+                    <img src={colabRenderRes.pngDataUrl} alt="Colab Cycles Render" style={{ width: "100%", maxHeight: 210, objectFit: "contain", borderRadius: 4, background: "#000" }} />
+                  )}
+                </div>
+              )}
               <div className="mono scroll-thin" style={{ maxHeight: 110, overflowY: "auto", padding: 8, borderRadius: 6, background: "rgba(0,0,0,0.45)", border: "1px solid var(--border-hud)", fontSize: 10.5, color: "#94a3b8" }}>
                 {forgeLog.length ? forgeLog.map((l, idx) => <div key={idx}>› {l}</div>) : "Hazır: 0 TL CODE_ARCHITECT çok turlu üret -> eleştir -> cilala döngüsü."}
                 {forgeEngine && <div style={{ color: "var(--cyan)", marginTop: 4 }}>Aktif Motor: {forgeEngine}</div>}
@@ -746,7 +794,7 @@ export default function VectorApexStudio({ onClose }) {
         )}
 
         {tab === "cloud" && (
-          <div className="scroll-thin" style={{ flex: 1, minHeight: 0, overflowY: "auto", display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 }}>
+          <div className="scroll-thin" style={{ flex: 1, minHeight: 0, overflowY: "auto", display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(280px, 1fr))", gap: 12 }}>
             {/* Left: Unified vector-apex Gateway + Colab 0 TL Factories + Local Ollama */}
             <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
               <div style={{ padding: 12, borderRadius: 8, border: "1px solid var(--cyan)", background: "rgba(6, 182, 212, 0.08)", display: "flex", flexDirection: "column", gap: 6 }}>
@@ -777,6 +825,7 @@ export default function VectorApexStudio({ onClose }) {
               <div style={{ padding: 12, borderRadius: 8, border: "1px solid var(--border-hud)", background: "rgba(6, 15, 25, 0.65)", display: "flex", flexDirection: "column", gap: 8 }}>
                 <div className="hud-title">COLAB PRO 0 TL FABRİKALARI</div>
                 {[
+                  { label: "🟢 VECTOR-APEX 0 TL Colab GPU API Sunucusu (T4/L4/A100)", url: COLAB_SERVER_NOTEBOOK_URL },
                   { label: "VECTOR-APEX-35B (Qwen4-35B A100/L4 Eğitim)", url: "https://colab.research.google.com/github/berkekarabulut19-collab/vector-os/blob/main/colab_train/AEGIS_Qwen4_35B_Omni3D.ipynb?authuser=1" },
                   { label: "Evrensel Gerçekçi 3D & Karakter Fabrikası (T4 OK)", url: "https://colab.research.google.com/github/berkekarabulut19-collab/vector-os/blob/main/colab_train/AEGIS_Realistic_3D_Factory.ipynb?authuser=1" },
                   { label: "Oyun Ses, NPC TTS & Müzik Fabrikası (0 TL)", url: "https://colab.research.google.com/github/berkekarabulut19-collab/vector-os/blob/main/colab_train/AEGIS_Audio_Factory.ipynb?authuser=1" },

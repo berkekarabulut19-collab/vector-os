@@ -221,7 +221,37 @@ class JarvisBrain:
                 self._remember("assistant", direct)
                 return {"reply": direct, "tools": tool_logs, "client_actions": client_actions, "mode": "action"}
 
-        # 2. SMART AUTO-ROUTER (Zero-Credit-Burn: Sandbase ONLY uses :free model!)
+        # 2. SMART AUTO-ROUTER (Colab GPU 0-Load API -> Zero-Credit Sandbase :free -> Groq -> OpenRouter -> Cloud Race -> Ollama)
+        colab_url = str(cfg.get("colab_api_url") or "").strip().rstrip("/")
+        if provider in ("auto", "colab") and colab_url.startswith("https://"):
+            try:
+                async with httpx.AsyncClient(timeout=3.5) as hc:
+                    hr = await hc.get(f"{colab_url}/health")
+                    colab_alive = hr.status_code == 200 and hr.json().get("ok") is True
+            except Exception:
+                colab_alive = False
+            if colab_alive:
+                try:
+                    raw = await self._run_openai_compat(
+                        url=f"{colab_url}/v1/chat/completions",
+                        api_key=str(cfg.get("colab_api_key") or "colab-free"),
+                        model="vector-apex-colab",
+                        cfg=cfg,
+                        user_text=text,
+                        tool_logs=tool_logs,
+                        client_actions=client_actions,
+                        on_tool_event=on_tool_event,
+                        use_tools=False,
+                    )
+                    reply = await self._execute_inline_actions(_clean_provider_artifacts(raw), tool_logs, client_actions, on_tool_event)
+                    if is_code_task:
+                        reply = await self._maybe_autosave_code(text, reply, tool_logs, on_tool_event)
+                    self._remember("user", text)
+                    self._remember("assistant", reply)
+                    return {"reply": reply, "tools": tool_logs, "client_actions": client_actions, "mode": "auto:colab-gpu"}
+                except Exception as exc:
+                    tool_logs.append({"tool": "colab_fallback", "result": {"warning": str(exc)[:140]}})
+
         if provider in ("auto", "sandbase") and cfg.get("sandbase_api_key"):
             sb_model = "deepseek/deepseek-v4.1-flash:free"
             try:

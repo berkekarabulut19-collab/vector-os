@@ -44,6 +44,8 @@ DEFAULT_CONFIG: dict[str, Any] = {
     "custom_model": "venice-uncensored",
     "ollama_url": "http://127.0.0.1:11434",
     "ollama_model": "dolphin-mistral",
+    "colab_api_url": "",
+    "colab_api_key": "",
     # Voice (100% Native Istanbul Turkish — ZERO foreign/Almancı accent!)
     "tts_provider": "auto",  # auto | fish | elevenlabs | openai | edge
     "tts_voice": "tr-TR-AhmetNeural",
@@ -125,6 +127,7 @@ def mask_config(cfg: dict[str, Any]) -> dict[str, Any]:
         "openrouter_api_key",
         "groq_api_key",
         "custom_api_key",
+        "colab_api_key",
         "elevenlabs_api_key",
         "fish_api_key",
         "openai_api_key",

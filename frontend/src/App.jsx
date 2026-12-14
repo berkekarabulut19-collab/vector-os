@@ -4,6 +4,7 @@ import { ShieldCheck } from "lucide-react";
 import {
   addMobileMemory,
   apiFetch,
+  bootstrapColabFromUrlQuery,
   bootstrapNativeDefaults,
   checkGitHubUpdate,
   clearMobileMemories,
@@ -11,11 +12,13 @@ import {
   executeClientAction,
   fireDirectMobileWake,
   getApiUrl,
+  getColabApiConfig,
   getMobileMemories,
   getServerBase,
   getStoredToken,
   getWakeConfig,
   getWsBase,
+  setColabApiConfig,
   handleVipSlashCommand,
   isEmbeddedLocalOrigin,
   isImageGenerationRequest,
@@ -442,8 +445,12 @@ export default function App() {
     [threads, activeThreadId]
   );
 
-  // VIP Cloud Sync: Pull latest Phone <-> PC state on boot
+  // VIP Cloud Sync: Pull latest Phone <-> PC state on boot + QR/?colab_url auto-connect
   useEffect(() => {
+    const qColab = bootstrapColabFromUrlQuery();
+    if (qColab?.connected) {
+      showFocusCard("colab_api", { ok: true, message: "Colab GPU API otomatik bağlandı (0 TL · PC/Tel yüksüz)!" });
+    }
     if (!isVipActive()) return;
     let cancelled = false;
     syncCloudStatePull()
@@ -451,6 +458,9 @@ export default function App() {
         syncPullDoneRef.current = true;
         if (cancelled || !res?.ok || !res?.data) return;
         const d = res.data;
+        if (d.colab_api_url && (!getColabApiConfig().url || Number(d.updated_at || 0) > Number(localStorage.getItem("aegis_sync_ts") || 0))) {
+          setColabApiConfig({ url: d.colab_api_url });
+        }
         const localTs = Number(localStorage.getItem("aegis_sync_ts") || 0);
         const localResetTs = getLastResetTs();
         const remoteResetTs = Number(d.reset_ts || 0);
@@ -677,7 +687,12 @@ export default function App() {
           openrouter_model: c.openrouter_model || "",
           groq_api_key: c.groq_api_key || "",
           groq_model: c.groq_model || "",
+          colab_api_url: c.colab_api_url || "",
+          colab_api_key: c.colab_api_key || "",
         });
+        if (c.colab_api_url && !getColabApiConfig().url) {
+          setColabApiConfig({ url: c.colab_api_url, apiKey: c.colab_api_key || "" });
+        }
       })
       .catch(() => {});
 

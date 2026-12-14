@@ -187,6 +187,27 @@ def _strip_think_and_fence(raw: str, preferred: tuple[str, ...] = ("html", "htm"
 
 def _call_super_brain(messages: list[dict[str, str]], model_id: str = "vector-apex-code", temperature: float = 0.3) -> tuple[bool, str, str]:
     cfg = load_config()
+    colab_url = str(cfg.get("colab_api_url") or "").strip().rstrip("/")
+    if colab_url.startswith("https://"):
+        try:
+            hreq = urllib.request.Request(f"{colab_url}/health", headers={"User-Agent": "VECTOR-APEX-OMNI/26"})
+            with urllib.request.urlopen(hreq, timeout=3.5) as hr:
+                hjson = json.loads(hr.read().decode("utf-8"))
+            if hjson.get("ok"):
+                colab_headers = {"Content-Type": "application/json", "User-Agent": "VECTOR-APEX-OMNI/26"}
+                ck = str(cfg.get("colab_api_key") or "").strip()
+                if ck:
+                    colab_headers["Authorization"] = f"Bearer {ck}"
+                cpayload = json.dumps({"model": "vector-apex-colab", "messages": messages, "temperature": temperature, "max_tokens": 12000}).encode("utf-8")
+                creq = urllib.request.Request(f"{colab_url}/v1/chat/completions", data=cpayload, headers=colab_headers, method="POST")
+                with urllib.request.urlopen(creq, timeout=120) as resp:
+                    cd = json.loads(resp.read().decode("utf-8"))
+                ctxt = str((cd.get("choices") or [{}])[0].get("message", {}).get("content") or "").strip()
+                if ctxt:
+                    return True, ctxt, str(cd.get("engine") or f"colab:{hjson.get('model', 'gpu')}")
+        except Exception:
+            pass
+
     sb_key = str(cfg.get("sandbase_api_key") or "").strip()
     if sb_key:
         # Strictly zero-credit :free Sandbase model only (never burns paid credit)
