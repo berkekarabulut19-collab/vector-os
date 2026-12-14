@@ -289,82 +289,82 @@ TASKS = [
     # --- 9. INTERACTIVE WEBGL / THREE.JS GAME SCENES & VIEWERS (16 webgl) ---
     (
         "webgl", "webgl_scene",
-        "html javascript kod yaz: Tek HTML dosyasında Three.js r160 kullanarak çalışan fütüristik neon sokak yürüyüş/keşif demosu (prosedürel binalar, emissive neon tabelalar, ıslak yansıtıcı zemin, yağmur partikülleri, WASD + mouse look + FPS HUD).",
+        "html javascript kod yaz: Tek HTML dosyasında WebGL r160 kütüphanesi kullanarak çalışan fütüristik neon sokak yürüyüş/keşif demosu (prosedürel binalar, emissive neon tabelalar, ıslak yansıtıcı zemin, yağmur partikülleri, WASD + mouse look + FPS HUD).",
         "Tarayıcıda çalışan tek dosya Three.js cyberpunk neon sokak 3D sahnesi ve WASD gezinti kodu yaz.",
     ),
     (
         "webgl", "webgl_game",
-        "html javascript kod yaz: Tek HTML dosyasında Three.js ile oynanabilir arcade araç sürüş prototipi (prosedürel spor araba, tekerlek dönüşü, sonsuz neon otoyol veya pist, engeller, hızlanma/fren WASD, takip kamerası, skor/hız HUD).",
+        "html javascript kod yaz: Tek HTML dosyasında WebGL sahne kütüphanesi ile oynanabilir arcade araç sürüş prototipi (prosedürel spor araba, tekerlek dönüşü, sonsuz neon otoyol veya pist, engeller, hızlanma/fren WASD, takip kamerası, skor/hız HUD).",
         "Tek HTML dosyasında oynanabilir Three.js 3D araba yarış oyunu prototipi yap.",
     ),
     (
         "webgl", "webgl_viewer",
-        "html javascript kod yaz: Tek HTML dosyasında Three.js profesyonel varlık inceleme stüdyosu (OrbitControls, 3 noktalı stüdyo ışığı, turntable dönüş toggle, wireframe toggle, gölge zemini, prosedürel detaylı katana/kılıç mesh grubu ve poligon/FPS sayacı).",
+        "html javascript kod yaz: Tek HTML dosyasında WebGL profesyonel varlık inceleme stüdyosu (OrbitControls, 3 noktalı stüdyo ışığı, turntable dönüş toggle, wireframe toggle, gölge zemini, prosedürel detaylı katana/kılıç mesh grubu ve poligon/FPS sayacı).",
         "Oyun varlıklarını incelemek için tek dosya Three.js turntable + wireframe + ışık kontrollü 3D model görüntüleyici yap.",
     ),
     (
         "webgl", "webgl_game",
-        "html javascript kod yaz: Tek HTML dosyasında Three.js uzay asteroid madenciliği / ateş etme mini oyunu (prosedürel uzay gemisi, dönen asteroidler, lazer mermileri, parçacık patlamaları, yıldız alanı, skor ve can HUD).",
+        "html javascript kod yaz: Tek HTML dosyasında WebGL uzay asteroid madenciliği / ateş etme mini oyunu (prosedürel uzay gemisi, dönen asteroidler, lazer mermileri, parçacık patlamaları, yıldız alanı, skor ve can HUD).",
         "Tarayıcıda oynanan Three.js 3D uzay gemisi ve asteroid savaş oyunu yaz.",
     ),
     (
         "webgl", "webgl_scene",
-        "html javascript kod yaz: Tek HTML dosyasında Three.js gün batımlı alçak poligonlu vadi ve ada dünyası (vertex renkli engebeli arazi, animasyonlu dalgalı su shader/vertex, çam ağaçları, dönen bulutlar, OrbitControls).",
+        "html javascript kod yaz: Tek HTML dosyasında WebGL gün batımlı alçak poligonlu vadi ve ada dünyası (vertex renkli engebeli arazi, animasyonlu dalgalı su shader/vertex, çam ağaçları, dönen bulutlar, OrbitControls).",
         "Tek HTML dosyasında alçak poligonlu ada ve animasyonlu deniz içeren Three.js 3D dünya sahnesi oluştur.",
     ),
     (
         "webgl", "webgl_game",
-        "html javascript kod yaz: Tek HTML dosyasında Three.js FPS hedef poligonu mini oyunu (silah viewmodel'i, raycast atış, devrilen/patlayan hareketli hedefler, pointer lock nişan, mermi izi ve isabet sayacı HUD).",
+        "html javascript kod yaz: Tek HTML dosyasında WebGL FPS hedef poligonu mini oyunu (silah viewmodel'i, raycast atış, devrilen/patlayan hareketli hedefler, pointer lock nişan, mermi izi ve isabet sayacı HUD).",
         "Tek HTML dosyasında pointer lock destekli Three.js 3D FPS nişan poligonu oyunu yaz.",
     ),
     (
         "webgl", "webgl_scene",
-        "html javascript kod yaz: Tek HTML dosyasında Three.js zindan boss arenası sahnesi (sütunlu taş zemin, yanıp sönen meşale point light'ları, yüzen parlayan rün halkası, merkezde mekanik golem figürü, OrbitControls + atmosferik sis).",
+        "html javascript kod yaz: Tek HTML dosyasında WebGL zindan boss arenası sahnesi (sütunlu taş zemin, yanıp sönen meşale point light'ları, yüzen parlayan rün halkası, merkezde mekanik golem figürü, OrbitControls + atmosferik sis).",
         "RPG oyunu için meşaleli taş arena ve merkez boss içeren Three.js 3D sahne kodu yaz.",
     ),
     (
         "webgl", "webgl_viewer",
-        "html javascript kod yaz: Tek HTML dosyasında Three.js modüler robot/karakter renk ve parça özelleştirici (baş/gövde/silah parça değiştirme butonları, PBR renk seçici, animasyonlu idle nefes/dönüş ve OrbitControls).",
+        "html javascript kod yaz: Tek HTML dosyasında WebGL modüler robot/karakter renk ve parça özelleştirici (baş/gövde/silah parça değiştirme butonları, PBR renk seçici, animasyonlu idle nefes/dönüş ve OrbitControls).",
         "Oyun içi karakter ve robot özelleştirme ekranı için Three.js 3D garaj/hangar sahnesi yap.",
     ),
     (
         "webgl", "webgl_game",
-        "html javascript kod yaz: Tek HTML dosyasında Three.js izometrik sonsuz koşu / engel atlama oyunu (stilize blok koşucu karakter, koşma kol-bacak animasyonu, gelen engeller, zıplama fiziği, puan ve hız artışı).",
+        "html javascript kod yaz: Tek HTML dosyasında WebGL izometrik sonsuz koşu / engel atlama oyunu (stilize blok koşucu karakter, koşma kol-bacak animasyonu, gelen engeller, zıplama fiziği, puan ve hız artışı).",
         "Three.js ile tek HTML dosyasında çalışan 3D sonsuz koşucu mini oyunu kodla.",
     ),
     (
         "webgl", "webgl_scene",
-        "html javascript kod yaz: Tek HTML dosyasında Three.js güneş sistemi ve uzay istasyonu yörünge sahnesi (prosedürel dokulu gezegenler, halkalı gaz devi, dönen modüler uzay istasyonu, yörünge çizgileri, hız kontrolü).",
+        "html javascript kod yaz: Tek HTML dosyasında WebGL güneş sistemi ve uzay istasyonu yörünge sahnesi (prosedürel dokulu gezegenler, halkalı gaz devi, dönen modüler uzay istasyonu, yörünge çizgileri, hız kontrolü).",
         "Bilimkurgu oyunu için dönen uzay istasyonlu ve gezegenli Three.js 3D uzay sahnesi üret.",
     ),
     (
         "webgl", "webgl_scene",
-        "html javascript kod yaz: Tek HTML dosyasında Three.js gece yağan karlı ortaçağ köyü sahnesi (karlı çatılı ahşap evler, sıcak pencere ışıkları, sokak fenerleri, düşen kar partikülleri, OrbitControls).",
+        "html javascript kod yaz: Tek HTML dosyasında WebGL gece yağan karlı ortaçağ köyü sahnesi (karlı çatılı ahşap evler, sıcak pencere ışıkları, sokak fenerleri, düşen kar partikülleri, OrbitControls).",
         "Tek HTML dosyasında kar efektli ve sıcak ışıklı ortaçağ köyü Three.js 3D sahnesi oluştur.",
     ),
     (
         "webgl", "webgl_game",
-        "html javascript kod yaz: Tek HTML dosyasında Three.js kule savunma / taret prototipi (yol üzerinde ilerleyen küp düşmanlar, en yakın hedefe dönen prosedürel taret, lazer atışı, taret yerleştirme tıklaması, dalga sayacı).",
+        "html javascript kod yaz: Tek HTML dosyasında WebGL kule savunma / taret prototipi (yol üzerinde ilerleyen küp düşmanlar, en yakın hedefe dönen prosedürel taret, lazer atışı, taret yerleştirme tıklaması, dalga sayacı).",
         "Tarayıcıda oynanan tek dosya Three.js 3D kule savunma oyunu prototipi yaz.",
     ),
     (
         "webgl", "webgl_viewer",
-        "html javascript kod yaz: Tek HTML dosyasında Three.js PBR materyal ve ışık laboratuvarı (altın, krom, paslı demir, neon cam, mat seramik küre/torus/silah örnekleri, roughness/metalness slider'ları ve HDR/hemisphere ışık).",
+        "html javascript kod yaz: Tek HTML dosyasında WebGL PBR materyal ve ışık laboratuvarı (altın, krom, paslı demir, neon cam, mat seramik küre/torus/silah örnekleri, roughness/metalness slider'ları ve HDR/hemisphere ışık).",
         "Oyun geliştiricileri için PBR materyal ve ışık ayarlarını canlı test eden Three.js 3D sahne aracı yap.",
     ),
     (
         "webgl", "webgl_scene",
-        "html javascript kod yaz: Tek HTML dosyasında Three.js yeraltı bilimkurgu hangar sahnesi (dev kapalı hangar kapısı, ortada duran savaş gemisi, acil durum dönen kırmızı uyarı ışığı, buhar/toz partikülleri, OrbitControls).",
+        "html javascript kod yaz: Tek HTML dosyasında WebGL yeraltı bilimkurgu hangar sahnesi (dev kapalı hangar kapısı, ortada duran savaş gemisi, acil durum dönen kırmızı uyarı ışığı, buhar/toz partikülleri, OrbitControls).",
         "Tek dosya Three.js ile döner uyarı ışıklı yeraltı uzay hangarı 3D sahnesi oluştur.",
     ),
     (
         "webgl", "webgl_game",
-        "html javascript kod yaz: Tek HTML dosyasında Three.js parkour / platform atlama oyunu (yüzen taş platformlar, üçüncü şahıs takip kamerası, WASD + Space zıplama, düşme sıfırlama, hedef kristale ulaşma).",
+        "html javascript kod yaz: Tek HTML dosyasında WebGL parkour / platform atlama oyunu (yüzen taş platformlar, üçüncü şahıs takip kamerası, WASD + Space zıplama, düşme sıfırlama, hedef kristale ulaşma).",
         "Three.js ile üçüncü şahıs zıplamalı 3D platform parkour oyunu kodla.",
     ),
     (
         "webgl", "webgl_scene",
-        "html javascript kod yaz: Tek HTML dosyasında Three.js su altı batık tapınak sahnesi (deniz tabanı kumu, kırık mermer sütunlar, yüzen ışık huzmeleri/volumetrik koniler, yüzen balık sürüleri, mavi su altı sisi).",
+        "html javascript kod yaz: Tek HTML dosyasında WebGL su altı batık tapınak sahnesi (deniz tabanı kumu, kırık mermer sütunlar, yüzen ışık huzmeleri/volumetrik koniler, yüzen balık sürüleri, mavi su altı sisi).",
         "Tek HTML dosyasında balık sürüleri ve ışık huzmeli su altı tapınak Three.js 3D sahnesi yap.",
     ),
 ]
@@ -418,7 +418,7 @@ def validate_response(kind: str, text: str) -> tuple[bool, str]:
     return True, "ok"
 
 
-def call_worker(vip_key: str, system_prompt: str, user_prompt: str, timeout: int = 48) -> tuple[dict, str]:
+def call_worker(vip_key: str, system_prompt: str, user_prompt: str, timeout: int = 65) -> tuple[dict, str]:
     if FORBIDDEN_USER_TRIGGERS.search(user_prompt):
         raise ValueError(f"Unsafe trigger term leaked into worker user_prompt: {user_prompt[:80]}")
 
@@ -505,23 +505,46 @@ def main() -> int:
         print("ERROR: Set AEGIS_VIP_KEY environment variable before running.", file=sys.stderr)
         return 1
 
-    print(f"Starting AEGIS-3D-Forge dataset generation: {len(TASKS)} tasks ($0 CODE_ARCHITECT only)...")
+    existing: dict[str, dict] = {}
+    if OUTPUT_PATH.exists():
+        with OUTPUT_PATH.open("r", encoding="utf-8") as f:
+            for line in f:
+                line = line.strip()
+                if not line:
+                    continue
+                row = json.loads(line)
+                convs = row.get("conversations") or []
+                human_val = next((c["value"] for c in convs if c.get("from") == "human"), "")
+                if human_val:
+                    existing[human_val] = row
+
+    pending = [(i, task) for i, task in enumerate(TASKS) if task[3] not in existing]
+    print(f"AEGIS-3D-Forge dataset: {len(existing)} cached, {len(pending)} pending ($0 CODE_ARCHITECT only)...")
     t0 = time.time()
     results: list[dict] = []
+    ordered: dict[int, dict] = {}
 
-    with concurrent.futures.ThreadPoolExecutor(max_workers=5) as pool:
-        futures = {
-            pool.submit(process_task, i + 1, task, vip_key): i
-            for i, task in enumerate(TASKS)
-        }
-        ordered: dict[int, dict] = {}
-        for fut in concurrent.futures.as_completed(futures):
-            idx = futures[fut]
-            res = fut.result()
-            if res is not None:
-                ordered[idx] = res
-        for i in sorted(ordered):
-            results.append(ordered[i])
+    for i, task in enumerate(TASKS):
+        if task[3] in existing:
+            ordered[i] = {
+                "meta": {"kind": task[0], "category": task[1], "engine": "cached", "agent": "CODE_ARCHITECT"},
+                "row": existing[task[3]],
+            }
+
+    if pending:
+        with concurrent.futures.ThreadPoolExecutor(max_workers=5) as pool:
+            futures = {
+                pool.submit(process_task, i + 1, task, vip_key): i
+                for i, task in pending
+            }
+            for fut in concurrent.futures.as_completed(futures):
+                idx = futures[fut]
+                res = fut.result()
+                if res is not None:
+                    ordered[idx] = res
+
+    for i in sorted(ordered):
+        results.append(ordered[i])
 
     OUTPUT_PATH.parent.mkdir(parents=True, exist_ok=True)
     with OUTPUT_PATH.open("w", encoding="utf-8") as f:
