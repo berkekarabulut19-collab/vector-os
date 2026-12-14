@@ -1771,7 +1771,8 @@ async def ws_workspace(ws: WebSocket, token: str | None = Query(default=None)) -
 # ── VECTOR-APEX 0 TL STUDIO TEAM & ASSET VAULT ───────────────────────────────
 class StudioTeamStartRequest(BaseModel):
     prompt: str
-    max_rounds: int = 2
+    max_rounds: int = 3
+    generate_neural_3d: bool = True
 
 
 @app.get("/api/vault/modules", dependencies=[Depends(require_auth)])
@@ -1783,7 +1784,7 @@ async def api_vault_modules() -> dict[str, Any]:
 @app.post("/api/studio-team/start", dependencies=[Depends(require_auth)])
 async def api_studio_team_start(req: StudioTeamStartRequest) -> dict[str, Any]:
     from apex_studio_team import start_studio_team_job
-    return start_studio_team_job(req.prompt, req.max_rounds)
+    return start_studio_team_job(req.prompt, req.max_rounds, req.generate_neural_3d)
 
 
 @app.get("/api/studio-team/status/{job_id}", dependencies=[Depends(require_auth)])

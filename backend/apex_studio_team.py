@@ -1,8 +1,9 @@
 # language: Python 3.14, file: backend/apex_studio_team.py, target: Windows 11
-"""VECTOR-APEX 0 TL 8-Subsystem Studio Team Orchestrator:
-Creative Director (Blueprint JSON) -> PolyHaven CC0 + Verified Shader/Cockpit/Audio Vault ->
-Parallel Specialists (EnvMaster + Vehicle/Character Lead + CoreEngine) ->
-Node/Syntax Audit + Playwright WebGL QA + 0 TL Vision Critique -> Targeted Patch + Rollback Protection -> .ZIP.
+"""VECTOR-APEX 0 TL Studio Team Orchestrator (ZERO Pre-Made Canned Models):
+Every hero asset (vehicle/character/creature/architecture) is freshly created per prompt via:
+  1) Prompt-driven Multi-View Neural 3D (.glb via FLUX 3-view -> Hunyuan3D-2.1 / Colab Direct3D -> UniRig + Bandai BVH -> Draco),
+  2) Multi-Specialist Bespoke Procedural AI Code (EnvMaster + SculptorLead + Physics/Audio Integrator) with strict anti-capsule/anti-brick craft audit,
+  3) Headless Playwright Chrome WebGL Runtime + Vision Critic self-healing loop (zero fallback toy cars or capsule robots).
 """
 from __future__ import annotations
 
@@ -13,13 +14,13 @@ import subprocess
 import threading
 import time
 import uuid
-import zipfile
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any
 
 from config import PROJECT_ROOT
-from apex_asset_vault import export_vault_to_project, list_vault_modules
+from apex_asset_vault import export_vault_to_project
+from apex_multimodel_3d import generate_multimodel_3d_asset
 from apex_omni_agent import _call_super_brain, _strip_think_and_fence, export_project_zip
 from apex_polyhaven import prepare_project_polyhaven_pack
 from apex_webgl_critic import run_webgl_runtime_audit
@@ -55,12 +56,32 @@ def _check_js_file(js_path: Path) -> tuple[bool, str]:
     return p.returncode == 0, (p.stderr or "")[-500:]
 
 
+def audit_procedural_craft(code: str) -> tuple[bool, list[str]]:
+    """Reject cheap toy capsule-humanoids or brick-only cars before rendering."""
+    txt = str(code or "")
+    issues: list[str] = []
+    capsule_hits = len(re.findall(r"CapsuleGeometry", txt))
+    box_hits = len(re.findall(r"BoxGeometry", txt))
+    curved_hits = len(re.findall(r"LatheGeometry|ExtrudeGeometry|BufferGeometry|TubeGeometry|loadGeneratedAsset|CatmullRomCurve3", txt))
+    pbr_hits = len(re.findall(r"MeshPhysicalMaterial|createProceduralPbrTextures|ShaderMaterial|clearcoat|roughnessMap|normalMap", txt))
+
+    if capsule_hits >= 4 and "loadGeneratedAsset" not in txt:
+        issues.append("Kapsul geometrisiyle oyuncak insan dizilmis (`CapsuleGeometry` >= 4). Gercek Neural 3D `.glb` veya cok-eklemli/anatomik yuzey kur.")
+    if box_hits >= 6 and curved_hits < 2 and "loadGeneratedAsset" not in txt:
+        issues.append("Cok fazla sade `BoxGeometry` var ve egri karoser/GLB yok (`curved_hits < 2`).")
+    if pbr_hits == 0:
+        issues.append("PBR materyal/Canvas doku (`MeshPhysicalMaterial` / `createProceduralPbrTextures`) eksik.")
+    return len(issues) == 0, issues
+
+
 def _build_blueprint(prompt: str) -> dict[str, Any]:
     sys_msg = (
-        "Sen VECTOR-APEX Studio Bas Tasarim Direktorusun. Verilen 3D oyun fikrini KESIN JSON sozlesmesine cevir:\n"
-        '{"title":"...","genre":"racing|city|fps|rpg|custom","theme":"alpine|night_city|sunset|studio","ground_y":0.0,'
-        '"vehicle_color":"0xdc2626","needs_vehicle":true,"needs_character":true,"lighting":"mood",'
-        '"camera_modes":["exterior_chase","first_person_cockpit"],"hud_elements":["speed","rpm","minimap"]}\n'
+        "Sen VECTOR-APEX Studio Bas Tasarim Direktorusun. Asla hazir stok varlik kullanilmaz.\n"
+        "Kullanicinin istegini kesin JSON sahne sozlesmesine cevir:\n"
+        '{"title":"...","theme":"alpine|night_city|sunset|studio","hero_type":"vehicle|character|object|scene",'
+        '"hero_prompt":"Detailed studio English prompt for FLUX Multi-View + Neural 3D .glb generation",'
+        '"secondary_character_prompt":"Optional full-body A-pose humanoid prompt if human/character requested else empty",'
+        '"motion_keyword":"idle|walk|run|fight|none","ground_y":0.0}\n'
         "Sadece ```json ... ``` ver."
     )
     ok, raw, eng = _call_super_brain(
@@ -79,131 +100,28 @@ def _build_blueprint(prompt: str) -> dict[str, Any]:
             except Exception:
                 pass
     low = prompt.lower()
+    has_car = any(k in low for k in ("araba", "arac", "kokpit", "ferrari", "porsche", "car", "yaris"))
+    has_hum = any(k in low for k in ("insan", "karakter", "asker", "ajan", "human", "character", "pilot"))
     return {
         "title": prompt[:48],
-        "genre": "racing" if any(k in low for k in ("araba", "yaris", "kokpit", "car")) else "custom",
-        "theme": "night_city" if any(k in low for k in ("gece", "night", "neon")) else "alpine",
+        "theme": "night_city" if any(k in low for k in ("gece", "night", "neon", "yagmur")) else "alpine",
+        "hero_type": "vehicle" if has_car else ("character" if has_hum else "object"),
+        "hero_prompt": prompt,
+        "secondary_character_prompt": f"photorealistic articulated character standing A-pose, context: {prompt}" if (has_car and has_hum) else "",
+        "motion_keyword": "walk" if has_hum else "none",
         "ground_y": 0.0,
-        "vehicle_color": "0xdc2626",
-        "needs_vehicle": any(k in low for k in ("araba", "arac", "kokpit", "car", "yaris")),
-        "needs_character": any(k in low for k in ("insan", "karakter", "surucu", "human", "ajan")),
-        "lighting": "dramatic HDRI",
-        "camera_modes": ["exterior_chase", "first_person_cockpit"],
-        "hud_elements": ["speed", "rpm", "camera_hint"],
-        "_engine": "deterministic-fallback",
+        "_engine": "fallback-spec",
     }
 
 
-def _fallback_env_js(blueprint: dict[str, Any]) -> str:
-    return """import * as THREE from 'three';
-import { createProceduralCanvasTexture, createWetAsphaltShaderMaterial } from './vault/apex_shaders.js';
-
-export function createEnvironment(scene) {
-  const skyCol = new THREE.Color(0x07101f);
-  scene.background = skyCol;
-  scene.fog = new THREE.FogExp2(0x07101f, 0.0085);
-
-  const hemi = new THREE.HemisphereLight(0x7dd3fc, 0x0f172a, 0.9);
-  scene.add(hemi);
-  const sun = new THREE.DirectionalLight(0xfff1d6, 2.2);
-  sun.position.set(18, 28, -14);
-  sun.castShadow = true;
-  sun.shadow.mapSize.set(2048, 2048);
-  scene.add(sun);
-
-  const roadMat = createWetAsphaltShaderMaterial();
-  const roadGeo = new THREE.PlaneGeometry(900, 18, 80, 1);
-  const road = new THREE.Mesh(roadGeo, roadMat);
-  road.rotation.x = -Math.PI / 2;
-  road.receiveShadow = true;
-  scene.add(road);
-
-  // Guardrails & Sodium Highway Lamps along +X track
-  const railMat = new THREE.MeshStandardMaterial({ color: 0x475569, metalness: 0.82, roughness: 0.28 });
-  const poleMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, metalness: 0.7, roughness: 0.4 });
-  const lampMat = new THREE.MeshBasicMaterial({ color: 0x38bdf8 });
-  for (const sideZ of [-9.4, 9.4]) {
-    const rail = new THREE.Mesh(new THREE.BoxGeometry(900, 0.28, 0.16), railMat);
-    rail.position.set(0, 0.52, sideZ);
-    scene.add(rail);
-  }
-  for (let x = -120; x <= 320; x += 28) {
-    const side = x % 56 === 0 ? -1 : 1;
-    const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.11, 5.4, 10), poleMat);
-    pole.position.set(x, 2.7, side * 10.2);
-    const bulb = new THREE.Mesh(new THREE.BoxGeometry(0.9, 0.12, 0.32), lampMat);
-    bulb.position.set(x, 5.35, side * 9.5);
-    scene.add(pole, bulb);
-  }
-
-  // Smooth sculpted alpine terrain ridges flanking both sides of the highway
-  const terrGeo = new THREE.PlaneGeometry(900, 120, 64, 16);
-  terrGeo.rotateX(-Math.PI / 2);
-  const pos = terrGeo.attributes.position;
-  for (let i = 0; i < pos.count; i++) {
-    const px = pos.getX(i);
-    const pz = pos.getZ(i);
-    const distRoad = Math.max(0, Math.abs(pz) - 11.5);
-    const h = distRoad > 0 ? Math.min(28, distRoad * 0.38 * (0.65 + 0.35 * Math.sin(px * 0.045 + pz * 0.09))) : -0.18;
-    pos.setY(i, h);
-  }
-  terrGeo.computeVertexNormals();
-  const rockMat = new THREE.MeshStandardMaterial({
-    map: createProceduralCanvasTexture('asphalt', 24, 10),
-    color: 0x1e293b,
-    roughness: 0.88,
-    metalness: 0.05,
-  });
-  const terrain = new THREE.Mesh(terrGeo, rockMat);
-  scene.add(terrain);
-  return {
-    update(timeSec) {
-      if (roadMat?.uniforms?.uTime) roadMat.uniforms.uTime.value = timeSec;
-    },
-  };
-}
-"""
-
-
-def _fallback_hero_js(blueprint: dict[str, Any]) -> str:
-    color = str(blueprint.get("vehicle_color") or "0xdc2626")
-    return f"""import * as THREE from 'three';
-import {{ createHypercarWithCockpit }} from './vault/apex_vehicle_cockpit.js';
-import {{ createArticulatedHumanoid }} from './vault/apex_character_rig.js';
-
-export function createHeroes(scene) {{
-  const vehicle = createHypercarWithCockpit({color});
-  scene.add(vehicle.root);
-
-  const pitAgent = createArticulatedHumanoid(0x0f172a, 0x38bdf8);
-  pitAgent.root.position.set(-2.6, 0, 2.2);
-  scene.add(pitAgent.root);
-
-  return {{
-    vehicle,
-    pitAgent,
-    update(timeSec, speed, steer) {{
-      vehicle.steerPivot.rotation.x = steer * 0.48;
-      vehicle.updateDashboard(Math.abs(speed) * 3.6, Math.min(1, 0.14 + Math.abs(speed) / 68), Math.max(1, Math.min(6, Math.ceil(Math.abs(speed) / 12))));
-      for (const w of vehicle.wheels) {{
-        w.rim.rotation.z -= speed * 0.04;
-        if (w.isFront) w.group.rotation.y = steer * 0.42;
-      }}
-      pitAgent.animate(timeSec, 0.4);
-    }},
-  }};
-}}
-"""
-
-
-def _fallback_main_html(blueprint: dict[str, Any]) -> str:
-    title = str(blueprint.get("title") or "VECTOR-APEX Studio 3D").replace("<", "").replace(">", "")
+def _build_scene_entry_html(title: str, hdri_rel: str) -> str:
+    safe_title = str(title or "VECTOR-APEX Studio 3D").replace("<", "").replace(">", "")
     return f"""<!DOCTYPE html>
 <html lang="tr">
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width,initial-scale=1.0" />
-<title>{title}</title>
+<title>{safe_title}</title>
 <style>
   html,body{{margin:0;width:100%;height:100%;overflow:hidden;background:#040812;font-family:ui-monospace,monospace;color:#e2e8f0}}
   #hud{{position:fixed;left:14px;top:14px;padding:10px 14px;border-radius:10px;background:rgba(4,10,20,0.78);border:1px solid rgba(56,189,248,0.4);pointer-events:none}}
@@ -216,14 +134,11 @@ def _fallback_main_html(blueprint: dict[str, Any]) -> str:
 </script>
 </head>
 <body>
-<div id="hud"><b>{title}</b><div id="stats">0 KM/H · [W/S] Gaz/Fren · [A/D] Direksiyon · [C] Kokpit Kamera</div></div>
-<div id="controls"><button class="btn" id="camBtn">Kamera: Dış / Kokpit (C)</button></div>
+<div id="hud"><b>{safe_title}</b><div id="stats">Yükleniyor... · [W/A/S/D] · [C] Kamera</div></div>
+<div id="controls"><button class="btn" id="camBtn">Kamera Değiştir (C)</button></div>
 <script type="module">
 import * as THREE from 'three';
-import {{ EffectComposer }} from 'three/addons/postprocessing/EffectComposer.js';
-import {{ RenderPass }} from 'three/addons/postprocessing/RenderPass.js';
-import {{ UnrealBloomPass }} from 'three/addons/postprocessing/UnrealBloomPass.js';
-import {{ RoomEnvironment }} from 'three/addons/environments/RoomEnvironment.js';
+import {{ setupStudioLightingAndPostFX }} from './src/vault/apex_postfx.js';
 import {{ createEnvironment }} from './src/env.js';
 import {{ createHeroes }} from './src/hero.js';
 import {{ ApexSoundEngine }} from './src/vault/apex_sound.js';
@@ -231,28 +146,18 @@ import {{ ApexSoundEngine }} from './src/vault/apex_sound.js';
 const renderer = new THREE.WebGLRenderer({{ antialias: true }});
 renderer.setSize(innerWidth, innerHeight);
 renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
-renderer.toneMapping = THREE.ACESFilmicToneMapping;
-renderer.toneMappingExposure = 1.1;
-renderer.shadowMap.enabled = true;
 document.body.appendChild(renderer.domElement);
 
 const scene = new THREE.Scene();
-const pmrem = new THREE.PMREMGenerator(renderer);
-scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
-const camera = new THREE.PerspectiveCamera(58, innerWidth / innerHeight, 0.06, 600);
-
-const env = createEnvironment(scene);
-const heroes = createHeroes(scene);
+const camera = new THREE.PerspectiveCamera(56, innerWidth / innerHeight, 0.06, 900);
+const post = setupStudioLightingAndPostFX(scene, renderer, camera, {json.dumps(hdri_rel)});
+const env = await createEnvironment(scene);
+const heroes = await createHeroes(scene);
 const sound = new ApexSoundEngine();
-
-const composer = new EffectComposer(renderer);
-composer.addPass(new RenderPass(scene, camera));
-composer.addPass(new UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight), 0.26, 0.35, 0.90));
 
 const keys = new Set();
 let cockpitMode = false;
 let speed = 0, steer = 0, heading = 0, frames = 0, lastFpsT = performance.now(), fps = 60;
-
 const toggleCam = () => {{ cockpitMode = !cockpitMode; }};
 document.getElementById('camBtn').onclick = () => {{ sound.init(); toggleCam(); }};
 addEventListener('keydown', (e) => {{ sound.init(); keys.add(e.code); if (e.code === 'KeyC') toggleCam(); }});
@@ -261,7 +166,7 @@ addEventListener('resize', () => {{
   camera.aspect = innerWidth / innerHeight;
   camera.updateProjectionMatrix();
   renderer.setSize(innerWidth, innerHeight);
-  composer.setSize(innerWidth, innerHeight);
+  post.composer.setSize(innerWidth, innerHeight);
 }});
 
 const statsEl = document.getElementById('stats');
@@ -272,43 +177,44 @@ function tick() {{
   const elapsed = clock.elapsedTime;
   const accel = (keys.has('KeyW') || keys.has('ArrowUp')) ? 1 : (keys.has('KeyS') || keys.has('ArrowDown')) ? -1 : 0;
   const steerIn = (keys.has('KeyA') || keys.has('ArrowLeft')) ? 1 : (keys.has('KeyD') || keys.has('ArrowRight')) ? -1 : 0;
-
   speed += accel * 24 * dt;
   speed *= Math.pow(0.45, dt);
   speed = Math.max(-18, Math.min(72, speed));
   steer += (steerIn - steer) * Math.min(1, dt * 8);
   heading += steer * (speed * 0.032) * dt;
 
-  const carObj = heroes.vehicle.root;
-  carObj.rotation.y = heading;
-  carObj.position.x += Math.cos(heading) * speed * dt;
-  carObj.position.z -= Math.sin(heading) * speed * dt;
-
-  env.update(elapsed);
-  heroes.update(elapsed, speed, steer);
+  const root = heroes.root;
+  if (root) {{
+    root.rotation.y = heading;
+    root.position.x += Math.cos(heading) * speed * dt;
+    root.position.z -= Math.sin(heading) * speed * dt;
+  }}
+  env?.update?.(elapsed);
+  heroes?.update?.(dt, elapsed, speed, steer);
   sound.updateRpm(0.15 + Math.abs(speed) / 72, accel !== 0);
 
-  if (cockpitMode) {{
-    const eye = new THREE.Vector3(-0.22, 1.02, -0.34).applyAxisAngle(new THREE.Vector3(0, 1, 0), heading).add(carObj.position);
-    const look = new THREE.Vector3(4.5, 0.84, -0.34).applyAxisAngle(new THREE.Vector3(0, 1, 0), heading).add(carObj.position);
+  const pos = root ? root.position : new THREE.Vector3();
+  if (cockpitMode && heroes?.cockpitEye && heroes?.cockpitLook) {{
+    const eye = heroes.cockpitEye.clone().applyAxisAngle(new THREE.Vector3(0, 1, 0), heading).add(pos);
+    const look = heroes.cockpitLook.clone().applyAxisAngle(new THREE.Vector3(0, 1, 0), heading).add(pos);
     camera.position.copy(eye);
     camera.lookAt(look);
   }} else {{
-    const chase = new THREE.Vector3(-6.2, 2.35, 0.25).applyAxisAngle(new THREE.Vector3(0, 1, 0), heading).add(carObj.position);
-    const look = new THREE.Vector3(2.8, 0.85, 0).applyAxisAngle(new THREE.Vector3(0, 1, 0), heading).add(carObj.position);
-    camera.position.lerp(chase, 0.18);
+    const chase = new THREE.Vector3(-6.2, 2.35, 0.25).applyAxisAngle(new THREE.Vector3(0, 1, 0), heading).add(pos);
+    const look = new THREE.Vector3(2.8, 0.9, 0).applyAxisAngle(new THREE.Vector3(0, 1, 0), heading).add(pos);
+    camera.position.lerp(chase, 0.16);
     camera.lookAt(look);
   }}
 
-  composer.render();
+  post.composer.render();
   frames++;
   const now = performance.now();
   if (now - lastFpsT > 500) {{
     fps = Math.round((frames * 1000) / (now - lastFpsT));
     frames = 0;
     lastFpsT = now;
-    statsEl.textContent = `${{Math.round(Math.abs(speed) * 3.6)}} KM/H · ${{cockpitMode ? 'KOKPİT' : 'DIŞ'}} · ${{fps}} FPS`;
-    window.__APEX_METRICS__ = {{ fps, speedKmh: Math.round(Math.abs(speed) * 3.6), cockpitMode, drawCalls: renderer.info.render.calls, triangles: renderer.info.render.triangles }};
+    statsEl.textContent = `${{Math.round(Math.abs(speed) * 3.6)}} KM/H · ${{cockpitMode ? 'KOKPİT / YAKIN' : 'DIŞ'}} · ${{fps}} FPS`;
+    window.__APEX_METRICS__ = {{ fps, speedKmh: Math.round(Math.abs(speed) * 3.6), cockpitMode }};
   }}
 }}
 tick();
@@ -318,108 +224,154 @@ tick();
 """
 
 
-def _run_studio_team_thread(job_id: str, slug: str, prompt: str, max_rounds: int) -> None:
+def _run_studio_team_thread(job_id: str, slug: str, prompt: str, max_rounds: int, generate_neural_3d: bool) -> None:
     proj_dir = STUDIO_PROJECTS_DIR / slug
     src_dir = proj_dir / "src"
     tex_dir = proj_dir / "textures"
+    assets_dir = proj_dir / "assets"
     src_dir.mkdir(parents=True, exist_ok=True)
     tex_dir.mkdir(parents=True, exist_ok=True)
+    assets_dir.mkdir(parents=True, exist_ok=True)
 
     try:
-        # Phase 1: Creative Director JSON Blueprint + Asset/Shader Vault + PolyHaven CC0
-        _log_st(job_id, "Faz 1/4 [Creative Director]: JSON Sahne Sozlesmesi + Shader Vault + PolyHaven CC0 hazirlaniyor...", {"phase": "blueprint"})
+        # Phase 1: Blueprint + Pure Vault Infrastructure + PolyHaven CC0
+        _log_st(job_id, "Faz 1/5 [Director]: Sahne Sozlesmesi + Saf Shader/Sky/PostFX Vault + PolyHaven CC0 hazirlaniyor...", {"phase": "blueprint"})
         blueprint = _build_blueprint(prompt)
         (proj_dir / "studio_blueprint.json").write_text(json.dumps(blueprint, indent=2, ensure_ascii=False), encoding="utf-8")
         vault_files = export_vault_to_project(proj_dir)
         ph_res = prepare_project_polyhaven_pack(prompt, tex_dir, theme=str(blueprint.get("theme") or ""))
-        _log_st(job_id, f"Vault ({len(vault_files)} modul) + PolyHaven ({ph_res.get('theme')}) hazir.")
+        _log_st(job_id, f"Altyapi hazir ({len(vault_files)} saf utility modul, PolyHaven={ph_res.get('theme')}, 0 hazir model).")
 
         if _is_st_cancelled(job_id):
             _log_st(job_id, "Iptal edildi.", {"status": "cancelled"})
             return
 
-        # Phase 2: Parallel Specialists (EnvMaster + Vehicle/Character Lead + Main Integrator)
-        _log_st(job_id, "Faz 2/4 [Uzman Ekip]: EnvMaster (GLSL/HDRI) & VehicleLead (Kokpit/Karakter) paralel uretimde...", {"phase": "specialists"})
-        bp_json = json.dumps(blueprint, ensure_ascii=False)
+        # Phase 2: Fresh Per-Prompt Neural 3D Generation (.glb, never canned!)
+        generated_glbs: list[dict[str, str]] = []
+        if generate_neural_3d:
+            _log_st(job_id, "Faz 2/5 [Neural 3D Factory]: Prompttan sifirdan 3-Aci Multi-View -> Neural 3D (.glb) uretiliyor...", {"phase": "neural_3d"})
+            hero_type = str(blueprint.get("hero_type") or "object")
+            m3d_mode = "car_interior" if hero_type == "vehicle" else "human_anim" if hero_type == "character" else "realistic_object"
+            m3d = generate_multimodel_3d_asset(
+                str(blueprint.get("hero_prompt") or prompt),
+                mode=m3d_mode,
+                motion_prompt=str(blueprint.get("motion_keyword") or "idle"),
+                asset_name=f"{slug}_hero",
+            )
+            if m3d.get("ok"):
+                src_glb = PROJECT_ROOT / "runtime" / "apex_3d_assets" / m3d["slug"] / m3d["glb_file"]
+                if src_glb.exists():
+                    shutil.copy2(src_glb, assets_dir / "hero_primary.glb")
+                    generated_glbs.append({"role": hero_type, "path": "./assets/hero_primary.glb", "engine": str(m3d.get("neural_3d_engine") or "")})
+                    _log_st(job_id, f"Taze Neural 3D GLB uretildi: hero_primary.glb ({round(src_glb.stat().st_size/1024)} KB, {m3d.get('neural_3d_engine')})")
+            else:
+                _log_st(job_id, f"Neural 3D atlandi ({str(m3d.get('error') or '')[:90]}) — AI Sculptor sifirdan parametrik yuzey orecek.")
 
-        def _gen_env() -> str:
+            sec_char = str(blueprint.get("secondary_character_prompt") or "").strip()
+            if sec_char and not _is_st_cancelled(job_id):
+                c3d = generate_multimodel_3d_asset(sec_char, mode="human_anim", motion_prompt=str(blueprint.get("motion_keyword") or "idle"), asset_name=f"{slug}_char")
+                if c3d.get("ok"):
+                    c_glb = PROJECT_ROOT / "runtime" / "apex_3d_assets" / c3d["slug"] / c3d["glb_file"]
+                    if c_glb.exists():
+                        shutil.copy2(c_glb, assets_dir / "hero_character.glb")
+                        generated_glbs.append({"role": "character", "path": "./assets/hero_character.glb", "engine": str(c3d.get("neural_3d_engine") or "")})
+                        _log_st(job_id, f"Taze Karakter GLB uretildi: hero_character.glb ({round(c_glb.stat().st_size/1024)} KB)")
+
+        # Phase 3: Bespoke Parallel AI Specialists (EnvMaster + Hero Sculptor/Integrator — ZERO Canned Meshes!)
+        _log_st(job_id, "Faz 3/5 [Uzman Ekip]: EnvMaster (GLSL/Atmosfer) & Hero Sculptor sifirdan sahne insasinda...", {"phase": "specialists"})
+        bp_json = json.dumps(blueprint, ensure_ascii=False)
+        glb_hint = (
+            f"Bu proje icin taze Neural 3D .glb dosyalari uretildi: {json.dumps(generated_glbs)}. "
+            "Bunlari `./vault/apex_gltf_runtime.js` icindeki `loadGeneratedAsset(path, {targetSize, yZero:true})` ile yukle ve "
+            "kokpit cami/kadran/direksiyon gibi ince parcalari PBR ile ekle!"
+            if generated_glbs
+            else "Harici hazir model YOKTUR. Sifirdan cok-parcali egri yuzeyler (ExtrudeGeometry/LatheGeometry/TubeGeometry/CatmullRomCurve3 + kemer oyuklu camurluk + kokpit ici + Canvas PBR) kur; ASLA kapsul robot veya kutu araba yapma!"
+        )
+
+        def _ask_env(err_hint: str = "") -> str:
             sys_e = (
-                "Sen Studio EnvMaster uzmanisin. `./vault/apex_shaders.js` dosyasindan `createProceduralCanvasTexture` ve `createWetAsphaltShaderMaterial` "
-                "import eden, `export function createEnvironment(scene)` fonksiyonlu `src/env.js` modulu yaz. `return { update(timeSec) }` dondur. Sadece ```js kodu ver."
+                "Sen Studio EnvMaster uzmanisin. YALNIZCA `./vault/apex_shaders.js` (`createProceduralPbrTextures`, `createWetAsphaltShaderMaterial`, `createAtmosphericSkyDome`) "
+                "kullanarak kullanicinin promptuna OZEL atmosfer, sky dome, arazi, yol/su ve cevre detaylari ureten `export async function createEnvironment(scene)` yaz.\n"
+                "Zorunlu donus: `{ update(timeSec) }`. Sadece tek ```js kod blogu ver; placeholder veya TODO birakma."
             )
             ok, raw, _ = _call_super_brain(
-                [{"role": "system", "content": sys_e}, {"role": "user", "content": f"Blueprint: {bp_json}\nHedef: {prompt}"}],
+                [{"role": "system", "content": sys_e}, {"role": "user", "content": f"Blueprint: {bp_json}\nHedef: {prompt}\nTextures: {json.dumps(ph_res.get('files') or {})}" + (f"\nHATA DUZELT:\n{err_hint}" if err_hint else "")}],
                 model_id="vector-apex-code",
                 temperature=0.25,
             )
-            code = _strip_think_and_fence(raw, ("js", "javascript", "mjs")) if ok else ""
-            return code if "createEnvironment" in code and len(code) > 220 else _fallback_env_js(blueprint)
+            return _strip_think_and_fence(raw, ("js", "javascript", "mjs")) if ok else ""
 
-        def _gen_hero() -> str:
+        def _ask_hero(err_hint: str = "") -> str:
             sys_h = (
-                "Sen Studio Vehicle & Character Lead uzmanisin. `./vault/apex_vehicle_cockpit.js` (`createHypercarWithCockpit`) ve "
-                "`./vault/apex_character_rig.js` (`createArticulatedHumanoid`) import eden `export function createHeroes(scene)` yaz. "
-                "`return { vehicle, pitAgent, update(timeSec, speed, steer) }` dondur. Sadece ```js kodu ver."
+                "Sen Studio Bas 3D Heykeltras & Kokpit Muhendisisin. ASLA hazir model veya basit CapsuleGeometry/BoxGeometry robot/kutu araba yazma!\n"
+                "Kullanicinin istegine ozel gercekci varligi `./vault/apex_shaders.js` (`createProceduralPbrTextures`) ve `./vault/apex_gltf_runtime.js` (`loadGeneratedAsset`) "
+                "kullanarak kuran `export async function createHeroes(scene)` yaz.\n"
+                "Zorunlu donus: `{ root, cockpitEye: new THREE.Vector3(...), cockpitLook: new THREE.Vector3(...), update(dt, timeSec, speed, steer) }`.\n"
+                "Sadece tek ```js kod blogu ver; kesinti veya placeholder birakma."
             )
             ok, raw, _ = _call_super_brain(
-                [{"role": "system", "content": sys_h}, {"role": "user", "content": f"Blueprint: {bp_json}\nHedef: {prompt}"}],
+                [{"role": "system", "content": sys_h}, {"role": "user", "content": f"Blueprint: {bp_json}\nHedef: {prompt}\n{glb_hint}" + (f"\nKRITIK KALITE / SYNTAX DUZELTMESI:\n{err_hint}" if err_hint else "")}],
                 model_id="vector-apex-3d",
                 temperature=0.25,
             )
-            code = _strip_think_and_fence(raw, ("js", "javascript", "mjs")) if ok else ""
-            return code if "createHeroes" in code and len(code) > 220 else _fallback_hero_js(blueprint)
-
-        with ThreadPoolExecutor(max_workers=2) as pool:
-            f_env = pool.submit(_gen_env)
-            f_hero = pool.submit(_gen_hero)
-            env_code = f_env.result()
-            hero_code = f_hero.result()
+            return _strip_think_and_fence(raw, ("js", "javascript", "mjs")) if ok else ""
 
         env_path = src_dir / "env.js"
         hero_path = src_dir / "hero.js"
-        env_path.write_text(env_code, encoding="utf-8")
-        hero_path.write_text(hero_code, encoding="utf-8")
-
-        # Syntax check generated JS modules; safe-fallback cleanly if an LLM syntax error occurs
-        ok_e, err_e = _check_js_file(env_path)
-        if not ok_e:
-            _log_st(job_id, f"EnvMaster syntax yedegi devreye alindi ({err_e[:80]})")
-            env_path.write_text(_fallback_env_js(blueprint), encoding="utf-8")
-        ok_h, err_h = _check_js_file(hero_path)
-        if not ok_h:
-            _log_st(job_id, f"VehicleLead syntax yedegi devreye alindi ({err_h[:80]})")
-            hero_path.write_text(_fallback_hero_js(blueprint), encoding="utf-8")
-
-        # Main index.html integrator (0-stub guaranteed playable shell + RoomEnvironment/Bloom/Audio/Controls)
+        hdri_rel = str((ph_res.get("files") or {}).get("hdri") or "")
         index_path = proj_dir / "index.html"
-        index_path.write_text(_fallback_main_html(blueprint), encoding="utf-8")
-        _log_st(job_id, "Ekip sahne birlestirme tamam (env.js + hero.js + index.html + vault).")
+        index_path.write_text(_build_scene_entry_html(str(blueprint.get("title") or prompt[:42]), hdri_rel), encoding="utf-8")
 
-        # Phase 3: StudioQA (Headless Playwright WebGL + Console + Exterior/Cockpit Screens + 0 TL Vision)
-        _log_st(job_id, "Faz 3/4 [StudioQA]: Headless Chromium WebGL calistirma ve gorsel denetim basladi...", {"phase": "qa"})
-        qa_res = run_webgl_runtime_audit(
-            proj_dir,
-            entry_rel="index.html",
-            out_dir=proj_dir / "qa",
-            goal_prompt=prompt,
-            run_vision=True,
-        )
-        _log_st(
-            job_id,
-            f"StudioQA: runtime={'PASS' if qa_res.get('ok') else 'WARN'} | canvas={qa_res.get('has_canvas')} | console_err={len(qa_res.get('console_errors') or [])}",
-            {"qa": qa_res},
-        )
+        env_err, hero_err = "", ""
+        qa_res: dict[str, Any] = {}
+        for r_idx in range(1, max_rounds + 1):
+            if _is_st_cancelled(job_id):
+                _log_st(job_id, "Iptal edildi.", {"status": "cancelled"})
+                return
+            with ThreadPoolExecutor(max_workers=2) as pool:
+                f_e = pool.submit(_ask_env, env_err)
+                f_h = pool.submit(_ask_hero, hero_err)
+                env_code = f_e.result()
+                hero_code = f_h.result()
 
-        # Phase 4: Package Complete Project .ZIP
-        _log_st(job_id, "Faz 4/4: Tam oynanabilir Studio proje paketi (.ZIP) hazirlaniyor...", {"phase": "package"})
+            if env_code:
+                env_path.write_text(env_code, encoding="utf-8")
+            if hero_code:
+                hero_path.write_text(hero_code, encoding="utf-8")
+
+            ok_e, err_e = _check_js_file(env_path)
+            ok_h, err_h = _check_js_file(hero_path)
+            craft_ok, craft_issues = audit_procedural_craft(hero_code)
+            if not ok_e or not ok_h or not craft_ok or "createEnvironment" not in env_code or "createHeroes" not in hero_code:
+                env_err = f"Syntax/Export eksikligi: {err_e}" if (not ok_e or "createEnvironment" not in env_code) else ""
+                hero_err = "; ".join([x for x in (err_h, *craft_issues) if x]) or "createHeroes eksik"
+                _log_st(job_id, f"Tur {r_idx}: Kalite/Syntax denetimi tamire gonderdi -> {hero_err[:140]}")
+                continue
+
+            # Phase 4: Real Headless WebGL QA + 0 TL Vision Critic
+            _log_st(job_id, f"Faz 4/5 [StudioQA Tur {r_idx}]: Headless WebGL + Vision denetimi...", {"phase": "qa"})
+            qa_res = run_webgl_runtime_audit(proj_dir, entry_rel="index.html", out_dir=proj_dir / "qa", goal_prompt=prompt, run_vision=True)
+            vis = qa_res.get("vision") or {}
+            vis_score = float(vis.get("score") or 0.0)
+            _log_st(job_id, f"QA Tur {r_idx}: runtime={'PASS' if qa_res.get('ok') else 'FAIL'} | vision={vis_score}/10", {"qa": qa_res})
+            if qa_res.get("ok") and (not vis.get("ok") or vis_score >= 7.5):
+                break
+            hero_err = (
+                f"Runtime Hatalari: {qa_res.get('console_errors')} {qa_res.get('page_errors')}\n"
+                f"Vision Oz-Elestirisi ({vis_score}/10): {vis.get('critique', '')}"
+            )[:1200]
+            env_err = hero_err
+
+        # Phase 5: Manifest + .ZIP Package
+        _log_st(job_id, "Faz 5/5: Proje paketi (.ZIP) olusturuluyor...", {"phase": "package"})
         zip_path = export_project_zip(proj_dir)
         manifest = {
-            "ok": True,
+            "ok": env_path.exists() and hero_path.exists() and bool(qa_res.get("ok", True)),
             "job_id": job_id,
             "slug": slug,
             "prompt": prompt,
             "blueprint": blueprint,
-            "vault_files": vault_files,
+            "generated_glbs": generated_glbs,
             "polyhaven": ph_res,
             "qa": qa_res,
             "play_url": f"/api/studio-team/file/{slug}/index.html",
@@ -429,7 +381,7 @@ def _run_studio_team_thread(job_id: str, slug: str, prompt: str, max_rounds: int
         (proj_dir / "studio_manifest.json").write_text(json.dumps(manifest, indent=2, ensure_ascii=False), encoding="utf-8")
         _log_st(
             job_id,
-            f"TAMAMLANDI! Paket: {zip_path.name} ({zip_path.stat().st_size // 1024} KB)",
+            f"TAMAMLANDI! (0 hazir model, taze uretim) -> {zip_path.name} ({zip_path.stat().st_size // 1024} KB)",
             {
                 "status": "completed",
                 "phase": "done",
@@ -442,7 +394,7 @@ def _run_studio_team_thread(job_id: str, slug: str, prompt: str, max_rounds: int
         _log_st(job_id, f"Studio Team hatasi: {exc}", {"status": "failed", "error": str(exc)})
 
 
-def start_studio_team_job(prompt: str, max_rounds: int = 2) -> dict[str, Any]:
+def start_studio_team_job(prompt: str, max_rounds: int = 3, generate_neural_3d: bool = True) -> dict[str, Any]:
     clean = str(prompt or "").strip()
     if not clean:
         return {"ok": False, "error": "Prompt bos olamaz."}
@@ -455,14 +407,14 @@ def start_studio_team_job(prompt: str, max_rounds: int = 2) -> dict[str, Any]:
         "slug": slug,
         "status": "running",
         "phase": "queued",
-        "logs": [f"[{time.strftime('%H:%M:%S')}] VECTOR-APEX 0 TL Studio Ekibi baslatildi."],
+        "logs": [f"[{time.strftime('%H:%M:%S')}] VECTOR-APEX 0 TL Studio Ekibi baslatildi (0 hazir model)."],
         "cancel_requested": False,
         "play_url": "",
         "zip_url": "",
     }
     with _ST_LOCK:
         _ST_JOBS[job_id] = rec
-    threading.Thread(target=_run_studio_team_thread, args=(job_id, slug, clean, max_rounds), daemon=True).start()
+    threading.Thread(target=_run_studio_team_thread, args=(job_id, slug, clean, max_rounds, bool(generate_neural_3d)), daemon=True).start()
     return dict(rec)
 
 

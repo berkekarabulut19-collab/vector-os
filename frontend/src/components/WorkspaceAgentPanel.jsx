@@ -33,7 +33,8 @@ export default function WorkspaceAgentPanel({ isMobileLayout = false }) {
   const [msg, setMsg] = useState("");
 
   // 0 TL Studio Team state
-  const [stPrompt, setStPrompt] = useState("Gece yağmurlu sahil yolunda şeffaf kokpitli, canlı RPM/hız ekranlı, V10 sesli hiper-araba oyunu");
+  const [stPrompt, setStPrompt] = useState("Gece yağmurlu dağ geçidinde şeffaf kokpitli, canlı kadranlı özel spor araba + yürüyen ajan oyunu");
+  const [stNeural3D, setStNeural3D] = useState(true);
   const [stJob, setStJob] = useState(null);
   const [stProjects, setStProjects] = useState([]);
   const [stPlayUrl, setStPlayUrl] = useState("");
@@ -203,7 +204,7 @@ export default function WorkspaceAgentPanel({ isMobileLayout = false }) {
     try {
       const res = await apiFetch("/api/studio-team/start", {
         method: "POST",
-        body: JSON.stringify({ prompt: stPrompt.trim(), max_rounds: 2 }),
+        body: JSON.stringify({ prompt: stPrompt.trim(), max_rounds: 3, generate_neural_3d: stNeural3D }),
       });
       setStJob(res);
     } catch (err) {
@@ -381,9 +382,13 @@ export default function WorkspaceAgentPanel({ isMobileLayout = false }) {
           <div style={{ minWidth: 0, maxWidth: "100%", display: "flex", flexDirection: "column", gap: 8, padding: 11, borderRadius: 8, border: "1px solid var(--border-hud)", background: "rgba(6, 15, 25, 0.72)" }}>
             <div className="hud-title"><Sparkles size={13} /> 0 TL 8-ALT SİSTEM STÜDYO EKİBİ</div>
             <div style={{ fontSize: 11, color: "#94a3b8", lineHeight: 1.45 }}>
-              Director Blueprint → Shader Vault + PolyHaven CC0 → Paralel EnvMaster &amp; Kokpit Lead → Web Audio V10 → Headless Playwright WebGL + 0 TL Vision QA.
+              Director Blueprint → Sıfırdan Neural 3D (.glb) + Saf FBM Shader/PostFX → Paralel AI Heykel/Çevre → Headless Chrome WebGL + Vision QA (0 Hazır Model).
             </div>
             <textarea className="hud-input" rows={4} value={stPrompt} onChange={(e) => setStPrompt(e.target.value)} style={{ width: "100%", padding: 8, fontSize: 11.5 }} />
+            <label style={{ display: "inline-flex", alignItems: "center", gap: 6, fontSize: 10.5, color: "#cbd5e1" }}>
+              <input type="checkbox" checked={stNeural3D} onChange={(e) => setStNeural3D(e.target.checked)} />
+              Prompttan Sıfırdan Multi-View Neural 3D (.glb) Üret
+            </label>
             <button type="button" className="hud-btn active" style={{ padding: "8px 12px", fontSize: 11.5 }} onClick={handleStartStudioTeam} disabled={stJob?.status === "running"}>
               <Play size={12} /> {stJob?.status === "running" ? "8-Uzman Ekip Çalışıyor..." : "0 TL Ekip İnşasını Başlat"}
             </button>

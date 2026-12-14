@@ -159,7 +159,11 @@ def run_webgl_runtime_audit(
     if run_vision and ext_png.exists():
         try:
             from apex_omni_agent import vision_critique_image
-            vision_res = vision_critique_image(ext_png, goal_prompt or "3D WebGL oyun sahnesi")
+            strict_goal = (
+                f"{goal_prompt or '3D WebGL oyun sahnesi'} — DIKKAT: Eger oyuncak kapsul robot, sade kutu/tugla araba, "
+                "tekrar eden halka shader hatasi veya isik patlamasi gorursen 4.0 alti puan ver ve duzeltilecek parcalari listele."
+            )
+            vision_res = vision_critique_image(ext_png, strict_goal)
         except Exception as exc:
             vision_res = {"ok": False, "error": str(exc)}
 
