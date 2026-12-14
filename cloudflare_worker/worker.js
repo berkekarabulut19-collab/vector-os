@@ -1,6 +1,87 @@
 // language: JavaScript, file: cloudflare_worker/worker.js, target: Cloudflare Workers (100,000 free req/day)
-// A.E.G.I.S. OS Super-Brain v11 — VIP/Guest Dual-Tier Vault Lock, Multi-Key Failover & Circuit Breaker
+// A.E.G.I.S. OS Super-Brain v20.0 — VIP/Guest Dual-Tier Vault Lock, ClawLabs Auto-Sync, Jina Reader, Pollinations & Multi-Key Failover
 // All API keys and AEGIS_VIP_KEY live ONLY as encrypted Cloudflare Secrets (NEVER inside APK or Git).
+
+const CLAWLABS_URL = "https://raw.githubusercontent.com/ClawLabsAI/free-ai-models/main/data/models.json";
+const CLAWLABS_TTL_MS = 6 * 3600 * 1000;
+let clawLabsMemoryCache = { ts: 0, models: [] };
+
+async function getClawLabsFreeModels(requestUrl, forceRefresh = false) {
+  const now = Date.now();
+  if (!forceRefresh && clawLabsMemoryCache.models.length > 0 && now - clawLabsMemoryCache.ts < CLAWLABS_TTL_MS) {
+    return clawLabsMemoryCache.models;
+  }
+  let cacheKey = null;
+  try {
+    const origin = new URL(requestUrl).origin;
+    cacheKey = `${origin}/__cache/clawlabs_free_models_v1`;
+    if (!forceRefresh) {
+      const cached = await caches.default.match(cacheKey);
+      if (cached) {
+        const arr = await cached.json();
+        if (Array.isArray(arr) && arr.length > 0) {
+          clawLabsMemoryCache = { ts: now, models: arr };
+          return arr;
+        }
+      }
+    }
+  } catch {}
+
+  const ctrl = new AbortController();
+  const tid = setTimeout(() => ctrl.abort(), 3000);
+  try {
+    const r = await fetch(CLAWLABS_URL, {
+      headers: { "User-Agent": "AEGIS-OS-v20" },
+      signal: ctrl.signal,
+    });
+    clearTimeout(tid);
+    if (r.ok) {
+      const data = await r.json();
+      const raw = Array.isArray(data?.models) ? data.models : [];
+      const ranked = raw
+        .filter((m) => m && typeof m.id === "string" && m.id.endsWith(":free") && m.health !== "sick" && Number(m.score) > 0)
+        .sort((a, b) => Number(b.score || 0) - Number(a.score || 0))
+        .slice(0, 8)
+        .map((m) => ({
+          id: m.id,
+          name: m.name || m.id,
+          score: Number(m.score || 0),
+          context_window: Number(m.context_window || 0),
+          supports_tools: Boolean(m.supports_tools),
+          data_use: m.data_use || null,
+          health: m.health || "ok",
+        }));
+      if (ranked.length > 0) {
+        clawLabsMemoryCache = { ts: now, models: ranked };
+        if (cacheKey) {
+          try {
+            await caches.default.put(
+              cacheKey,
+              new Response(JSON.stringify(ranked), {
+                headers: { "Content-Type": "application/json", "Cache-Control": "public, max-age=21600" },
+              })
+            );
+          } catch {}
+        }
+        return ranked;
+      }
+    }
+  } catch {
+    clearTimeout(tid);
+  }
+  return clawLabsMemoryCache.models || [];
+}
+
+function isPrivateOrLocalHost(hostname) {
+  const h = String(hostname || "").toLowerCase().replace(/^\[|\]$/g, "");
+  if (!h || h === "localhost" || h === "::1" || h === "0.0.0.0") return true;
+  if (h.startsWith("127.") || h.startsWith("10.") || h.startsWith("169.254.")) return true;
+  if (h.startsWith("192.168.")) return true;
+  const m172 = /^172\.(\d+)\./.exec(h);
+  if (m172 && Number(m172[1]) >= 16 && Number(m172[1]) <= 31) return true;
+  if (h.endsWith(".local") || h.endsWith(".internal")) return true;
+  return false;
+}
 
 const CORS_HEADERS = {
   "Access-Control-Allow-Origin": "*",
@@ -160,7 +241,7 @@ function splitKeys(raw) {
     .filter(Boolean);
 }
 
-function buildAgentRoster(role, env, isVip = false) {
+function buildAgentRoster(role, env, isVip = false, dynamicOrFreeModels = []) {
   const ctKeys = splitKeys(env.CANTRUST_API_KEY);
   const unoKeys = splitKeys(env.UNOROUTER_API_KEY);
   const nvKeys = splitKeys(env.NVIDIA_API_KEY);
@@ -181,6 +262,9 @@ function buildAgentRoster(role, env, isVip = false) {
   const kiloKeys = splitKeys(env.KILO_API_KEY);
   const xkiroKeys = splitKeys(env.XKIRO_API_KEY);
   const trKeys = splitKeys(env.TOKENREPLY_API_KEY);
+  const cbKeys = splitKeys(env.CEREBRAS_API_KEY);
+  const msKeys = splitKeys(env.MISTRAL_API_KEY);
+  const chKeys = splitKeys(env.COHERE_API_KEY);
 
   const CT_URL = "https://api.cantrustai.xyz/v1/chat/completions";
   const UNO_URL = "https://api.unorouter.com/v1/chat/completions";
@@ -201,6 +285,9 @@ function buildAgentRoster(role, env, isVip = false) {
   const KILO_URL = "https://ai-gateway.kilo.ai/api/v1/chat/completions";
   const XKIRO_URL = "https://api.xkiro.com/v1/chat/completions";
   const TR_URL = "https://api.tokenreply.com/v1/chat/completions";
+  const CB_URL = "https://api.cerebras.ai/v1/chat/completions";
+  const MS_URL = "https://api.mistral.ai/v1/chat/completions";
+  const CH_URL = "https://api.cohere.com/compatibility/v1/chat/completions";
 
   const roster = [];
   const pushPool = (prefix, keys, name, url, model, timeoutMs, extraBody = null, perModelCooldown = false) => {
@@ -215,6 +302,29 @@ function buildAgentRoster(role, env, isVip = false) {
         extraBody,
       });
     });
+  };
+  const pushNewZeroCostPools = (preferCoding = false) => {
+    if (preferCoding) {
+      pushPool("cb", cbKeys, "cerebras-qwen-32b", CB_URL, "qwen-3-32b", 7000, null, true);
+      pushPool("ms", msKeys, "mistral-codestral", MS_URL, "codestral-latest", 9000, null, true);
+      pushPool("cb", cbKeys, "cerebras-llama-70b", CB_URL, "llama-3.3-70b", 7500, null, true);
+      pushPool("ms", msKeys, "mistral-small", MS_URL, "mistral-small-latest", 9000, null, true);
+    } else {
+      pushPool("cb", cbKeys, "cerebras-llama-70b", CB_URL, "llama-3.3-70b", 7500, null, true);
+      pushPool("cb", cbKeys, "cerebras-qwen-32b", CB_URL, "qwen-3-32b", 7000, null, true);
+      pushPool("ms", msKeys, "mistral-small", MS_URL, "mistral-small-latest", 9000, null, true);
+    }
+    pushPool("ch", chKeys, "cohere-command-a", CH_URL, "command-a-03-2025", 9500, null, true);
+  };
+  const appendClawLabsFreePool = () => {
+    if (!orKeys.length || !Array.isArray(dynamicOrFreeModels) || !dynamicOrFreeModels.length) return;
+    const seen = new Set(roster.filter((ag) => ag.url === OR_URL).map((ag) => ag.model));
+    for (const m of dynamicOrFreeModels.slice(0, 6)) {
+      if (!m?.id || seen.has(m.id)) continue;
+      seen.add(m.id);
+      const shortSlug = m.id.replace(":free", "").split("/").pop().slice(0, 22);
+      pushPool("or_claw", orKeys, `claw-${shortSlug}`, OR_URL, m.id, 9500, null, true);
+    }
   };
 
   if (role === "FREE_CHAT") {
@@ -247,6 +357,8 @@ function buildAgentRoster(role, env, isVip = false) {
     pushPool("orca", orcaKeys, "orca-hy4-preview", ORCA_URL, "tencent/hy4-preview-free", 8500, null, true);
     pushPool("orca", orcaKeys, "orca-deepseek-v4.1", ORCA_URL, "deepseek/deepseek-v4.1-flash-free", 8500, null, true);
     pushPool("orca", orcaKeys, "orca-glm-5.3", ORCA_URL, "z-ai/glm-5.3-flash-free", 8500, null, true);
+    pushNewZeroCostPools(false);
+    appendClawLabsFreePool();
     pushPool("oc_standby", ocKeys, "oc-big-pickle", OC_URL, "big-pickle", 7500);
     return roster.filter((ag) => !isVaultCooling(ag.vault));
   }
@@ -285,6 +397,8 @@ function buildAgentRoster(role, env, isVip = false) {
     pushPool("orca", orcaKeys, "orca-hy4-preview", ORCA_URL, "tencent/hy4-preview-free", 8500, null, true);
     pushPool("orca", orcaKeys, "orca-deepseek-v4.1", ORCA_URL, "deepseek/deepseek-v4.1-flash-free", 8500, null, true);
     pushPool("orca", orcaKeys, "orca-glm-5.3", ORCA_URL, "z-ai/glm-5.3-flash-free", 8500, null, true);
+    pushNewZeroCostPools(false);
+    appendClawLabsFreePool();
     pushPool("oc_standby", ocKeys, "oc-big-pickle", OC_URL, "big-pickle", 7500);
     pushPool("oc_standby", ocKeys, "oc-deepseek-v4.1-flash", OC_URL, "deepseek-v4.1-flash-free", 7500);
     pushPool("oc_standby", ocKeys, "oc-mimo-v2.6-flash", OC_URL, "mimo-v2.6-flash-free", 7500);
@@ -334,6 +448,8 @@ function buildAgentRoster(role, env, isVip = false) {
     pushPool("orca", orcaKeys, "orca-hy4-preview", ORCA_URL, "tencent/hy4-preview-free", 8500, null, true);
     pushPool("orca", orcaKeys, "orca-deepseek-v4.1", ORCA_URL, "deepseek/deepseek-v4.1-flash-free", 8500, null, true);
     pushPool("orca", orcaKeys, "orca-glm-5.3", ORCA_URL, "z-ai/glm-5.3-flash-free", 8500, null, true);
+    pushNewZeroCostPools(true);
+    appendClawLabsFreePool();
   } else if (role === "DEEP_ANALYST") {
     pushPool("gq", gqKeys, "groq-120b", GQ_URL, "openai/gpt-oss-120b", 9500);
     pushPool("or", orKeys, "or-nemotron-550b", OR_URL, "nvidia/nemotron-3-ultra-550b-a55b:free", 11000, null, true);
@@ -362,6 +478,8 @@ function buildAgentRoster(role, env, isVip = false) {
     pushPool("orca", orcaKeys, "orca-hy4-preview", ORCA_URL, "tencent/hy4-preview-free", 8500, null, true);
     pushPool("orca", orcaKeys, "orca-deepseek-v4.1", ORCA_URL, "deepseek/deepseek-v4.1-flash-free", 8500, null, true);
     pushPool("orca", orcaKeys, "orca-glm-5.3", ORCA_URL, "z-ai/glm-5.3-flash-free", 8500, null, true);
+    pushNewZeroCostPools(false);
+    appendClawLabsFreePool();
   } else if (role === "VOID_STRIKER") {
     pushPool("gq", gqKeys, "groq-120b", GQ_URL, "openai/gpt-oss-120b", 7500);
     pushPool("rw", rwKeys, "rw-gemma4-26b", RW_URL, "gemma-4-26b-a4b-it-darksoul:free", 8000);
@@ -409,6 +527,8 @@ function buildAgentRoster(role, env, isVip = false) {
     pushPool("orca", orcaKeys, "orca-hy4-preview", ORCA_URL, "tencent/hy4-preview-free", 8500, null, true);
     pushPool("orca", orcaKeys, "orca-deepseek-v4.1", ORCA_URL, "deepseek/deepseek-v4.1-flash-free", 8500, null, true);
     pushPool("orca", orcaKeys, "orca-glm-5.3", ORCA_URL, "z-ai/glm-5.3-flash-free", 8500, null, true);
+    pushNewZeroCostPools(false);
+    appendClawLabsFreePool();
   }
   return roster.filter((ag) => !isVaultCooling(ag.vault));
 }
@@ -470,6 +590,37 @@ async function callCloudflareWorkersAI(env, messages, temperature = 0.7, maxToke
     } catch {}
   }
   return null;
+}
+
+async function callPollinationsTextFallback(messages, temperature = 0.7, maxTokens = 2048) {
+  const lastUser = String([...(messages || [])].reverse().find((m) => m?.role === "user")?.content || "");
+  const ctrl = new AbortController();
+  const tid = setTimeout(() => ctrl.abort(), 10000);
+  try {
+    const r = await fetch("https://text.pollinations.ai/openai", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "User-Agent": "Mozilla/5.0 (compatible; AEGIS-OS/v20)",
+      },
+      body: JSON.stringify({
+        model: "openai-fast",
+        messages,
+        temperature,
+        max_tokens: maxTokens,
+      }),
+      signal: ctrl.signal,
+    });
+    clearTimeout(tid);
+    if (!r.ok) return null;
+    const d = await r.json();
+    const txt = cleanModelOutput(d?.choices?.[0]?.message?.content);
+    if (!txt || isRefusalOrGarbage(txt, lastUser)) return null;
+    return { engine: "pollinations-openai-fast", reply: txt };
+  } catch {
+    clearTimeout(tid);
+    return null;
+  }
 }
 
 export default {
@@ -579,12 +730,16 @@ export default {
       const kiloKeys = splitKeys(env.KILO_API_KEY);
       const xkiroKeys = splitKeys(env.XKIRO_API_KEY);
       const trKeys = splitKeys(env.TOKENREPLY_API_KEY);
+      const cbKeys = splitKeys(env.CEREBRAS_API_KEY);
+      const msKeys = splitKeys(env.MISTRAL_API_KEY);
+      const chKeys = splitKeys(env.COHERE_API_KEY);
+      const clawModels = await getClawLabsFreeModels(request.url);
       const now = Date.now();
       const coolingVaults = [];
       for (const [vid, until] of vaultCooldownUntil.entries()) {
         if (now < until) coolingVaults.push(vid);
       }
-      const extraKeys = gmKeys.length + zaiKeys.length + sbKeys.length + unoKeys.length + blKeys.length;
+      const extraKeys = gmKeys.length + zaiKeys.length + sbKeys.length + unoKeys.length + blKeys.length + cbKeys.length + msKeys.length + chKeys.length;
       const totalKeySlots =
         ctKeys.length + gqKeys.length + nvKeys.length + guestNvKeys.length + orKeys.length +
         ehKeys.length + rwKeys.length + extraKeys + orcaKeys.length + ocKeys.length +
@@ -593,19 +748,20 @@ export default {
       return new Response(
         JSON.stringify({
           ok: true,
-          version: "v17.8",
+          version: "v20.0",
           tier,
           vip: isVip,
           total_key_slots: totalKeySlots,
+          clawlabs_synced_models: clawModels.length,
           cooling_vaults: coolingVaults,
-          guest_rate_limit: "30 istek/dk (sohbet) · 8 görsel/10dk",
+          guest_rate_limit: "30 istek/dk (sohbet) · 8 görsel/10dk · 15 sayfa/dk",
           vip_rate_limit: "Sınırsız (VIP kasa kilidi açık)",
           coding_stack: isVip
-            ? "Groq 120B -> 4x OR 550B -> Qwen 27B -> TokenReply (DSv4.1 + GLM 5.3/5.2) -> Gemini 3.6/3.5 -> Agnes/Naga/Kilo/xKiro/BF16"
-            : "Groq 120B -> Gemini 3.1/3.6 -> 2x Gemma 4 -> TokenReply (DSv4.1 + GLM 5.3) -> 4x OR 550B -> Agnes/Naga/Kilo/xKiro",
+            ? "Groq 120B -> 4x OR 550B -> Qwen 27B -> TokenReply (DSv4.1 + GLM 5.3/5.2) -> Gemini 3.6/3.5 -> Agnes/Naga/Kilo/xKiro/BF16 -> Cerebras/Mistral/ClawLabs -> Pollinations"
+            : "Groq 120B -> Gemini 3.1/3.6 -> 2x Gemma 4 -> TokenReply (DSv4.1 + GLM 5.3) -> 4x OR 550B -> Agnes/Naga/Kilo/xKiro -> Cerebras/Mistral/ClawLabs -> Pollinations",
           vaults: [
             { id: "cantrust", name: "CanTrust (Claude/DeepSeek)", keys: ctKeys.length, limit: "3x VIP (3D + 'opus/claude ile' + Ekip)", tier: "vip" },
-            { id: "openrouter", name: "OpenRouter (550B + Muse)", keys: orKeys.length, limit: `${orKeys.length * 50} ücretsiz istek/gün`, tier: "free" },
+            { id: "openrouter", name: "OpenRouter (550B + Muse + ClawLabs Auto)", keys: orKeys.length, limit: `${orKeys.length * 50} ücretsiz istek/gün`, tier: "free" },
             { id: "groq", name: "Groq (Qwen 27B + 120B + Whisper)", keys: gqKeys.length, limit: `~${(gqKeys.length * 14400).toLocaleString("en-US")} istek/gün (0.2s)`, tier: "free" },
             { id: "nvidia_vip", name: "NVIDIA NIM VIP (1T/550B/120B VL)", keys: nvKeys.length, limit: "VIP yüksek kota", tier: "vip" },
             { id: "nvidia_guest", name: "NVIDIA NIM Misafir (550B/1T)", keys: guestNvKeys.length, limit: "İzole ücretsiz kasa", tier: "free" },
@@ -618,7 +774,13 @@ export default {
             { id: "xkiro", name: "xKiro (Qwen 3.8 Max + Omni :free)", keys: xkiroKeys.length, limit: "500.000 ücretsiz token/gün", tier: "free" },
             { id: "tokenreply", name: "TokenReply (DSv4.1 + GLM 5.3/5.2 + Grok 4.20 + Nemotron)", keys: trKeys.length, limit: "$0 Discord-unlocked (6 canlı model)", tier: "free" },
             { id: "bf16", name: "BF16.ai (Uncensored 1M Yedek)", keys: bf16Keys.length, limit: "VIP yedek ($0.20 hediye kredi)", tier: "vip" },
-            { id: "extra", name: "Gemini + Z.AI + SambaNova + Uno + Bazaar", keys: extraKeys, limit: "5 ek ücretsiz yedek kasa", tier: "free" },
+            { id: "cerebras", name: "Cerebras WSE (Qwen 32B + Llama 70B)", keys: cbKeys.length, limit: "0 TL ~1M token/gün", tier: "free" },
+            { id: "mistral", name: "Mistral Experiment (Codestral + Small)", keys: msKeys.length, limit: "0 TL kartsız geliştirici katmanı", tier: "free" },
+            { id: "cohere", name: "Cohere Trial (Command A)", keys: chKeys.length, limit: "0 TL 1.000 istek/ay", tier: "free" },
+            { id: "pollinations", name: "Pollinations.ai (Zero-Key FLUX + OpenAI-Fast)", keys: 1, limit: "0 TL keysiz acil yedek", tier: "free" },
+            { id: "jina_reader", name: "Jina Reader (Web -> Markdown /v1/read-url)", keys: 1, limit: "0 TL keysiz canlı web okuyucu", tier: "free" },
+            { id: "clawlabs_sync", name: "ClawLabsAI Free Models Auto-Sync", keys: clawModels.length, limit: "6 saatlik canlı OpenRouter :free sıralama", tier: "free" },
+            { id: "extra", name: "Gemini + Z.AI + SambaNova + Uno + Bazaar", keys: gmKeys.length + zaiKeys.length + sbKeys.length + unoKeys.length + blKeys.length, limit: "5 ek ücretsiz yedek kasa", tier: "free" },
             { id: "orcarouter", name: "OrcaRouter (HY4 / DSv4.1 / GLM 5.3)", keys: orcaKeys.length, limit: "Ücretsiz dinamik yedek", tier: "free" },
             { id: "opencode", name: "OpenCode Zen (Standby)", keys: ocKeys.length, limit: "Yedek (şu an 429 kotası)", tier: "standby" },
           ],
@@ -627,25 +789,112 @@ export default {
       );
     }
 
+    // ClawLabsAI Live Free Models Feed Endpoint (0 TL, zero-key)
+    if (request.method === "GET" && url.pathname === "/v1/free-models") {
+      const force = url.searchParams.get("refresh") === "1";
+      const models = await getClawLabsFreeModels(request.url, force);
+      return new Response(
+        JSON.stringify({
+          ok: models.length > 0,
+          source: "ClawLabsAI/free-ai-models",
+          count: models.length,
+          models,
+        }),
+        { headers: { ...CORS_HEADERS, "Content-Type": "application/json", "X-Aegis-Tier": tier } }
+      );
+    }
+
+    // AGENT 9: ZERO-KEY WEB -> MARKDOWN READER (Jina Reader, 0 TL)
+    if (request.method === "POST" && url.pathname === "/v1/read-url") {
+      if (!isVip && !(await checkGuestRateLimit(request, 15, 60000, "readurl"))) {
+        return new Response(
+          JSON.stringify({ ok: false, tier: "guest", error: "Misafir sayfa okuma limiti aşıldı (dakikada 15 istek)." }),
+          { status: 429, headers: { ...CORS_HEADERS, "Content-Type": "application/json", "X-Aegis-Tier": "guest" } }
+        );
+      }
+      try {
+        const b = await request.json();
+        const rawUrl = String(b?.url || "").trim();
+        const maxChars = Math.min(Math.max(Number(b?.max_chars) || 12000, 500), 30000);
+        if (!/^https?:\/\//i.test(rawUrl)) {
+          return new Response(JSON.stringify({ ok: false, error: "Geçersiz URL (http:// veya https:// gerekli)." }), {
+            status: 400,
+            headers: { ...CORS_HEADERS, "Content-Type": "application/json", "X-Aegis-Tier": tier },
+          });
+        }
+        let parsed;
+        try {
+          parsed = new URL(rawUrl);
+        } catch {
+          return new Response(JSON.stringify({ ok: false, error: "URL ayrıştırılamadı." }), {
+            status: 400,
+            headers: { ...CORS_HEADERS, "Content-Type": "application/json", "X-Aegis-Tier": tier },
+          });
+        }
+        if (isPrivateOrLocalHost(parsed.hostname)) {
+          return new Response(JSON.stringify({ ok: false, error: "Yerel veya özel ağ adreslerine erişim engelli." }), {
+            status: 403,
+            headers: { ...CORS_HEADERS, "Content-Type": "application/json", "X-Aegis-Tier": tier },
+          });
+        }
+        const ctrl = new AbortController();
+        const tid = setTimeout(() => ctrl.abort(), 12000);
+        const jr = await fetch(`https://r.jina.ai/${parsed.toString()}`, {
+          headers: {
+            Accept: "text/markdown",
+            "User-Agent": "AEGIS-OS-Reader/20.0",
+          },
+          signal: ctrl.signal,
+        });
+        clearTimeout(tid);
+        if (!jr.ok) {
+          return new Response(JSON.stringify({ ok: false, error: `Jina Reader HTTP ${jr.status}` }), {
+            status: 502,
+            headers: { ...CORS_HEADERS, "Content-Type": "application/json", "X-Aegis-Tier": tier },
+          });
+        }
+        const text = (await jr.text()).slice(0, maxChars);
+        return new Response(
+          JSON.stringify({
+            ok: Boolean(text.trim()),
+            tier,
+            agent: "WEB_READER",
+            engine: "jina-reader",
+            url: parsed.toString(),
+            chars: text.length,
+            content: text,
+          }),
+          { headers: { ...CORS_HEADERS, "Content-Type": "application/json", "X-Aegis-Tier": tier } }
+        );
+      } catch (e) {
+        return new Response(JSON.stringify({ ok: false, error: String(e?.message || e) }), {
+          status: 500,
+          headers: { ...CORS_HEADERS, "Content-Type": "application/json", "X-Aegis-Tier": tier },
+        });
+      }
+    }
+
     // Health & Active Specialist Roster
     if (url.pathname === "/health" || request.method === "GET") {
       return new Response(
         JSON.stringify({
           ok: true,
-          service: "A.E.G.I.S. Super-Brain v17.8 (TokenReply Discord DSv4.1 + GLM 5.3/5.2 + xKiro + Kilo + Naga + Agnes + 3D Opus/Sonnet)",
+          service: "A.E.G.I.S. Super-Brain v20.0 (ClawLabs Auto-Sync + Jina Reader + Pollinations Zero-Key + Cerebras/Mistral/Cohere + TokenReply DSv4.1 + xKiro + Kilo + Naga + Agnes + 3D Opus/Sonnet)",
           vip_lock_enabled: Boolean(String(env.AEGIS_VIP_KEY || "").trim()),
           caller_tier: tier,
           agents: {
             CLAUDE_EXPLICIT: "3x claude-opus-5.5 -> 3x claude-sonnet-5.5 -> 3x gpt-6.1-sol (3D + İstekle)",
-            CODE_ARCHITECT: "groq-120b -> 4x or-nemotron-550b -> groq-qwen38-27b -> tr-deepseek-v4.1 + tr-glm-5.3/5.2 -> gemini-3.6/3.5 -> xkiro/kilo/naga/agnes -> bf16 (VIP)",
-            DEEP_ANALYST: "groq-120b -> 4x or-nemotron-550b -> tr-deepseek-v4.1 + tr-glm-5.3/5.2 -> gemini-3.6/3.5 -> xkiro/kilo/naga/agnes -> bf16 (VIP)",
-            VOID_STRIKER: "groq-120b -> rw-gemma4-26b-darksoul -> groq-qwen38-27b -> tr-dsv4.1/glm5.3 -> agnes/naga/kilo/xkiro -> bf16-qwen4",
-            FREE_CHAT: "groq-qwen38-27b -> rw-gemma4-26b -> samba-gemma-4-31b -> agnes -> naga -> kilo -> tr-dsv4.1/glm5.3 -> xkiro -> bf16 (VIP)",
-            FAST_CONVERSATIONALIST: "groq-120b (0.5s) -> gemini-3.1 (0.7s) -> gemini-3.6 -> 2x samba -> tr-deepseek-v4.1 + tr-glm-5.3 -> agnes -> naga -> kilo -> xkiro",
-            GUEST_FREE_POOL: "groq-120b -> gemini-3.1/3.6 -> 2x samba -> tr-deepseek-v4.1 + tr-glm-5.3 -> 4x or-550b -> agnes -> naga -> kilo -> xkiro -> cf-llama-70b",
+            CODE_ARCHITECT: "groq-120b -> 4x or-nemotron-550b -> groq-qwen38-27b -> tr-deepseek-v4.1 + tr-glm-5.3/5.2 -> gemini-3.6/3.5 -> xkiro/kilo/naga/agnes -> cerebras/mistral -> clawlabs -> pollinations",
+            DEEP_ANALYST: "groq-120b -> 4x or-nemotron-550b -> tr-deepseek-v4.1 + tr-glm-5.3/5.2 -> gemini-3.6/3.5 -> xkiro/kilo/naga/agnes -> cerebras/mistral -> clawlabs -> pollinations",
+            VOID_STRIKER: "groq-120b -> rw-gemma4-26b-darksoul -> groq-qwen38-27b -> tr-dsv4.1/glm5.3 -> agnes/naga/kilo/xkiro -> bf16-qwen4 -> clawlabs",
+            FREE_CHAT: "groq-qwen38-27b -> rw-gemma4-26b -> samba-gemma-4-31b -> agnes -> naga -> kilo -> tr-dsv4.1/glm5.3 -> xkiro -> bf16 (VIP) -> clawlabs",
+            FAST_CONVERSATIONALIST: "groq-120b (0.5s) -> gemini-3.1 (0.7s) -> gemini-3.6 -> 2x samba -> tr-deepseek-v4.1 + tr-glm-5.3 -> agnes -> naga -> kilo -> xkiro -> cerebras/mistral",
+            GUEST_FREE_POOL: "groq-120b -> gemini-3.1/3.6 -> 2x samba -> tr-deepseek-v4.1 + tr-glm-5.3 -> 4x or-550b -> agnes -> naga -> kilo -> xkiro -> clawlabs -> cf-llama-70b -> pollinations",
             VISION_COPILOT: "nvidia/nemotron-3.5-super-vl-120b-a12b (VIP)",
             LIVE_RESEARCHER: "tavily-ai-search (VIP)",
-            IMAGE_STUDIO: "cf-flux-1-schnell + cf-lucid-origin + agnes-image-2.5-flash + cf-sdxl-base",
+            WEB_READER: "jina-reader (0 TL zero-key /v1/read-url)",
+            FREE_DISCOVERY: "ClawLabsAI/free-ai-models (/v1/free-models)",
+            IMAGE_STUDIO: "cf-flux-1-schnell + cf-lucid-origin + agnes-image-2.5-flash + cf-sdxl-base + pollinations-flux",
             AUDIO_SCRIBE: "groq/whisper-large-v3-turbo",
           },
           providers: {
@@ -669,6 +918,12 @@ export default {
             kilo_keys: splitKeys(env.KILO_API_KEY).length,
             xkiro_keys: splitKeys(env.XKIRO_API_KEY).length,
             tokenreply_keys: splitKeys(env.TOKENREPLY_API_KEY).length,
+            cerebras_keys: splitKeys(env.CEREBRAS_API_KEY).length,
+            mistral_keys: splitKeys(env.MISTRAL_API_KEY).length,
+            cohere_keys: splitKeys(env.COHERE_API_KEY).length,
+            pollinations_zero_key: true,
+            jina_reader_zero_key: true,
+            clawlabs_auto_sync: true,
             sync_kv: Boolean(env.SYNC_KV),
             cloudflare_workers_ai: Boolean(env.AI),
             tavily_search: Boolean(env.TAVILY_API_KEY),
@@ -818,14 +1073,44 @@ export default {
           }
         };
 
+        const tryPollinationsImage = async () => {
+          const ctrl = new AbortController();
+          const tid = setTimeout(() => ctrl.abort(), 16000);
+          try {
+            const imgUrl = `https://image.pollinations.ai/prompt/${encodeURIComponent(prompt)}?width=1024&height=1024&model=flux&nologo=true`;
+            const res = await fetch(imgUrl, {
+              headers: { "User-Agent": "Mozilla/5.0 (compatible; AEGIS-OS/v20)" },
+              signal: ctrl.signal,
+            });
+            clearTimeout(tid);
+            if (!res.ok) {
+              tried.push("pollinations-flux:" + res.status);
+              return null;
+            }
+            const buf = await res.arrayBuffer();
+            const bytes = new Uint8Array(buf);
+            if (bytes.length < 500) {
+              tried.push("pollinations-flux:empty");
+              return null;
+            }
+            return { engine: "pollinations-flux", image: `data:image/jpeg;base64,${bytesToBase64(bytes)}` };
+          } catch (e) {
+            clearTimeout(tid);
+            tried.push("pollinations-flux:" + String(e?.message || e).slice(0, 60));
+            return null;
+          }
+        };
+
         const chain =
           enginePref === "agnes"
-            ? [tryAgnesImage, tryCfFlux, tryCfLucid, tryCfSdxl]
+            ? [tryAgnesImage, tryCfFlux, tryCfLucid, tryCfSdxl, tryPollinationsImage]
             : enginePref === "lucid"
-            ? [tryCfLucid, tryCfFlux, tryAgnesImage, tryCfSdxl]
+            ? [tryCfLucid, tryCfFlux, tryAgnesImage, tryCfSdxl, tryPollinationsImage]
             : enginePref === "sdxl"
-            ? [tryCfSdxl, tryCfFlux, tryCfLucid, tryAgnesImage]
-            : [tryCfFlux, tryCfLucid, tryAgnesImage, tryCfSdxl];
+            ? [tryCfSdxl, tryCfFlux, tryCfLucid, tryAgnesImage, tryPollinationsImage]
+            : enginePref === "pollinations"
+            ? [tryPollinationsImage, tryCfFlux, tryCfLucid, tryAgnesImage, tryCfSdxl]
+            : [tryCfFlux, tryCfLucid, tryAgnesImage, tryCfSdxl, tryPollinationsImage];
 
         for (const fn of chain) {
           const hit = await fn();
@@ -836,7 +1121,7 @@ export default {
             );
           }
         }
-        return new Response(JSON.stringify({ ok: false, error: "All 4 free image engines busy", engines_tried: tried }), {
+        return new Response(JSON.stringify({ ok: false, error: "All 5 free image engines busy", engines_tried: tried }), {
           status: 502,
           headers: { ...CORS_HEADERS, "Content-Type": "application/json", "X-Aegis-Tier": tier },
         });
@@ -1092,7 +1377,8 @@ export default {
             );
           }
         }
-        const roster = buildAgentRoster(role, env, isVip);
+        const dynamicClawModels = await getClawLabsFreeModels(request.url);
+        const roster = buildAgentRoster(role, env, isVip, dynamicClawModels);
 
         if (wantStream) {
           for (const ag of roster) {
@@ -1187,6 +1473,29 @@ export default {
                 "Content-Type": "application/json",
                 "X-Aegis-Agent": role,
                 "X-Aegis-Engine": cfFallback.engine,
+                "X-Aegis-Tier": tier,
+              },
+            }
+          );
+        }
+
+        // 11th Vault: Pollinations.ai zero-key emergency text fallback (0 TL)
+        const polFallback = await callPollinationsTextFallback(guardedMessages, temp, maxTokens);
+        if (polFallback) {
+          return new Response(
+            JSON.stringify({
+              ok: true,
+              tier,
+              agent: role,
+              engine: polFallback.engine,
+              choices: [{ message: { role: "assistant", content: polFallback.reply } }],
+            }),
+            {
+              headers: {
+                ...CORS_HEADERS,
+                "Content-Type": "application/json",
+                "X-Aegis-Agent": role,
+                "X-Aegis-Engine": polFallback.engine,
                 "X-Aegis-Tier": tier,
               },
             }
