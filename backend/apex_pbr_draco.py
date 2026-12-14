@@ -162,6 +162,12 @@ def optimize_glb_with_blender(
     l0_s = str(lod0).replace("\\", "\\\\")
     l1_s = str(lod1).replace("\\", "\\\\")
     l2_s = str(lod2).replace("\\", "\\\\")
+    try:
+        from apex_multimodel_3d import ensure_studio_hdri
+        hdri_p = ensure_studio_hdri()
+    except Exception:
+        hdri_p = None
+    hdri_s = str(hdri_p).replace("\\", "\\\\") if hdri_p else ""
 
     blender_code = f'''import bpy, json, math
 from mathutils import Vector
@@ -227,17 +233,30 @@ if {str(bool(render_quad))}:
     sc = bpy.context.scene
     wd = bpy.data.worlds.new("DracoStudio"); sc.world = wd
     wd.use_nodes = True
-    bg = wd.node_tree.nodes.get("Background")
-    if bg:
-        bg.inputs["Color"].default_value = (0.03, 0.05, 0.09, 1.0)
-        bg.inputs["Strength"].default_value = 1.6
+    nt = wd.node_tree; nt.nodes.clear()
+    out_n = nt.nodes.new("ShaderNodeOutputWorld")
+    bg_n = nt.nodes.new("ShaderNodeBackground")
+    if "{hdri_s}":
+        env_n = nt.nodes.new("ShaderNodeTexEnvironment")
+        env_n.image = bpy.data.images.load("{hdri_s}")
+        bg_n.inputs["Strength"].default_value = 1.35
+        nt.links.new(env_n.outputs["Color"], bg_n.inputs["Color"])
+    else:
+        bg_n.inputs["Color"].default_value = (0.03, 0.05, 0.09, 1.0)
+        bg_n.inputs["Strength"].default_value = 1.6
+    nt.links.new(bg_n.outputs["Background"], out_n.inputs["Surface"])
     for lname, offset, eng in (("Key", (-1.5,-1.5,1.6), 700), ("Rim", (1.6,1.4,1.2), 500)):
         ld = bpy.data.lights.new(lname, type="AREA"); ld.energy = eng; ld.size = max_dim * 0.9
         lo = bpy.data.objects.new(lname, ld); sc.collection.objects.link(lo)
         lo.location = center + Vector((offset[0]*max_dim, offset[1]*max_dim, offset[2]*max_dim))
         lo.rotation_euler = (center - lo.location).to_track_quat("-Z", "Y").to_euler()
-    sc.render.engine = "CYCLES"; sc.cycles.device = "CPU"; sc.cycles.samples = 12
+    sc.render.engine = "CYCLES"; sc.cycles.device = "CPU"; sc.cycles.samples = 16
     if hasattr(sc.cycles, "use_denoising"): sc.cycles.use_denoising = True
+    try:
+        sc.view_settings.view_transform = "AgX"
+        sc.view_settings.look = "AgX - Medium High Contrast"
+    except Exception:
+        sc.view_settings.view_transform = "Filmic"
     sc.render.resolution_x = 512; sc.render.resolution_y = 512; sc.render.image_settings.file_format = "PNG"
     cd = bpy.data.cameras.new("QCam"); co = bpy.data.objects.new("QCam", cd); sc.collection.objects.link(co); sc.camera = co
     views = [

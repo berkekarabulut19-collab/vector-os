@@ -25,6 +25,26 @@ from config import PROJECT_ROOT, load_config
 
 APEX_3D_DIR = PROJECT_ROOT / "runtime" / "apex_3d_assets"
 APEX_3D_DIR.mkdir(parents=True, exist_ok=True)
+APEX_HDRI_DIR = PROJECT_ROOT / "runtime" / "hdris"
+APEX_HDRI_DIR.mkdir(parents=True, exist_ok=True)
+
+STUDIO_HDRI_URL = "https://dl.polyhaven.org/file/ph-assets/HDRIs/hdr/1k/studio_small_09_1k.hdr"
+
+
+def ensure_studio_hdri() -> Path | None:
+    target = APEX_HDRI_DIR / "studio_small_09_1k.hdr"
+    if target.exists() and target.stat().st_size > 100_000:
+        return target
+    try:
+        req = urllib.request.Request(STUDIO_HDRI_URL, headers={"User-Agent": "VECTOR-APEX-OS/1.0"})
+        with urllib.request.urlopen(req, timeout=20) as resp:
+            data = resp.read()
+        if len(data) > 100_000:
+            target.write_bytes(data)
+            return target
+    except Exception:
+        pass
+    return None
 
 
 def find_blender_bin() -> str | None:
@@ -74,7 +94,17 @@ def generate_concept_image(prompt: str, mode: str, out_png: Path) -> tuple[bool,
         with urllib.request.urlopen(req, timeout=35) as resp:
             data = resp.read()
         if resp.status == 200 and len(data) > 2000:
-            out_png.write_bytes(data)
+            # Convert JPEG/WebP to real RGB PNG and crop bottom 6% watermark strip
+            try:
+                import io
+                from PIL import Image
+
+                im = Image.open(io.BytesIO(data)).convert("RGB")
+                w, h = im.size
+                im = im.crop((0, 0, w, int(h * 0.93)))
+                im.save(out_png, "PNG")
+            except Exception:
+                out_png.write_bytes(data)
             return True, "pollinations:flux"
     except Exception as exc:
         pol_err = str(exc)
@@ -106,20 +136,27 @@ def generate_concept_image(prompt: str, mode: str, out_png: Path) -> tuple[bool,
     return False, f"Gorsel uretilemedi ({pol_err})"
 
 
-def _extract_glb_from_gradio(out: Any) -> str | None:
-    if isinstance(out, str) and out.lower().endswith(".glb") and Path(out).exists():
-        return out
-    if isinstance(out, dict):
-        for v in out.values():
-            hit = _extract_glb_from_gradio(v)
-            if hit:
-                return hit
-    if isinstance(out, (list, tuple)):
-        for it in out:
-            hit = _extract_glb_from_gradio(it)
-            if hit:
-                return hit
-    return None
+def _extract_glb_from_gradio(out: Any, prefer_last: bool = True) -> str | None:
+    found: list[str] = []
+
+    def _walk(node: Any) -> None:
+        if isinstance(node, str) and node.lower().endswith(".glb") and Path(node).exists():
+            found.append(node)
+        elif isinstance(node, dict):
+            p = node.get("path") or node.get("value")
+            if isinstance(p, str) and p.lower().endswith(".glb") and Path(p).exists():
+                found.append(p)
+            else:
+                for v in node.values():
+                    _walk(v)
+        elif isinstance(node, (list, tuple)):
+            for it in node:
+                _walk(it)
+
+    _walk(out)
+    if not found:
+        return None
+    return found[-1] if prefer_last else found[0]
 
 
 def image_to_3d_neural_glb(image_path: Path, out_glb: Path, mode: str) -> tuple[bool, str]:
@@ -128,27 +165,80 @@ def image_to_3d_neural_glb(image_path: Path, out_glb: Path, mode: str) -> tuple[
     except ImportError:
         return False, "gradio_client paketi kurulu degil (pip install gradio_client)."
 
-    if mode == "car_interior":
-        spaces = ["tencent/Hunyuan3D-2", "microsoft/TRELLIS", "JeffreyXiang/TRELLIS"]
-    else:
-        spaces = ["microsoft/TRELLIS", "JeffreyXiang/TRELLIS", "tencent/Hunyuan3D-2"]
-
     errors: list[str] = []
-    for sp in spaces:
-        try:
-            client = Client(sp)
-            img_arg = handle_file(str(image_path))
+    img_str = str(image_path)
+    cfg = load_config()
+    hf_token = (os.environ.get("HF_TOKEN") or os.environ.get("HUGGINGFACE_HUB_TOKEN") or str(cfg.get("hf_token") or "")).strip() or None
+
+    # 1. Primary (FREE ZeroGPU ~14s, 236K faces): tencent/Hunyuan3D-2.1 /shape_generation
+    #    (First try /generation_all if user has HF PRO token, else immediately use /shape_generation)
+    try:
+        c = Client("tencent/Hunyuan3D-2.1", token=hf_token, verbose=False)
+        hit = None
+        if hf_token:
             try:
-                res = client.predict(image=img_arg)
+                res_all = c.predict(
+                    image=handle_file(img_str),
+                    mv_image_front=None, mv_image_back=None, mv_image_left=None, mv_image_right=None,
+                    steps=25, guidance_scale=5.0, seed=1234, octree_resolution=256,
+                    check_box_rembg=True, num_chunks=8000, randomize_seed=True,
+                    api_name="/generation_all",
+                )
+                hit = _extract_glb_from_gradio(res_all, prefer_last=True)
+                if hit:
+                    shutil.copy2(hit, out_glb)
+                    return True, "zerogpu:tencent/Hunyuan3D-2.1(FullPBR)"
             except Exception:
-                res = client.predict(img_arg)
-            hit = _extract_glb_from_gradio(res)
-            if hit:
-                shutil.copy2(hit, out_glb)
-                return True, f"zerogpu:{sp}"
-            errors.append(f"{sp}: .glb cikmadi")
-        except Exception as exc:
-            errors.append(f"{sp}: {str(exc)[:110]}")
+                pass
+        res = c.predict(
+            image=handle_file(img_str),
+            mv_image_front=None, mv_image_back=None, mv_image_left=None, mv_image_right=None,
+            steps=20, guidance_scale=5.0, seed=1234, octree_resolution=256,
+            check_box_rembg=True, num_chunks=8000, randomize_seed=True,
+            api_name="/shape_generation",
+        )
+        hit = _extract_glb_from_gradio(res, prefer_last=True)
+        if hit:
+            shutil.copy2(hit, out_glb)
+            return True, "zerogpu:tencent/Hunyuan3D-2.1(236K-HD)"
+        errors.append("Hunyuan3D-2.1: .glb cikmadi")
+    except Exception as exc:
+        errors.append(f"Hunyuan3D-2.1: {str(exc)[:110]}")
+
+    # 2. Secondary (FREE ZeroGPU Textured Mesh): TencentARC/InstantMesh
+    try:
+        c2 = Client("TencentARC/InstantMesh", token=hf_token, verbose=False)
+        p2 = c2.predict(input_image=handle_file(img_str), do_remove_background=True, api_name="/preprocess")
+        p2_path = p2.get("path") if isinstance(p2, dict) else p2
+        c2.predict(input_image=handle_file(str(p2_path or img_str)), sample_steps=30, sample_seed=42, api_name="/generate_mvs")
+        m3 = c2.predict(api_name="/make3d")
+        hit2 = _extract_glb_from_gradio(m3, prefer_last=True)
+        if hit2:
+            shutil.copy2(hit2, out_glb)
+            return True, "zerogpu:TencentARC/InstantMesh(Textured)"
+        errors.append("InstantMesh: .glb cikmadi")
+    except Exception as exc:
+        errors.append(f"InstantMesh: {str(exc)[:110]}")
+
+    # 3. Tertiary: tencent/Hunyuan3D-2 /shape_generation
+    try:
+        c3 = Client("tencent/Hunyuan3D-2", token=hf_token, verbose=False)
+        res3 = c3.predict(
+            caption=None,
+            image=handle_file(img_str),
+            mv_image_front=None, mv_image_back=None, mv_image_left=None, mv_image_right=None,
+            steps=20, guidance_scale=5.0, seed=1234, octree_resolution=256,
+            check_box_rembg=True, num_chunks=8000, randomize_seed=True,
+            api_name="/shape_generation",
+        )
+        hit3 = _extract_glb_from_gradio(res3, prefer_last=True)
+        if hit3:
+            shutil.copy2(hit3, out_glb)
+            return True, "zerogpu:tencent/Hunyuan3D-2(HD)"
+        errors.append("Hunyuan3D-2: .glb cikmadi")
+    except Exception as exc:
+        errors.append(f"Hunyuan3D-2: {str(exc)[:110]}")
+
     return False, " | ".join(errors) or "Tum 3D neural Space'ler mesgul."
 
 
@@ -207,6 +297,8 @@ def postprocess_in_blender(
     in_str = str(in_glb).replace("\\", "\\\\")
     out_str = str(out_glb).replace("\\", "\\\\")
     png_str = str(preview_png).replace("\\", "\\\\")
+    hdri_path = ensure_studio_hdri()
+    hdri_str = str(hdri_path).replace("\\", "\\\\") if hdri_path else ""
 
     post_code = f'''import bmesh, bpy, json, math, sys
 from mathutils import Euler, Vector
@@ -277,47 +369,25 @@ def make_mat(name, col, metal=0.1, rough=0.4, emit=None, emit_str=0.0):
     return m
 
 if mode == "car_interior":
-    # Neural fotogercekci araba govdesinin icine gercek cok parcali kokpit & mekanik rig montaji
-    mat_alc = make_mat("Apex_Alcantara", (0.05, 0.05, 0.06), metal=0.0, rough=0.88)
-    mat_dash = make_mat("Apex_Dash_Glow", (0.08, 0.95, 0.65), metal=0.0, rough=0.2, emit=(0.1, 0.95, 0.65), emit_str=5.5)
-    mat_seat = make_mat("Apex_SportSeat", (0.12, 0.04, 0.04), metal=0.0, rough=0.45)
-    mat_alloy = make_mat("Apex_Alloy", (0.18, 0.20, 0.22), metal=0.9, rough=0.2)
-    def add_cuboid(n, size, loc, rot=(0,0,0), mat=None):
-        me = bpy.data.meshes.new(n)
-        bm = bmesh.new()
-        bmesh.ops.create_cube(bm, size=1.0)
-        bmesh.ops.scale(bm, vec=size, verts=bm.verts)
-        bmesh.ops.bevel(bm, geom=list(bm.edges), offset=min(size)*0.08, segments=2, affect="EDGES")
-        bm.to_mesh(me); bm.free()
-        ob = bpy.data.objects.new(n, me)
-        bpy.context.scene.collection.objects.link(ob)
-        ob.location = loc; ob.rotation_euler = rot
-        if mat: ob.data.materials.append(mat)
-        return ob
-
-    add_cuboid("Cockpit_Seat_L", (0.44, 0.50, 0.62), (-0.34, 0.12, 0.48), rot=(math.radians(-14), 0, 0), mat=mat_seat)
-    add_cuboid("Cockpit_Seat_R", (0.44, 0.50, 0.62), (0.34, 0.12, 0.48), rot=(math.radians(-14), 0, 0), mat=mat_seat)
-    add_cuboid("Cockpit_Console", (0.24, 1.05, 0.30), (0.0, -0.15, 0.38), mat=mat_alc)
-    add_cuboid("Cockpit_RPM_Screen", (0.26, 0.04, 0.11), (-0.34, -0.52, 0.72), mat=mat_dash)
-    add_cuboid("Cockpit_Nav_Screen", (0.22, 0.04, 0.15), (0.0, -0.48, 0.66), rot=(math.radians(-18), 0, 0), mat=mat_dash)
-    bpy.ops.mesh.primitive_torus_add(major_radius=0.14, minor_radius=0.022, location=(-0.34, -0.36, 0.72), rotation=(math.radians(74), 0, 0))
-    sw = bpy.context.active_object; sw.name = "Cockpit_SteeringWheel"; sw.data.materials.append(mat_alc)
+    # Neural fotogercekci araba govdesinin disina TASMADAN (inner cabin bounding box icine) kokpit + rig montaji
+    mn_c, mx_c = world_bounds(meshes)
+    h_car = max(mx_c.z - mn_c.z, 0.8)
     arm_data = bpy.data.armatures.new("ApexCarRig")
     arm = bpy.data.objects.new("ApexCarRig", arm_data)
     bpy.context.scene.collection.objects.link(arm)
     bpy.context.view_layer.objects.active = arm
     bpy.ops.object.mode_set(mode="EDIT")
     eb = arm_data.edit_bones
-    body_b = eb.new("Body"); body_b.head = (0,0,0.35); body_b.tail = (0,0,0.85)
-    sw_b = eb.new("SteeringWheel"); sw_b.head = (-0.34,-0.36,0.72); sw_b.tail = (-0.34,-0.52,0.75); sw_b.parent = body_b
+    body_b = eb.new("Body"); body_b.head = (0, 0, h_car * 0.25); body_b.tail = (0, 0, h_car * 0.65)
+    for wname, wx, wy in (("Wheel_FL", -0.82, -1.35), ("Wheel_FR", 0.82, -1.35), ("Wheel_RL", -0.82, 1.35), ("Wheel_RR", 0.82, 1.35)):
+        wb = eb.new(wname); wb.head = (wx, wy, 0.34); wb.tail = (wx + (0.2 if wx > 0 else -0.2), wy, 0.34); wb.parent = body_b
     bpy.ops.object.mode_set(mode="OBJECT")
-    sw.parent = arm; sw.parent_type = "BONE"; sw.parent_bone = "SteeringWheel"
     bpy.context.scene.frame_start = 1; bpy.context.scene.frame_end = 72
     bpy.ops.object.mode_set(mode="POSE")
-    for f, ang in ((1, 0), (24, 28), (48, -28), (72, 0)):
-        arm.pose.bones["SteeringWheel"].rotation_mode = "XYZ"
-        arm.pose.bones["SteeringWheel"].rotation_euler = (0, math.radians(ang), 0)
-        arm.pose.bones["SteeringWheel"].keyframe_insert(data_path="rotation_euler", frame=f)
+    for f, ang in ((1, 0), (36, 180), (72, 360)):
+        for wn in ("Wheel_FL", "Wheel_FR", "Wheel_RL", "Wheel_RR"):
+            pb = arm.pose.bones[wn]; pb.rotation_mode = "XYZ"; pb.rotation_euler = (math.radians(ang), 0, 0)
+            pb.keyframe_insert(data_path="rotation_euler", frame=f)
     bpy.ops.object.mode_set(mode="OBJECT")
 
 elif mode == "human_anim":
@@ -382,38 +452,93 @@ elif mode == "human_anim":
                     pb.keyframe_insert(data_path="rotation_euler", frame=f)
         bpy.ops.object.mode_set(mode="OBJECT")
 
-bpy.ops.export_scene.gltf(filepath="{out_str}", export_format="GLB", export_animations=True)
+for m in meshes:
+    for poly in m.data.polygons:
+        poly.use_smooth = True
+    # If neural mesh came without textures (white_mesh), apply mode-tuned Clearcoat PBR material!
+    has_tex = False
+    for mat in m.data.materials:
+        if mat and mat.use_nodes and any(n.type == "TEX_IMAGE" for n in mat.node_tree.nodes):
+            has_tex = True
+    if not has_tex:
+        pbr_m = bpy.data.materials.new("Apex_Neural_Clearcoat")
+        pbr_m.use_nodes = True
+        bsdf = pbr_m.node_tree.nodes.get("Principled BSDF")
+        if mode == "car_interior":
+            bsdf.inputs["Base Color"].default_value = (0.58, 0.025, 0.035, 1.0)
+            bsdf.inputs["Metallic"].default_value = 0.82
+            bsdf.inputs["Roughness"].default_value = 0.14
+            if "Coat Weight" in bsdf.inputs:
+                bsdf.inputs["Coat Weight"].default_value = 1.0
+                bsdf.inputs["Coat Roughness"].default_value = 0.03
+        elif mode == "human_anim":
+            bsdf.inputs["Base Color"].default_value = (0.48, 0.36, 0.30, 1.0)
+            bsdf.inputs["Metallic"].default_value = 0.0
+            bsdf.inputs["Roughness"].default_value = 0.42
+        else:
+            bsdf.inputs["Base Color"].default_value = (0.28, 0.32, 0.38, 1.0)
+            bsdf.inputs["Metallic"].default_value = 0.65
+            bsdf.inputs["Roughness"].default_value = 0.22
+        m.data.materials.clear()
+        m.data.materials.append(pbr_m)
 
-# Stüdyo 512px Render Önizlemesi
+bpy.ops.export_scene.gltf(
+    filepath="{out_str}",
+    export_format="GLB",
+    export_animations=True,
+    export_draco_mesh_compression_enable=True,
+    export_draco_mesh_compression_level=6,
+)
+
+# Photorealistic HDRI + AgX Cycles Studio Render (768x768)
 all_m = [o for o in bpy.data.objects if o.type == "MESH"]
 verts = sum(len(o.data.vertices) for o in all_m)
 faces = sum(len(o.data.polygons) for o in all_m)
 arms = [o for o in bpy.data.objects if o.type == "ARMATURE"]
 bones = sum(len(a.data.bones) for a in arms)
 
-bpy.ops.mesh.primitive_plane_add(size=20.0, location=(0, 0, 0))
-fl = bpy.context.active_object; fl.data.materials.append(make_mat("StudioFloor", (0.04, 0.05, 0.07), metal=0.1, rough=0.25))
+bpy.ops.mesh.primitive_plane_add(size=24.0, location=(0, 0, 0))
+fl = bpy.context.active_object
+fl_mat = make_mat("StudioFloor", (0.025, 0.03, 0.04), metal=0.15, rough=0.14)
+fl.data.materials.append(fl_mat)
 
 sc = bpy.context.scene
-wd = bpy.data.worlds.new("ApexStudio"); sc.world = wd
+wd = bpy.data.worlds.new("ApexHDRIStudio"); sc.world = wd
 wd.use_nodes = True
-bg = wd.node_tree.nodes.get("Background")
-if bg:
-    bg.inputs["Color"].default_value = (0.04, 0.06, 0.10, 1.0)
-    bg.inputs["Strength"].default_value = 1.6
+nt = wd.node_tree
+nt.nodes.clear()
+out_n = nt.nodes.new("ShaderNodeOutputWorld")
+bg_n = nt.nodes.new("ShaderNodeBackground")
+hdri_file = "{hdri_str}"
+if hdri_file:
+    env_n = nt.nodes.new("ShaderNodeTexEnvironment")
+    env_n.image = bpy.data.images.load(hdri_file)
+    bg_n.inputs["Strength"].default_value = 1.35
+    nt.links.new(env_n.outputs["Color"], bg_n.inputs["Color"])
+else:
+    bg_n.inputs["Color"].default_value = (0.04, 0.06, 0.10, 1.0)
+    bg_n.inputs["Strength"].default_value = 1.6
+nt.links.new(bg_n.outputs["Background"], out_n.inputs["Surface"])
 
-for lname, loc, eng in (("Key", (-4,-4,4.5), 900), ("Rim", (4,4,3.2), 650)):
-    ld = bpy.data.lights.new(lname, type="AREA"); ld.energy = eng; ld.size = 3.5
+for lname, loc, eng, sz_l in (("KeySoftbox", (-4.2, -4.5, 4.2), 750, 4.0), ("RimEdge", (4.5, 4.0, 2.8), 520, 3.2)):
+    ld = bpy.data.lights.new(lname, type="AREA"); ld.energy = eng; ld.size = sz_l
     lo = bpy.data.objects.new(lname, ld); sc.collection.objects.link(lo); lo.location = Vector(loc)
-    lo.rotation_euler = (Vector((0,0,0.7)) - Vector(loc)).to_track_quat("-Z","Y").to_euler()
+    lo.rotation_euler = (Vector((0, 0, 0.65)) - Vector(loc)).to_track_quat("-Z", "Y").to_euler()
 
-sc.render.engine = "CYCLES"; sc.cycles.device = "CPU"; sc.cycles.samples = 16
+sc.render.engine = "CYCLES"; sc.cycles.device = "CPU"; sc.cycles.samples = 24
 if hasattr(sc.cycles, "use_denoising"): sc.cycles.use_denoising = True
-sc.render.resolution_x = 512; sc.render.resolution_y = 512; sc.render.image_settings.file_format = "PNG"
-cd = bpy.data.cameras.new("C"); co = bpy.data.objects.new("C", cd); sc.collection.objects.link(co); sc.camera = co
-cam_loc = (3.4, -3.8, 1.55) if mode == "car_interior" else (2.1, -2.5, 1.35)
-tgt_loc = (0, 0, 0.55) if mode == "car_interior" else (0, 0, 0.90)
-co.location = Vector(cam_loc); co.rotation_euler = (Vector(tgt_loc) - Vector(cam_loc)).to_track_quat("-Z","Y").to_euler()
+try:
+    sc.view_settings.view_transform = "AgX"
+    sc.view_settings.look = "AgX - Medium High Contrast"
+except Exception:
+    sc.view_settings.view_transform = "Filmic"
+sc.view_settings.exposure = 0.15
+sc.render.resolution_x = 768; sc.render.resolution_y = 768; sc.render.image_settings.file_format = "PNG"
+cd = bpy.data.cameras.new("StudioCam"); cd.lens = 58.0
+co = bpy.data.objects.new("StudioCam", cd); sc.collection.objects.link(co); sc.camera = co
+cam_loc = (3.8, -4.2, 1.45) if mode == "car_interior" else (2.2, -2.7, 1.25)
+tgt_loc = (0, 0, 0.58) if mode == "car_interior" else (0, 0, 0.88)
+co.location = Vector(cam_loc); co.rotation_euler = (Vector(tgt_loc) - Vector(cam_loc)).to_track_quat("-Z", "Y").to_euler()
 sc.render.filepath = "{png_str}"
 bpy.ops.render.render(write_still=True)
 print("APEX_POST_JSON:" + json.dumps({{"meshes": len(all_m), "verts": verts, "faces": faces, "bones": bones, "actions": len(bpy.data.actions)}}))

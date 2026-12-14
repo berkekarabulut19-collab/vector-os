@@ -307,11 +307,24 @@ def _run_job_thread(
 
         # Phase 3: Persistent Multi-Round Code Forge + Validation + Auto-Checkpoint
         checklist_txt = "\n".join(f"- {c}" for c in preset["checklist"])
+        extra_glb_hint = ""
+        if asset_manifest and asset_manifest.get("draco", {}).get("ok"):
+            lod0_name = Path(asset_manifest["draco"]["lod0_path"]).name
+            extra_glb_hint = (
+                f" Uretilmis gercek Neural 3D Draco GLB dosyasini (`./assets/{lod0_name}`) "
+                "GLTFLoader + DRACOLoader ile sahneye ana model olarak yukle!"
+            )
         sys_msg = (
-            "Sen VECTOR-APEX OMNI bas 3D oyun & shader mimarisin. "
-            "Tek dosya `index.html` icinde Three.js r168+ (jsDelivr ES module importmap), PBR clearcoat/roughness materyaller, "
-            "dinamik isik/golge, akici fizik/kontroller, coklu kamera, prosedurel Web Audio ses ve temiz HUD ile "
-            "eksiksiz, sifir TODO, hemen calisan tarayici oyunu yaz. Sadece tek bir ```html kod blogu dondur."
+            "Sen VECTOR-APEX OMNI bas fotogercekci 3D oyun & shader mimarisin. "
+            "Asla duz kutu/kure (Lego/Roblox gorunumu) kullanma! "
+            "Tek dosya `index.html` icinde Three.js r168+ (`three` + `three/addons/` jsDelivr ES module importmap), "
+            "gercek 1K PolyHaven HDRI (`RGBELoader` + `PMREMGenerator`, ornek: `https://dl.polyhaven.org/file/ph-assets/HDRIs/hdr/1k/kloofendal_48d_partly_cloudy_puresky_1k.hdr`), "
+            "gercek 1K PolyHaven PBR dokulari (`asphalt_02`, `rock_face_03`), "
+            "`EffectComposer` + `RenderPass` + `UnrealBloomPass` + `OutputPass` + `ACESFilmicToneMapping`, "
+            "`MeshPhysicalMaterial` clearcoat/IOR/envMapIntensity, dinamik golge, coklu kamera (1. sahis kokpit dahil), "
+            "prosedurel Web Audio ses ve temiz HUD ile eksiksiz, sifir TODO, hemen calisan fotogercekci oyun yaz."
+            + extra_glb_hint
+            + " Sadece tek bir ```html kod blogu dondur."
         )
 
         best_code = ""
