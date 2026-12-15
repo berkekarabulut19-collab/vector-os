@@ -3203,13 +3203,13 @@ export async function listLocalOllamaModels() {
   }
 }
 
-export const UNIFIED_MODEL_ID = "vector-apex-max";
+export const UNIFIED_MODEL_ID = "apex";
 
 export function getUnifiedGatewayConfig() {
   return {
     baseUrl: `${getSuperBrainBaseUrl()}/v1`,
     model: UNIFIED_MODEL_ID,
-    aliases: ["vector-apex-max", "vector-apex", "vector-apex-3d", "vector-apex-code", "vector-apex-omni", "vector-apex-fast", "vector-apex-free"],
+    aliases: ["apex", "vector-apex-max", "vector-apex-code", "vector-apex-3d", "vector-apex-fast", "vector-apex-free"],
   };
 }
 
@@ -3217,11 +3217,7 @@ const SELECTED_MODEL_STORAGE = "vector_apex_selected_model";
 const DEEP_THINK_STORAGE = "vector_apex_deep_think";
 
 export const MODEL_CHOICES = [
-  { id: "vector-apex-max", label: "Apex Pro", short: "Apex Pro", badge: "PRO", tag: "[max] ", desc: "En güçlü genel zeka & derin analiz" },
-  { id: "vector-apex-code", label: "Apex Code", short: "Apex Code", badge: "KOD", tag: "[kod] ", desc: "Yazılım, PC Codex & hatasız kodlama" },
-  { id: "vector-apex-3d", label: "Apex 3D", short: "Apex 3D", badge: "3D", tag: "[3d] ", desc: "Oyun, VoxaGame, Blender & 3D sahne" },
-  { id: "vector-apex-fast", label: "Apex Fast", short: "Apex Fast", badge: "HIZ", tag: "[hızlı] ", desc: "Anlık hızlı sohbet & sesli yanıt" },
-  { id: "vector-apex-free", label: "Apex Free", short: "Apex Free", badge: "SERBEST", tag: "[serbest] ", desc: "Tam sansürsüz açık ağırlık modu" },
+  { id: "apex", label: "APEX", short: "APEX", badge: "APEX", tag: "", desc: "Birleşik motor · Genel Zeka, Kod, 3D/VoxaGame, Hızlı & Sansürsüz" },
 ];
 
 export const CHAT_SLASH_COMMANDS = [
@@ -3250,20 +3246,14 @@ export function setDeepThinkEnabled(on) {
 }
 
 export function getSelectedUnifiedModel() {
-  try {
-    const val = localStorage.getItem(SELECTED_MODEL_STORAGE) || "vector-apex-max";
-    return MODEL_CHOICES.some((m) => m.id === val) ? val : "vector-apex-max";
-  } catch {
-    return "vector-apex-max";
-  }
+  return "apex";
 }
 
-export function setSelectedUnifiedModel(id) {
-  const clean = MODEL_CHOICES.some((m) => m.id === id) ? id : "vector-apex-max";
+export function setSelectedUnifiedModel() {
   try {
-    localStorage.setItem(SELECTED_MODEL_STORAGE, clean);
+    localStorage.setItem(SELECTED_MODEL_STORAGE, "apex");
   } catch {}
-  return clean;
+  return "apex";
 }
 
 export function applySelectedModelTag(rawText, modelId = getSelectedUnifiedModel(), deepThink = isDeepThinkEnabled()) {

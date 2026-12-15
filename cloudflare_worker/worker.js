@@ -270,8 +270,8 @@ function resolveUnifiedModelRole(requestedModel, messages, chip, isFreeChat = fa
   if (!role) {
     if (modelId === "vector-apex-3d" || modelId === "vector-apex-omni") {
       role = "CLAUDE_EXPLICIT";
-    } else if (modelId === "vector-apex-max") {
-      // Smart Speed+Power Turbo-Router: instant sub-0.3s response for casual short chat, full 16K Flagship for complex/deep asks!
+    } else if (modelId === "apex" || modelId === "vector-apex-max") {
+      // Unified APEX Smart Router: instant sub-0.3s for casual chat, full 16K Flagship for code/3D/deep asks!
       if (deepThink || isComplexAsk) {
         role = "CLAUDE_EXPLICIT";
       } else {
@@ -1099,11 +1099,7 @@ export default {
     if (request.method === "GET" && url.pathname === "/v1/models") {
       const created = 1797200000;
       const unifiedModels = [
-        { id: "vector-apex-max", object: "model", created, owned_by: "apex", description: "Apex Pro — En guclu genel zeka ve derin analiz" },
-        { id: "vector-apex-code", object: "model", created, owned_by: "apex", description: "Apex Code — Yazilim, PC Codex ve tam calisan kod" },
-        { id: "vector-apex-3d", object: "model", created, owned_by: "apex", description: "Apex 3D — Oyun, VoxaGame, Blender ve 3D sahne" },
-        { id: "vector-apex-fast", object: "model", created, owned_by: "apex", description: "Apex Fast — Anlik hizli sohbet ve sesli yanit" },
-        { id: "vector-apex-free", object: "model", created, owned_by: "apex", description: "Apex Free — Tam sansursuz serbest mod" },
+        { id: "apex", object: "model", created, owned_by: "apex", description: "APEX — Birlesik Genel, Kod, 3D/VoxaGame, Hizli ve Sansursuz Motor" },
       ];
       return new Response(
         JSON.stringify({ object: "list", data: unifiedModels }),

@@ -119,13 +119,8 @@ def get_byok_connection_info() -> dict[str, Any]:
         "base_url": f"http://127.0.0.1:{port}/v1",
         "lan_base_url": f"http://{lan_ip}:{port}/v1",
         "api_key": "vector-apex-local-0tl",
-        "models": [
-            "vector-apex-code",
-            "vector-apex-max",
-            "vector-apex-colab",
-            "vector-apex-fast",
-        ],
-        "default_model": "vector-apex-code",
+        "models": ["apex"],
+        "default_model": "apex",
         "notes": "VoxaGame Settings -> BYOK -> Custom OpenAI Compatible kismina bu Base URL ve Model ID'yi yapistir; 0 TL sansursuz motorumuz + Colab AI dogrudan baglanir.",
     }
 

@@ -2181,7 +2181,7 @@ class OpenAIChatMessage(BaseModel):
 
 
 class OpenAIChatRequest(BaseModel):
-    model: str = "vector-apex-code"
+    model: str = "apex"
     messages: list[OpenAIChatMessage]
     temperature: float = 0.25
     max_tokens: int | None = None
@@ -2205,10 +2205,10 @@ def _flatten_openai_content(content: Any) -> str:
 @app.get("/v1/models")
 async def api_openai_v1_models() -> dict[str, Any]:
     now = int(time.time())
-    models = ["vector-apex-code", "vector-apex-max", "vector-apex-colab", "vector-apex-fast"]
+    models = ["apex"]
     return {
         "object": "list",
-        "data": [{"id": m, "object": "model", "created": now, "owned_by": "vector-apex"} for m in models],
+        "data": [{"id": m, "object": "model", "created": now, "owned_by": "apex"} for m in models],
     }
 
 
@@ -2217,8 +2217,9 @@ async def api_openai_v1_chat_completions(req: OpenAIChatRequest) -> Any:
     from apex_omni_agent import _call_super_brain
 
     msgs = [{"role": m.role, "content": _flatten_openai_content(m.content)} for m in req.messages]
-    model_id = req.model or "vector-apex-code"
-    ok, reply, engine = await asyncio.to_thread(_call_super_brain, msgs, model_id, req.temperature)
+    model_id = req.model or "apex"
+    internal_model = "vector-apex-max" if model_id.lower() == "apex" else model_id
+    ok, reply, engine = await asyncio.to_thread(_call_super_brain, msgs, internal_model, req.temperature)
     if not ok or not reply:
         raise HTTPException(status_code=503, detail=f"VECTOR-APEX motor yanit vermedi ({engine}).")
 
