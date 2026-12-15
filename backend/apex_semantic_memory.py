@@ -24,7 +24,7 @@ _CODE_EXTS = {
     ".cs", ".gd", ".lua", ".luau", ".rs", ".go", ".java", ".glsl", ".wgsl", ".shader",
     ".html", ".css", ".json", ".toml", ".yaml", ".yml", ".md", ".sql",
 }
-_SKIP_DIRS = {"node_modules", ".git", "__pycache__", ".venv", "dist", "build", "runtime", ".next"}
+_SKIP_DIRS = {"node_modules", ".git", "__pycache__", ".venv", "dist", "build", "runtime", ".next", ".apex_snapshots"}
 
 
 def _connect() -> sqlite3.Connection:
@@ -173,3 +173,69 @@ def build_rag_context(query: str, max_chars: int = 3800) -> str:
         parts.append(f"[KOD:{c.get('path')}] {c.get('snip')}")
     joined = "\n".join(parts)
     return joined[:max_chars]
+
+
+def _parse_python_ast_summary(text: str) -> tuple[list[str], list[str]]:
+    import ast
+
+    symbols: list[str] = []
+    imports: list[str] = []
+    try:
+        tree = ast.parse(text)
+    except SyntaxError:
+        return _extract_symbols(text).split()[:20], []
+    for node in tree.body:
+        if isinstance(node, ast.ClassDef):
+            methods = [n.name for n in node.body if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef))][:6]
+            sig = f"class {node.name}({', '.join(methods)})" if methods else f"class {node.name}"
+            symbols.append(sig)
+        elif isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            args = [a.arg for a in node.args.args[:5]]
+            symbols.append(f"def {node.name}({', '.join(args)})")
+        elif isinstance(node, ast.Import):
+            imports.extend(a.name.split(".")[0] for a in node.names)
+        elif isinstance(node, ast.ImportFrom) and node.module:
+            imports.append(node.module.split(".")[0])
+    return symbols[:18], list(dict.fromkeys(imports))[:8]
+
+
+def _parse_generic_summary(text: str) -> tuple[list[str], list[str]]:
+    syms = _extract_symbols(text).split()[:16]
+    imps = re.findall(r"""(?:import\s+.*?\s+from\s+['"]([^'"]+)['"]|#include\s+[<"]([^>"]+)[>"])""", text)
+    flat_imps = [a or b for a, b in imps if (a or b)]
+    return syms, list(dict.fromkeys(flat_imps))[:8]
+
+
+def build_repo_map(workspace_root: str | Path, max_files: int = 120, max_chars: int = 4500) -> dict[str, Any]:
+    """Generate a compact AST symbol + import Repo Map for zero context-drift navigation."""
+    root = Path(workspace_root).resolve()
+    if not root.exists() or not root.is_dir():
+        return {"ok": False, "error": f"Klasor yok: {root}", "map_text": "", "files": []}
+
+    entries: list[dict[str, Any]] = []
+    lines_out: list[str] = [f"# REPO MAP: {root.name}"]
+    count = 0
+    for fp in sorted(root.rglob("*")):
+        if count >= max_files:
+            break
+        if not fp.is_file() or fp.suffix.lower() not in _CODE_EXTS:
+            continue
+        rel = fp.relative_to(root)
+        if any(part in _SKIP_DIRS for part in rel.parts):
+            continue
+        if fp.stat().st_size > 260_000:
+            continue
+        text = fp.read_text(encoding="utf-8", errors="replace")
+        line_cnt = text.count("\n") + 1
+        if fp.suffix.lower() == ".py":
+            syms, imps = _parse_python_ast_summary(text)
+        else:
+            syms, imps = _parse_generic_summary(text)
+        rel_str = str(rel).replace("\\", "/")
+        entries.append({"path": rel_str, "lines": line_cnt, "symbols": syms, "imports": imps})
+        sym_str = "; ".join(syms[:10]) if syms else "-"
+        lines_out.append(f"- {rel_str} ({line_cnt}L): {sym_str}")
+        count += 1
+
+    map_text = "\n".join(lines_out)[:max_chars]
+    return {"ok": True, "workspace": str(root), "file_count": count, "map_text": map_text, "files": entries}

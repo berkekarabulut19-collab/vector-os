@@ -1948,6 +1948,46 @@ async def api_memory_remember(req: MemoryRememberRequest) -> dict[str, Any]:
     return await asyncio.to_thread(remember_entry, req.content, req.kind, "api", req.title)
 
 
+# ── VECTOR-APEX CODEX PC OPERATOR (Antigravity / Codex-Class Engine) ─────────
+class CodexStartRequest(BaseModel):
+    goal: str
+    workspace_dir: str = ""
+    max_turns: int = 6
+    allow_commands: bool = True
+    dual_critique: bool = False
+
+
+@app.post("/api/codex/start", dependencies=[Depends(require_auth)])
+async def api_codex_start(req: CodexStartRequest) -> dict[str, Any]:
+    from apex_codex_operator import start_codex_job
+    return start_codex_job(req.goal, req.workspace_dir, req.max_turns, req.allow_commands, req.dual_critique)
+
+
+@app.get("/api/codex/status/{job_id}", dependencies=[Depends(require_auth)])
+async def api_codex_status(job_id: str) -> dict[str, Any]:
+    from apex_codex_operator import get_codex_job
+    j = get_codex_job(job_id)
+    if not j:
+        raise HTTPException(status_code=404, detail="Codex isi bulunamadi.")
+    return j
+
+
+@app.post("/api/codex/cancel/{job_id}", dependencies=[Depends(require_auth)])
+async def api_codex_cancel(job_id: str) -> dict[str, Any]:
+    from apex_codex_operator import cancel_codex_job
+    return {"ok": cancel_codex_job(job_id)}
+
+
+@app.get("/api/codex/repo-map", dependencies=[Depends(require_auth)])
+async def api_codex_repo_map() -> dict[str, Any]:
+    from apex_semantic_memory import build_repo_map
+    from apex_workspace_agent import get_attached_workspace
+    ws = get_attached_workspace()
+    if not ws.get("attached") or not ws.get("workspace_root"):
+        raise HTTPException(status_code=400, detail="PC Workspace bagli degil.")
+    return await asyncio.to_thread(build_repo_map, ws["workspace_root"])
+
+
 @app.get("/api/mega-crew/status/{job_id}", dependencies=[Depends(require_auth)])
 async def api_mega_crew_status(job_id: str) -> dict[str, Any]:
     from apex_mega_crew import get_mega_crew_job

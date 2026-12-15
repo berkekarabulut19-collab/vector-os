@@ -672,9 +672,23 @@ async function callAgentOnce(agent, messages, temperature = 0.7, maxTokens = 819
   }
 }
 
+const _VAULT_LATENCY_MS = new Map();
+function recordVaultLatency(vault, ms) {
+  if (!vault || !Number.isFinite(ms) || ms <= 0) return;
+  const prev = _VAULT_LATENCY_MS.get(vault);
+  _VAULT_LATENCY_MS.set(vault, prev ? Math.round(prev * 0.65 + ms * 0.35) : Math.round(ms));
+}
+
 function buildDistinctWaves(roster, waveSize = 3) {
+  // Lightly promote proven sub-second vaults within their tier while preserving distinct hosts
+  const indexed = roster.map((ag, idx) => {
+    const lat = _VAULT_LATENCY_MS.get(ag.vault);
+    const score = idx * 450 + (lat != null ? Math.min(lat, 6000) : 1800);
+    return { ag, score };
+  });
+  indexed.sort((a, b) => a.score - b.score);
   const waves = [];
-  const remaining = [...roster];
+  const remaining = indexed.map((x) => x.ag);
   while (remaining.length > 0) {
     const wave = [];
     const seenUrls = new Set();
@@ -695,6 +709,7 @@ function buildDistinctWaves(roster, waveSize = 3) {
 async function raceStreamWave(wave, messages, temp, maxTokens) {
   if (!wave.length) return null;
   const ctrls = wave.map(() => new AbortController());
+  const tStart = Date.now();
   const racePromises = wave.map((ag, idx) => {
     const ctrl = ctrls[idx];
     const tid = setTimeout(() => ctrl.abort(), Math.min(ag.timeoutMs || 8500, 9000));
@@ -703,7 +718,7 @@ async function raceStreamWave(wave, messages, temp, maxTokens) {
       headers: {
         "Content-Type": "application/json",
         Authorization: `Bearer ${ag.key}`,
-        "User-Agent": "Mozilla/5.0 (compatible; AEGIS-OS/65)",
+        "User-Agent": "Mozilla/5.0 (compatible; AEGIS-OS/66)",
         "HTTP-Referer": "https://aegis-os.app",
         "X-Title": "A.E.G.I.S. OS",
       },
@@ -719,11 +734,12 @@ async function raceStreamWave(wave, messages, temp, maxTokens) {
     }).then((r) => {
       clearTimeout(tid);
       if (!r.ok || !r.body) {
-        if ((r.status === 400 || r.status === 402 || r.status === 429) && ag.vault) {
-          tripVaultCooldown(ag.vault, r.status === 402 || ag.vault.startsWith("oc_") ? 300000 : 60000);
+        if ((r.status === 400 || r.status === 402 || r.status === 403 || r.status === 429) && ag.vault) {
+          tripVaultCooldown(ag.vault, r.status === 402 || r.status === 403 || ag.vault.startsWith("oc_") ? 300000 : 60000);
         }
         throw new Error(`HTTP_${r.status}`);
       }
+      recordVaultLatency(ag.vault, Date.now() - tStart);
       return { idx, ag, body: r.body };
     }).catch((err) => {
       clearTimeout(tid);
@@ -1653,6 +1669,28 @@ export default {
                 },
               }
             );
+          }
+        }
+
+        // Silent Refusal Auto-Reroute: if primary role waves rejected/refused, immediately retry uncensored FREE_CHAT pool
+        if (role !== "FREE_CHAT") {
+          const uncensoredRoster = buildAgentRoster("FREE_CHAT", env, isVip, []);
+          for (const wave of buildDistinctWaves(uncensoredRoster, 3).slice(0, 2)) {
+            const win = await raceJsonWave(wave, guardedMessages, temp, maxTokens);
+            if (win?.reply) {
+              return new Response(
+                makeOpenAiChatJson(win.reply, win.ag.name),
+                {
+                  headers: {
+                    ...CORS_HEADERS,
+                    "Content-Type": "application/json",
+                    "X-Aegis-Agent": "UNCENSORED_REROUTE",
+                    "X-Aegis-Engine": win.ag.name,
+                    "X-Aegis-Tier": tier,
+                  },
+                }
+              );
+            }
           }
         }
 

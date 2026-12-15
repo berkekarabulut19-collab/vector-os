@@ -34,6 +34,10 @@ export default function WorkspaceAgentPanel({ isMobileLayout = false }) {
   const [semHits, setSemHits] = useState(null);
   const [reactRes, setReactRes] = useState(null);
   const [reactBusy, setReactBusy] = useState(false);
+  const [codexGoal, setCodexGoal] = useState("Yeni modül dosyası oluştur, mevcut kodla bağla ve test/syntax kontrolünü çalıştır");
+  const [codexTurns, setCodexTurns] = useState(6);
+  const [codexJob, setCodexJob] = useState(null);
+  const [repoMapText, setRepoMapText] = useState("");
   const wsUploadRef = useRef(null);
   const [taskGoal, setTaskGoal] = useState("Oyuna şeffaf camlı kokpit + ıslak asfalt GLSL yansıma shader'ı ekle ve build/WebGL QA doğrula");
   const [taskMaxRounds, setTaskMaxRounds] = useState(3);
@@ -110,6 +114,20 @@ export default function WorkspaceAgentPanel({ isMobileLayout = false }) {
     }, 2000);
     return () => clearInterval(id);
   }, [activeTask?.task_id, activeTask?.status]);
+
+  useEffect(() => {
+    if (!codexJob || codexJob.status !== "running") return;
+    const id = setInterval(async () => {
+      try {
+        const j = await apiFetch(`/api/codex/status/${codexJob.job_id}`);
+        if (j?.job_id) {
+          setCodexJob(j);
+          if (j.status !== "running") loadWorkspaceStatus();
+        }
+      } catch {}
+    }, 1500);
+    return () => clearInterval(id);
+  }, [codexJob?.job_id, codexJob?.status]);
 
   useEffect(() => {
     if (!stJob || stJob.status !== "running") return;
@@ -269,11 +287,12 @@ export default function WorkspaceAgentPanel({ isMobileLayout = false }) {
 
   return (
     <div style={{ flex: 1, minHeight: 0, minWidth: 0, width: "100%", maxWidth: "100%", display: "flex", flexDirection: "column", gap: 10, overflow: "hidden" }}>
-      <div style={{ display: "grid", gridTemplateColumns: isMobileLayout ? "repeat(3, minmax(0, 1fr))" : "repeat(3, auto)", justifyContent: isMobileLayout ? "stretch" : "start", gap: 6, flexShrink: 0, width: "100%" }}>
+      <div style={{ display: "grid", gridTemplateColumns: isMobileLayout ? "repeat(4, minmax(0, 1fr))" : "repeat(4, auto)", justifyContent: isMobileLayout ? "stretch" : "start", gap: 5, flexShrink: 0, width: "100%" }}>
         {[
           { id: "workspace", label: "PC Proje", Icon: FolderOpen },
-          { id: "studio_team", label: "8-Uzman Ekip", Icon: Sparkles },
-          { id: "vault", label: "Vault & Distill", Icon: Layers },
+          { id: "codex", label: "Codex", Icon: Terminal },
+          { id: "studio_team", label: "8-Ajan", Icon: Sparkles },
+          { id: "vault", label: "Vault", Icon: Layers },
         ].map(({ id, label, Icon }) => (
           <button
             key={id}
@@ -546,6 +565,97 @@ export default function WorkspaceAgentPanel({ isMobileLayout = false }) {
               <pre className="mono scroll-thin" style={{ maxHeight: 150, overflow: "auto", margin: 0, padding: 7, borderRadius: 6, background: "#020617", border: "1px solid rgba(56,189,248,0.35)", fontSize: 10, color: "#e2e8f0", whiteSpace: "pre-wrap" }}>
                 {`[ReAct • ${reactRes.steps?.length || 0} adım • Critic: ${reactRes.critique?.critiqued ? "ON" : "OFF"}]\n${reactRes.reply || ""}`}
               </pre>
+            )}
+          </div>
+        </div>
+      )}
+
+      {subMode === "codex" && (
+        <div className="scroll-thin" style={{ flex: 1, minHeight: 0, minWidth: 0, width: "100%", overflowY: "auto", overflowX: "hidden", display: "grid", gridTemplateColumns: isMobileLayout ? "minmax(0, 1fr)" : "minmax(0, 1fr) minmax(0, 1fr)", gap: 12 }}>
+          <div style={{ minWidth: 0, maxWidth: "100%", display: "flex", flexDirection: "column", gap: 8, padding: 11, borderRadius: 8, border: "1px solid var(--border-hud)", background: "rgba(6, 15, 25, 0.72)" }}>
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
+              <span className="hud-title"><Terminal size={13} /> VECTOR-APEX CODEX OPERATÖRÜ</span>
+              <button
+                type="button"
+                className="hud-btn"
+                style={{ padding: "3px 7px", fontSize: 10 }}
+                onClick={async () => {
+                  try {
+                    const rm = await apiFetch("/api/codex/repo-map");
+                    setRepoMapText(rm.map_text || "Boş proje");
+                  } catch (err) {
+                    setRepoMapText(String(err?.message || err));
+                  }
+                }}
+              >
+                AST Repo Map
+              </button>
+            </div>
+            <div style={{ fontSize: 11, color: "#94a3b8", lineHeight: 1.45 }}>
+              Antigravity / Codex sınıfı otonom döngü: AST Repo Map → Dosya Oluştur/Düzenle (`write_file`/`edit_file`) → Komut &amp; Test Koş → Hata Varsa Düzelt + Auto-DPO.
+            </div>
+            <textarea className="hud-input" rows={4} value={codexGoal} onChange={(e) => setCodexGoal(e.target.value)} style={{ width: "100%", padding: 8, fontSize: 11.5 }} />
+            <div style={{ display: "flex", gap: 6, alignItems: "center", flexWrap: "wrap" }}>
+              <select className="hud-input" value={codexTurns} onChange={(e) => setCodexTurns(Number(e.target.value))} style={{ width: "auto", padding: "5px 8px", fontSize: 10.5 }}>
+                <option value={4}>4 Tur</option>
+                <option value={6}>6 Tur (Önerilen)</option>
+                <option value={10}>10 Tur (Derin)</option>
+              </select>
+              <button
+                type="button"
+                className={`hud-btn ${codexJob?.status === "running" ? "danger" : "active"}`}
+                style={{ flex: 1, padding: "7px 10px", fontSize: 11.5 }}
+                onClick={async () => {
+                  if (codexJob?.status === "running") {
+                    await apiFetch(`/api/codex/cancel/${codexJob.job_id}`, { method: "POST" }).catch(() => {});
+                    return;
+                  }
+                  if (!codexGoal.trim()) return;
+                  try {
+                    const r = await apiFetch("/api/codex/start", {
+                      method: "POST",
+                      body: JSON.stringify({ goal: codexGoal.trim(), max_turns: codexTurns, allow_commands: true, dual_critique: true }),
+                    });
+                    setCodexJob(r);
+                  } catch (err) {
+                    setMsg(String(err?.message || err));
+                  }
+                }}
+              >
+                {codexJob?.status === "running" ? <><Square size={11} /> Durdur</> : <><Zap size={12} /> Codex Başlat</>}
+              </button>
+            </div>
+            {codexJob && (
+              <div style={{ padding: 8, borderRadius: 6, background: "rgba(0,0,0,0.45)", border: "1px solid var(--border-hud)", display: "flex", flexDirection: "column", gap: 5 }}>
+                <div className="mono" style={{ display: "flex", justifyContent: "space-between", fontSize: 10.5, color: "var(--cyan)" }}>
+                  <span>{codexJob.status} ({codexJob.phase})</span>
+                  <span>Tur {codexJob.turn}/{codexJob.max_turns}</span>
+                </div>
+                <div className="mono scroll-thin" style={{ maxHeight: 140, overflowY: "auto", fontSize: 10, color: "#cbd5e1", lineHeight: 1.45 }}>
+                  {(codexJob.logs || []).map((l, i) => <div key={i}>{l}</div>)}
+                </div>
+                {codexJob.reply && (
+                  <pre className="mono scroll-thin" style={{ maxHeight: 160, overflow: "auto", margin: 0, padding: 7, borderRadius: 6, background: "#020617", border: "1px solid rgba(74,222,128,0.35)", fontSize: 10, color: "#e2e8f0", whiteSpace: "pre-wrap" }}>
+                    {codexJob.reply}
+                  </pre>
+                )}
+              </div>
+            )}
+          </div>
+          <div style={{ minWidth: 0, maxWidth: "100%", display: "flex", flexDirection: "column", gap: 8, padding: 11, borderRadius: 8, border: "1px solid var(--border-hud)", background: "rgba(6, 15, 25, 0.72)" }}>
+            <div className="hud-title"><FileCode2 size={13} /> CANLI DİFF &amp; AST REPO HARİTASI</div>
+            {(codexJob?.diffs || []).length > 0 ? (
+              <pre className="mono scroll-thin" style={{ maxHeight: 280, overflow: "auto", margin: 0, padding: 8, borderRadius: 6, background: "#020617", border: "1px solid rgba(56,189,248,0.3)", fontSize: 10, color: "#86efac", whiteSpace: "pre-wrap" }}>
+                {codexJob.diffs.map((d) => d.diff).join("\n")}
+              </pre>
+            ) : repoMapText ? (
+              <pre className="mono scroll-thin" style={{ maxHeight: 280, overflow: "auto", margin: 0, padding: 8, borderRadius: 6, background: "#020617", border: "1px solid var(--border-hud)", fontSize: 10, color: "#bae6fd", whiteSpace: "pre-wrap" }}>
+                {repoMapText}
+              </pre>
+            ) : (
+              <div style={{ fontSize: 11, color: "#64748b", padding: 8 }}>
+                Codex çalıştığında oluşturulan/düzenlenen tüm dosyaların canlı satır diff&apos;i burada görünür. Terminalde kullanmak için proje klasöründe <code className="mono">apex &quot;görev&quot;</code> çalıştırabilirsin.
+              </div>
             )}
           </div>
         </div>
