@@ -86,6 +86,8 @@ $OutApk = Join-Path $DistDir "JARVIS-OS.apk"
 if ($LASTEXITCODE -ne 0) { throw "apksigner failed with exit code $LASTEXITCODE" }
 & $Apksigner verify --verbose $OutApk
 if ($LASTEXITCODE -ne 0) { throw "apksigner verify failed" }
+$ApexApk = Join-Path $DistDir "APEX.apk"
+Copy-Item -Path $OutApk -Destination $ApexApk -Force
 
-$sizeKb = [math]::Round((Get-Item $OutApk).Length / 1KB, 1)
-Write-Host "`n[PASS] GERÇEK ANDROID APK HAZIR: $OutApk ($sizeKb KB)" -ForegroundColor Green
+$sizeKb = [math]::Round((Get-Item $ApexApk).Length / 1KB, 1)
+Write-Host "`n[PASS] GERÇEK ANDROID APK HAZIR: $ApexApk ($sizeKb KB)" -ForegroundColor Green

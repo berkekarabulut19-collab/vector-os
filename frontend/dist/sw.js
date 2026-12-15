@@ -1,5 +1,5 @@
 // language: JavaScript, file: frontend/public/sw.js
-// Pass-through Service Worker (clears stale caches so Zero-Reinstall OTA ALWAYS loads newest bundle!)
+// Pass-through Service Worker v31-APEX (purges stale caches on every mobile load!)
 self.addEventListener("install", () => self.skipWaiting());
 self.addEventListener("activate", (e) => {
   e.waitUntil(

@@ -1,8 +1,8 @@
 # language: Python 3.14, file: backend/desktop_app.py, target: Windows 11 Native App (pywebview / WebView2)
 """
 Gerçek yerel Windows Masaüstü Uygulaması (tarayıcı çubuğu / sekme YOK!).
-J.A.R.V.I.S. OS arka plan sunucusu açık değilse başlatır, ardından yerel WebView2 penceresinde
-otomatik girişli (?auto=<token>) Stark HUD uygulamasını açar.
+APEX arka plan sunucusu açık değilse veya takılıysa temizleyip başlatır,
+ardından yerel WebView2 penceresinde otomatik girişli (?auto=<token>) APEX HUD'unu açar.
 Pencere kapatıldığında (X) mikrofon, kamera, tünel ve arka plan sunucusunu ANINDA ve TEMİZ kapatır.
 """
 from __future__ import annotations
@@ -17,7 +17,6 @@ import urllib.parse
 import urllib.request
 from pathlib import Path
 
-# Allow instant hands-free AudioContext/mic/speaker startup in WebView2 without requiring a click first!
 os.environ.setdefault(
     "WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS",
     "--autoplay-policy=no-user-gesture-required --disable-background-timer-throttling --disable-renderer-backgrounding",
@@ -32,23 +31,56 @@ BACKEND_DIR = Path(__file__).resolve().parent
 
 def _port_open(port: int) -> bool:
     try:
-        with socket.create_connection(("127.0.0.1", port), timeout=0.3):
+        with socket.create_connection(("127.0.0.1", port), timeout=0.35):
             return True
     except Exception:
         return False
 
 
+def _backend_healthy(port: int) -> bool:
+    try:
+        with urllib.request.urlopen(f"http://127.0.0.1:{port}/api/version", timeout=1.5) as r:
+            if r.status == 200:
+                data = json.loads(r.read().decode("utf-8", "ignore"))
+                return bool(data.get("ok"))
+    except Exception:
+        pass
+    return False
+
+
+def _kill_port_occupants(port: int) -> None:
+    ps = (
+        f"$pids = @(); "
+        f"Get-NetTCPConnection -LocalPort {port} -ErrorAction SilentlyContinue | ForEach-Object {{ if ($_.OwningProcess -gt 4) {{ $pids += $_.OwningProcess }} }}; "
+        f"Get-CimInstance Win32_Process | Where-Object {{ $_.CommandLine -match 'server\\.py' }} | ForEach-Object {{ $pids += $_.ProcessId }}; "
+        f"$pids | Select-Object -Unique | ForEach-Object {{ Stop-Process -Id $_ -Force -ErrorAction SilentlyContinue }}"
+    )
+    try:
+        subprocess.run(
+            ["powershell", "-NoProfile", "-Command", ps],
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+            timeout=6,
+        )
+    except Exception:
+        pass
+
+
 def _ensure_backend(port: int) -> None:
-    if _port_open(port):
+    if _backend_healthy(port):
         return
+    if _port_open(port):
+        _kill_port_occupants(port)
+        time.sleep(0.6)
     creationflags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
     subprocess.Popen(
         [sys.executable, str(BACKEND_DIR / "server.py")],
         cwd=str(BACKEND_DIR),
         creationflags=creationflags,
     )
-    for _ in range(40):
-        if _port_open(port):
+    for _ in range(48):
+        if _backend_healthy(port):
             break
         time.sleep(0.25)
 
@@ -78,23 +110,13 @@ def _shutdown_backend(port: int, raw_token: str) -> None:
     except Exception:
         pass
 
-    # Wait briefly, then guarantee zero lingering background process
     for _ in range(12):
         if not _port_open(port):
             return
         time.sleep(0.1)
 
     if pid and pid != os.getpid():
-        try:
-            subprocess.run(
-                ["taskkill", "/F", "/T", "/PID", str(pid)],
-                stdout=subprocess.DEVNULL,
-                stderr=subprocess.DEVNULL,
-                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
-                timeout=3,
-            )
-        except Exception:
-            pass
+        _kill_port_occupants(port)
 
 
 def main() -> None:
@@ -104,9 +126,9 @@ def main() -> None:
     token = urllib.parse.quote(raw_token)
     _ensure_backend(port)
 
-    url = f"http://127.0.0.1:{port}/?mode=desktop&auto={token}"
-    win = webview.create_window(
-        title="J.A.R.V.I.S. OS",
+    url = f"http://127.0.0.1:{port}/?mode=desktop&v={int(time.time())}&auto={token}"
+    webview.create_window(
+        title="APEX",
         url=url,
         width=1380,
         height=840,

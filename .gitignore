@@ -6,9 +6,10 @@ jarvis_notes.json
 *.jks
 *.keystore
 android_app/jarvis_release.jks
-android_app/dist/JARVIS-OS.apk
+android_app/dist/*.apk
 android_app/dist/*.idsig
 android_app/assets/www/apk_defaults.json
+projects/
 
 # Runtime, Caches & Build Artifacts
 runtime/

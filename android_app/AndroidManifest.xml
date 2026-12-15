@@ -39,7 +39,7 @@
     </queries>
 
     <application
-        android:label="A.E.G.I.S."
+        android:label="APEX"
         android:icon="@drawable/ic_vector_3d"
         android:usesCleartextTraffic="true"
         android:hardwareAccelerated="true"
@@ -61,7 +61,7 @@
         <service
             android:name=".JarvisAutoSenderService"
             android:exported="false"
-            android:label="V.E.C.T.O.R. Oto-Gönderici"
+            android:label="APEX Oto-Gönderici"
             android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
             <intent-filter>
                 <action android:name="android.accessibilityservice.AccessibilityService" />
@@ -74,7 +74,7 @@
         <service
             android:name=".JarvisNotificationService"
             android:exported="false"
-            android:label="V.E.C.T.O.R. Bildirim &amp; Sessiz Yanıt"
+            android:label="APEX Bildirim &amp; Sessiz Yanıt"
             android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">
             <intent-filter>
                 <action android:name="android.service.notification.NotificationListenerService" />

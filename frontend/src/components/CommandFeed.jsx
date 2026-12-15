@@ -543,7 +543,7 @@ function ThinkingBubble() {
     >
       <Sparkles size={14} color="#38bdf8" />
       <span className="mono" style={{ fontSize: 11.5, color: "#e2e8f0", fontWeight: 600 }}>
-        VECTOR-APEX MOTOR düşünüyor...
+        APEX düşünüyor...
       </span>
       <span className="mono" style={{ fontSize: 10.5, color: "#38bdf8" }}>{secs}s</span>
     </div>
@@ -592,9 +592,9 @@ const CommandFeed = React.memo(function CommandFeed({
   onEditAndResend = null,
   onQuickPrompt = null,
   onTruncateMessages = null,
-  modelLabel = "VECTOR-APEX MOTOR",
+  modelLabel = "APEX",
 }) {
-  const motorLabel = chip === "ultron" ? "VECTOR-APEX · VOID" : chip === "friday" ? "VECTOR-APEX · NOVA" : modelLabel;
+  const motorLabel = chip === "ultron" ? "APEX · VOID" : chip === "friday" ? "APEX · NOVA" : modelLabel;
   const scrollRef = useRef(null);
   const endRef = useRef(null);
   const userScrolledUpRef = useRef(false);
@@ -773,7 +773,7 @@ const CommandFeed = React.memo(function CommandFeed({
                 Ne inşa edelim?
               </div>
               <div style={{ fontSize: 12, color: "#64748b" }}>
-                VECTOR-APEX MOTOR hazır
+                APEX hazır
               </div>
             </div>
 
@@ -1163,14 +1163,14 @@ const CommandFeed = React.memo(function CommandFeed({
         >
           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
             <span className="mono" style={{ fontSize: 12, color: "var(--cyan)", fontWeight: 700 }}>
-              ▶ VECTOR-APEX CANLI KOD SANDBOX
+              ▶ APEX CANLI KOD SANDBOX
             </span>
             <button type="button" className="hud-btn danger" onClick={() => setSandboxHtml("")}>
               <X size={14} /> Kapat
             </button>
           </div>
           <iframe
-            title="VECTOR-APEX Sandbox"
+            title="APEX Sandbox"
             sandbox="allow-scripts"
             srcDoc={sandboxHtml}
             style={{ flex: 1, width: "100%", border: "1px solid var(--border-bright)", borderRadius: 14, background: "#0b1120" }}

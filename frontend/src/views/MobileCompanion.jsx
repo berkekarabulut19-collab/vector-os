@@ -484,7 +484,7 @@ export default function MobileCompanion({
                 whiteSpace: "nowrap",
               }}
             >
-              {customChipNames[chip] || (chip === "ultron" ? "V.O.I.D." : chip === "friday" ? "N.O.V.A." : "V.E.C.T.O.R.")}
+              {customChipNames[chip] || (chip === "ultron" ? "VOID" : chip === "friday" ? "NOVA" : "APEX")}
             </span>
             <span className="hud-badge" style={{ fontSize: 8.5, padding: "2px 6px", flexShrink: 0, borderRadius: 999 }}>
               {geminiLive?.connected ? "LIVE" : isZeroKeyLive ? "CANLI" : pcOnline ? "PC" : `v${APP_CLIENT_VERSION.split(".").slice(0, 2).join(".")}`}
@@ -554,7 +554,7 @@ export default function MobileCompanion({
               className={`hud-btn ${showStudio3D ? "active" : ""}`}
               style={{ padding: "6px 8px", borderRadius: 999 }}
               onClick={() => { buzz(); setShowStudio3D(true); }}
-              title="VECTOR-APEX 3D Stüdyo"
+              title="APEX 3D Stüdyo"
             >
               <Box size={13} />
             </button>
@@ -782,7 +782,7 @@ export default function MobileCompanion({
                   <div className="apex-sheet-handle" />
                   <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
                     <span className="mono" style={{ fontSize: 11.5, fontWeight: 800, color: "var(--cyan)", letterSpacing: "0.16em" }}>
-                      {customChipNames[chip] || (chip === "ultron" ? "V.O.I.D." : chip === "friday" ? "N.O.V.A." : "V.E.C.T.O.R.")} · v{APP_CLIENT_VERSION}
+                      {customChipNames[chip] || (chip === "ultron" ? "VOID" : chip === "friday" ? "NOVA" : "APEX")} · v{APP_CLIENT_VERSION}
                     </span>
                     <button className="hud-btn" style={{ padding: "5px 8px", borderRadius: 999 }} onClick={() => setDrawerOpen(false)}>
                       <X size={13} />
@@ -990,7 +990,7 @@ export default function MobileCompanion({
                         onClick={() => {
                           buzz();
                           setDrawerOpen(false);
-                          window.__onCarBluetoothEvent?.({ connected: true, device: "A.E.G.I.S. AUTO" });
+                          window.__onCarBluetoothEvent?.({ connected: true, device: "APEX AUTO" });
                         }}
                       >
                         <span>🚗</span><span>Araç Modu</span>
@@ -1168,7 +1168,7 @@ export default function MobileCompanion({
                   const id = setSelectedUnifiedModel(e.target.value);
                   setSelectedModel(id);
                   const chosen = MODEL_CHOICES.find((m) => m.id === id);
-                  notify(`Motor: ${chosen?.short || "VECTOR-APEX"}`);
+                  notify(`Motor: ${chosen?.short || "APEX"}`);
                 }}
                 style={{
                   flex: 1,
@@ -1414,7 +1414,7 @@ export default function MobileCompanion({
                 chip={chip}
                 pcOnline={pcOnline}
                 isThinking={aiState === "thinking"}
-                modelLabel={MODEL_CHOICES.find((m) => m.id === selectedModel)?.short || "VECTOR-APEX MOTOR"}
+                modelLabel={MODEL_CHOICES.find((m) => m.id === selectedModel)?.short || "APEX"}
                 onRegenerate={(prev) => sendMobileChatPrompt(prev)}
                 onEditPrompt={(txt) => setInput(txt)}
                 onEditAndResend={(idx, nextTxt) => {
@@ -1624,7 +1624,7 @@ export default function MobileCompanion({
                   overflowY: "auto",
                   fontFamily: "inherit",
                 }}
-                placeholder={pendingImage ? "Bu görselle ilgili sorunu yaz (veya doğrudan gönder)..." : "VECTOR-APEX MOTOR'a sor..."}
+                placeholder={pendingImage ? "Bu görselle ilgili sorunu yaz (veya doğrudan gönder)..." : "APEX'e sor..."}
                 value={input}
                 onChange={(e) => {
                   setInput(e.target.value);

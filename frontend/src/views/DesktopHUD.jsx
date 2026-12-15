@@ -289,7 +289,7 @@ export default function DesktopHUD({
       : "BEKLEMEDE";
 
   const chipLabel =
-    customChipNames[chip] || (chip === "ultron" ? "V.O.I.D." : chip === "friday" ? "N.O.V.A." : "V.E.C.T.O.R.");
+    customChipNames[chip] || (chip === "ultron" ? "VOID" : chip === "friday" ? "NOVA" : "APEX");
 
   const hh = String(now.getHours()).padStart(2, "0");
   const mm = String(now.getMinutes()).padStart(2, "0");
@@ -416,7 +416,7 @@ export default function DesktopHUD({
             className={`hud-btn ${chip === "ultron" ? "ultron" : chip === "friday" ? "friday" : ""}`}
             style={{ whiteSpace: "nowrap", fontSize: 10.5, padding: "5px 9px" }}
             onClick={() => onOpenChipDock?.()}
-            title="V.E.C.T.O.R. / N.O.V.A. / V.O.I.D. Çip Değiştir"
+            title="APEX / NOVA / VOID Çip Değiştir"
           >
             <Cpu size={13} /> Çipler
           </button>
@@ -431,7 +431,7 @@ export default function DesktopHUD({
               color: clashState?.active ? "#fff" : "#ff6b81",
             }}
             onClick={() => onTriggerClash?.()}
-            title="V.E.C.T.O.R. vs V.O.I.D. Kapışma"
+            title="APEX vs VOID Kapışma"
           >
             <Swords size={13} /> Kapışma
           </button>
@@ -454,7 +454,7 @@ export default function DesktopHUD({
             className="hud-input mono"
             value={selectedModel}
             onChange={(e) => handleModelChange(e.target.value)}
-            title="Aktif VECTOR-APEX Model Modu Seç"
+            title="Aktif APEX Modeli"
             style={{
               width: "auto",
               maxWidth: 165,
@@ -486,7 +486,7 @@ export default function DesktopHUD({
             className={`hud-btn ${drawer === "studio3d" ? "active" : ""}`}
             style={{ whiteSpace: "nowrap", fontSize: 10.5, padding: "5px 9px" }}
             onClick={() => setDrawer(drawer === "studio3d" ? "none" : "studio3d")}
-            title="VECTOR-APEX 3D Stüdyo (.glb Önizleyici, Persistent Forge, 0 TL Modeller) (Ctrl+3)"
+            title="APEX 3D Stüdyo (.glb Önizleyici, Persistent Forge, 0 TL Modeller) (Ctrl+3)"
           >
             <Box size={13} /> 3D
           </button>
@@ -1019,7 +1019,7 @@ export default function DesktopHUD({
                     const next = !deepThink;
                     setDeepThink(next);
                     setDeepThinkEnabled(next);
-                    flash(next ? "VECTOR-APEX Derin Düşünme AÇIK" : "Derin Düşünme kapalı");
+                    flash(next ? "APEX Derin Düşünme AÇIK" : "Derin Düşünme kapalı");
                   }}
                 >
                   <Brain size={11} /> {deepThink ? "Derin ON" : "Derin"}
@@ -1151,7 +1151,7 @@ export default function DesktopHUD({
                   chip={chip}
                   pcOnline={true}
                   isThinking={aiState === "thinking"}
-                  modelLabel={MODEL_CHOICES.find((m) => m.id === selectedModel)?.short || "VECTOR-APEX MOTOR"}
+                  modelLabel={MODEL_CHOICES.find((m) => m.id === selectedModel)?.short || "APEX"}
                   onRegenerate={(prevPrompt) => sendWithSelectedModel(prevPrompt)}
                   onEditPrompt={(txt) => setDrawerChatInput(txt)}
                   onEditAndResend={(idx, nextTxt) => {
@@ -1297,7 +1297,7 @@ export default function DesktopHUD({
                     rows={1}
                     className="no-scrollbar"
                     style={{ flex: 1, border: "none", outline: "none", background: "transparent", color: "#f8fafc", resize: "none", padding: "6px 6px", fontSize: 13, lineHeight: 1.45, maxHeight: 120, overflowY: "auto", fontFamily: "inherit" }}
-                    placeholder={urlReading ? "Sayfa okunuyor..." : (pendingFiles.length ? `${pendingFiles.length} dosya hazır — komutunu yaz veya gönder...` : "VECTOR-APEX MOTOR'a sor veya dosya sürükle...")}
+                    placeholder={urlReading ? "Sayfa okunuyor..." : (pendingFiles.length ? `${pendingFiles.length} dosya hazır — komutunu yaz veya gönder...` : "APEX'e sor veya dosya sürükle...")}
                     value={drawerChatInput}
                     onPaste={async (e) => {
                       const fl = e.clipboardData?.files;

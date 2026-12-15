@@ -10,7 +10,7 @@ export default function BootOverlay({ chip = "jarvis", customName = "", onDone }
   const isFriday = chip === "friday";
   const accent = isUltron ? "#ff2438" : isFriday ? "#ff9518" : "#00e2d6";
   const glow = isUltron ? "rgba(255, 36, 56, 0.48)" : isFriday ? "rgba(255, 149, 24, 0.44)" : "rgba(0, 226, 214, 0.44)";
-  const title = customName || (isUltron ? "V . O . I . D" : isFriday ? "N . O . V . A" : "V . E . C . T . O . R");
+  const title = customName || (isUltron ? "V . O . I . D" : isFriday ? "N . O . V . A" : "A . P . E . X");
 
   useEffect(() => {
     playBoot(chip);
@@ -112,7 +112,7 @@ export default function BootOverlay({ chip = "jarvis", customName = "", onDone }
             opacity: 0.88,
           }}
         >
-          NÖRAL ÇEKİRDEK SENKRONİZE · A.E.G.I.S. OS
+          NÖRAL ÇEKİRDEK SENKRONİZE · APEX
         </div>
       </div>
     </div>

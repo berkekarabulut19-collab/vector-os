@@ -13,7 +13,7 @@ SCREENSHOTS_DIR = PROJECT_ROOT / "runtime" / "screenshots"
 AUDIO_DIR = PROJECT_ROOT / "runtime" / "audio"
 
 DEFAULT_CONFIG: dict[str, Any] = {
-    "assistant_name": "J.A.R.V.I.S.",
+    "assistant_name": "APEX",
     "operator_name": "RIOT",
     "chip_mode": "jarvis",  # jarvis (Teal / Male) | friday (Amber-Orange / Female)
     "user_location": "Istanbul",
@@ -57,7 +57,7 @@ DEFAULT_CONFIG: dict[str, Any] = {
     "experiential_api_key": "",
     "tts_rate": "+0%",
     "tts_pitch": "+0Hz",
-    "wake_word": "jarvis",
+    "wake_word": "apex",
     "auto_tunnel": True,
     "cloud_beacon_topic": "",
     "cloudflare_tunnel_token": "",

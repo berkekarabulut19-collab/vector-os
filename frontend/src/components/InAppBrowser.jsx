@@ -188,7 +188,7 @@ export default function InAppBrowser({ initialUrl = "https://tr.wikipedia.org", 
         <iframe
           key={`${iframeSrc}-${reloadKey}`}
           src={iframeSrc}
-          title="J.A.R.V.I.S. In-App Browser"
+          title="APEX In-App Browser"
           style={{ width: "100%", height: "100%", border: "none", background: "#ffffff" }}
           sandbox="allow-scripts allow-same-origin allow-forms allow-popups allow-presentation"
           allow="autoplay; fullscreen; clipboard-read; clipboard-write"

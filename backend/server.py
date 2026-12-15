@@ -254,7 +254,7 @@ async def lifespan(_app: FastAPI):
     tunnel.stop()
 
 
-app = FastAPI(title="J.A.R.V.I.S. OS Core", lifespan=lifespan)
+app = FastAPI(title="APEX OS Core", lifespan=lifespan)
 
 app.add_middleware(
     CORSMiddleware,
@@ -1174,15 +1174,17 @@ async def get_screenshot(filename: str) -> FileResponse:
     return FileResponse(fpath, media_type="image/jpeg")
 
 
+@app.get("/api/download/apex.apk")
 @app.get("/api/download/jarvis.apk")
 async def download_android_apk() -> FileResponse:
-    apk_path = PROJECT_ROOT / "android_app" / "dist" / "JARVIS-OS.apk"
+    apex_apk = PROJECT_ROOT / "android_app" / "dist" / "APEX.apk"
+    apk_path = apex_apk if apex_apk.exists() else (PROJECT_ROOT / "android_app" / "dist" / "JARVIS-OS.apk")
     if not apk_path.exists():
-        raise HTTPException(status_code=404, detail="JARVIS-OS.apk henüz derlenmemiş.")
+        raise HTTPException(status_code=404, detail="APEX.apk henüz derlenmemiş.")
     return FileResponse(
         apk_path,
         media_type="application/vnd.android.package-archive",
-        filename="JARVIS-OS.apk",
+        filename="APEX.apk",
     )
 
 
@@ -2632,8 +2634,13 @@ if FRONTEND_DIST.exists():
     async def serve_spa(full_path: str) -> FileResponse:
         candidate = FRONTEND_DIST / full_path
         if full_path and candidate.exists() and candidate.is_file():
-            return FileResponse(candidate)
-        return FileResponse(FRONTEND_DIST / "index.html")
+            resp = FileResponse(candidate)
+            if full_path in ("index.html", "manifest.json", "sw.js", "icon.svg"):
+                resp.headers["Cache-Control"] = "no-store, no-cache, must-revalidate"
+            return resp
+        resp = FileResponse(FRONTEND_DIST / "index.html")
+        resp.headers["Cache-Control"] = "no-store, no-cache, must-revalidate"
+        return resp
 
 
 if __name__ == "__main__":

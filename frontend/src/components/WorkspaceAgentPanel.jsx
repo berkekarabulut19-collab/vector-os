@@ -680,7 +680,7 @@ export default function WorkspaceAgentPanel({ isMobileLayout = false }) {
         <div className="scroll-thin" style={{ flex: 1, minHeight: 0, minWidth: 0, width: "100%", overflowY: "auto", overflowX: "hidden", display: "grid", gridTemplateColumns: isMobileLayout ? "minmax(0, 1fr)" : "minmax(0, 1fr) minmax(0, 1fr)", gap: 12 }}>
           <div style={{ minWidth: 0, maxWidth: "100%", display: "flex", flexDirection: "column", gap: 8, padding: 11, borderRadius: 8, border: "1px solid var(--border-hud)", background: "rgba(6, 15, 25, 0.72)" }}>
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
-              <span className="hud-title"><Terminal size={13} /> VECTOR-APEX CODEX OPERATÖRÜ</span>
+              <span className="hud-title"><Terminal size={13} /> APEX CODEX OPERATÖRÜ</span>
               <button
                 type="button"
                 className="hud-btn"
@@ -1031,7 +1031,7 @@ export default function WorkspaceAgentPanel({ isMobileLayout = false }) {
         <div className="scroll-thin" style={{ flex: 1, minHeight: 0, minWidth: 0, width: "100%", overflowY: "auto", overflowX: "hidden", display: "grid", gridTemplateColumns: isMobileLayout ? "minmax(0, 1fr)" : "minmax(0, 1fr) minmax(0, 1fr)", gap: 12 }}>
           <div style={{ minWidth: 0, maxWidth: "100%", display: "flex", flexDirection: "column", gap: 8, padding: 11, borderRadius: 8, border: "1px solid var(--border-hud)", background: "rgba(6, 15, 25, 0.72)" }}>
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
-              <span className="hud-title"><Play size={13} /> VOXAGAME ↔ VECTOR-APEX STÜDYO KÖPRÜSÜ</span>
+              <span className="hud-title"><Play size={13} /> VOXAGAME ↔ APEX STÜDYO KÖPRÜSÜ</span>
               <span className="mono" style={{ fontSize: 10, color: voxaStatus?.built ? "#4ade80" : "#fbbf24" }}>
                 {voxaStatus?.built ? "HAZIR · DERLENDİ" : voxaStatus?.installed ? "KURULU" : "BEKLİYOR"}
               </span>

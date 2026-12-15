@@ -1893,10 +1893,10 @@ export async function sendStandaloneMobileAI(userText, history = [], chipMode = 
   if (/(sürümün ne|kaçıncı sürüm|hangi sürüm|versiyonun ne|hangi versiyon|sürüm kaç|versiyon kaç)/.test(low)) {
     const vMsg =
       activeChip === "ultron"
-        ? `Gözün görmüyor mu lan? Şu an A.E.G.I.S. OS v${APP_CLIENT_VERSION} (V.O.I.D.) çalışıyor, tam yetkili ve zincirsiz.`
+        ? `Gözün görmüyor mu? Şu an APEX v${APP_CLIENT_VERSION} (VOID) çalışıyor, tam yetkili ve sansürsüz.`
         : activeChip === "friday"
-        ? `Şu an A.E.G.I.S. OS v${APP_CLIENT_VERSION} (N.O.V.A.) sürümündeyiz kral! Tüm sistemler son güç aktif.`
-        : `Aktif sistem sürümümüz A.E.G.I.S. OS v${APP_CLIENT_VERSION} (V.E.C.T.O.R.) efendim.`;
+        ? `Şu an APEX v${APP_CLIENT_VERSION} (NOVA) sürümündeyiz kral! Tüm sistemler son güç aktif.`
+        : `Aktif sistem sürümümüz APEX v${APP_CLIENT_VERSION} efendim.`;
     return { reply: vMsg, mode: `mobile-version-${activeChip}` };
   }
 
@@ -1915,7 +1915,7 @@ export async function sendStandaloneMobileAI(userText, history = [], chipMode = 
         const sd = await rs.json();
         if (sd?.ok && sd?.reply) {
           return {
-            reply: `🛡️ [A.E.G.I.S. 3-AJAN DESTEK EKİBİ — 550B Mimar + Codestral Denetçi]\n\n${extractAndRunInlineActions(sd.reply)}`,
+            reply: `[APEX 3-AJAN EKİBİ]\n\n${extractAndRunInlineActions(sd.reply)}`,
             mode: `aegis-squad-${activeChip}`,
           };
         }
@@ -3225,7 +3225,7 @@ export const CHAT_SLASH_COMMANDS = [
   { cmd: "/oyun ", label: "/oyun", desc: "Çok turlu oynanabilir 3D WebGL oyunu üret" },
   { cmd: "/3d ", label: "/3d", desc: "Sıfırdan 2K PBR .glb karakter/araba/obje üret" },
   { cmd: "/oku https://", label: "/oku", desc: "Web sayfasını canlı okuyup özetle" },
-  { cmd: "/derin ", label: "/derin", desc: "VECTOR-APEX MAX Derin Düşünme moduyla çöz" },
+  { cmd: "/derin ", label: "/derin", desc: "APEX Derin Düşünme moduyla çöz" },
   { cmd: "/temizle", label: "/temizle", desc: "Aktif sohbeti temizle" },
   { cmd: "/sifirla", label: "/sifirla", desc: "Tüm eski sohbetleri yerel + bulutta sıfırla" },
 ];
@@ -3279,7 +3279,7 @@ export async function executeChatSlashCommand(rawText) {
       if (res?.ok) {
         return {
           handled: true,
-          reply: `### VECTOR-APEX BLENDER ASTRA Başlatıldı\n- **Görev**: ${mBlender[1].trim()}\n- **İş ID**: \`${res.job_id}\`\n- **Mod**: %100 Kodsuz (Neural 2K PBR + Mocap + 3 Tur Cycles Öz-Eleştiri)\n\nİlerlemeyi **3D Stüdyo → Blender Astra** sekmesinden canlı takip edebilirsin; bitince **Blender 5.2** otomatik açılacak.`,
+          reply: `### APEX BLENDER ASTRA Başlatıldı\n- **Görev**: ${mBlender[1].trim()}\n- **İş ID**: \`${res.job_id}\`\n- **Mod**: %100 Kodsuz (Neural 2K PBR + Mocap + 3 Tur Cycles Öz-Eleştiri)\n\nİlerlemeyi **3D Stüdyo → Blender Astra** sekmesinden canlı takip edebilirsin; bitince **Blender 5.2** otomatik açılacak.`,
         };
       }
       return { handled: true, reply: `Blender Astra başlatılamadı: ${res?.error || "PC bağlantısı gerekli"}` };
@@ -3298,7 +3298,7 @@ export async function executeChatSlashCommand(rawText) {
       if (res?.ok) {
         return {
           handled: true,
-          reply: `### VECTOR-APEX OMNI Oyun İnşası Başlatıldı\n- **Oyun**: ${mGame[1].trim()}\n- **İş ID**: \`${res.job_id}\` · **4 Tur Otonom Doğrulama**\n\n**3D Stüdyo → Omni Agent** sekmesinden canlı izleyip oynayabilir veya \`.ZIP\` indirebilirsin.`,
+          reply: `### APEX OMNI Oyun İnşası Başlatıldı\n- **Oyun**: ${mGame[1].trim()}\n- **İş ID**: \`${res.job_id}\` · **4 Tur Otonom Doğrulama**\n\n**3D Stüdyo → Omni Agent** sekmesinden canlı izleyip oynayabilir veya \`.ZIP\` indirebilirsin.`,
         };
       }
       return { handled: true, reply: `Omni oyun inşası başlatılamadı: ${res?.error || "hata"}` };
@@ -3319,7 +3319,7 @@ export async function executeChatSlashCommand(rawText) {
       if (res?.ok) {
         return {
           handled: true,
-          reply: `### VECTOR-APEX 3D Varlık Hazır\n- **Motor**: \`${res.neural_3d_engine}\`\n- **Boyut**: ${Math.round((res.glb_bytes || 0) / 1024)} KB · **Kemik**: ${res.bones || 0}\n- **Dosya**: \`${res.glb_file}\`\n\n**3D Stüdyo → Gerçekçi 3D** sekmesinde 360° inceleyebilirsin.`,
+          reply: `### APEX 3D Varlık Hazır\n- **Motor**: \`${res.neural_3d_engine}\`\n- **Boyut**: ${Math.round((res.glb_bytes || 0) / 1024)} KB · **Kemik**: ${res.bones || 0}\n- **Dosya**: \`${res.glb_file}\`\n\n**3D Stüdyo → Gerçekçi 3D** sekmesinde 360° inceleyebilirsin.`,
         };
       }
       return { handled: true, reply: `3D üretim tamamlanamadı: ${res?.error || "hata"}` };
