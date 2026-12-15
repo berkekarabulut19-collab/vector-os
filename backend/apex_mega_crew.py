@@ -31,7 +31,7 @@ from apex_distill_forge import record_auto_dpo_pair
 from apex_multimodel_3d import generate_multimodel_3d_asset
 from apex_omni_agent import _call_super_brain, _strip_think_and_fence, export_project_zip
 from apex_pbr_draco import generate_multi_material_pbr_pack
-from apex_polyhaven import prepare_project_polyhaven_pack
+from apex_polyhaven import overlay_cc0_scans_onto_project, prepare_project_polyhaven_pack
 from apex_studio_team import audit_procedural_craft
 from apex_webgl_critic import run_webgl_runtime_audit
 
@@ -136,40 +136,40 @@ def _infer_plan_from_prompt(prompt: str) -> dict[str, Any]:
         terrain_style = "cyber_district"
         weather = "rain"
         materials = ["cyber_neon_grid", "wet_asphalt", "carbon_fiber", "tactical_fabric", "brushed_metal"]
-        sky = {"topHex": "0x030712", "horizonHex": "0x0f2744", "sunGlowHex": "0x22d3ee"}
+        sky = {"topHex": "0x0b1628", "horizonHex": "0x274464", "sunGlowHex": "0x22d3ee"}
         hero = {"name": "Vex-09", "archetype": "cyber_operative", "suit": "#0f172a", "armor": "#1e293b", "accent": "#22d3ee", "has_cape": True, "gear": "pulse_blade"}
         enemies = {"name": "Drone-Enforcer", "count": 4, "armor": "#334155", "accent": "#f43f5e", "radius": 24}
-        vehicle = {"name": "Interceptor-X", "primary": "#0ea5e9", "accent": "#22d3ee", "max_speed": 42} if wants_car else None
+        vehicle = {"name": "Interceptor-X", "primary": "#d8dee8", "accent": "#ef4444", "max_speed": 46} if wants_car else None
     elif is_fantasy:
         genre = "fantasy_rpg"
         biome = "ancient_obsidian_ruins"
         terrain_style = "ancient_ruins"
         weather = "embers"
         materials = ["ancient_stone", "forest_moss", "brushed_metal", "tactical_fabric", "skin_organic"]
-        sky = {"topHex": "0x0c0a18", "horizonHex": "0x311e26", "sunGlowHex": "0xf59e0b"}
+        sky = {"topHex": "0x181020", "horizonHex": "0x4e2d31", "sunGlowHex": "0xf59e0b"}
         hero = {"name": "Kaelen", "archetype": "arcane_blade", "suit": "#27272a", "armor": "#d97706", "accent": "#fbbf24", "has_cape": True, "gear": "runeblade"}
         enemies = {"name": "Stone-Sentinel", "count": 4, "armor": "#44403c", "accent": "#ef4444", "radius": 22}
-        vehicle = {"name": "War-Chariot", "primary": "#78350f", "accent": "#f59e0b", "max_speed": 26} if wants_car else None
-    elif is_forest or is_horror:
+        vehicle = {"name": "War-Chariot", "primary": "#78350f", "accent": "#f59e0b", "max_speed": 28} if wants_car else None
+    elif (is_forest or is_horror) and not wants_car:
         genre = "survival_horror" if is_horror else "open_world_action"
         biome = "misty_pine_valley"
         terrain_style = "forest_clearing"
         weather = "spores" if not is_horror else "mist"
         materials = ["forest_moss", "ancient_stone", "tactical_fabric", "skin_organic", "brushed_metal"]
-        sky = {"topHex": "0x040f0f", "horizonHex": "0x15322e", "sunGlowHex": "0x84cc16"}
+        sky = {"topHex": "0x14242b", "horizonHex": "0x446670", "sunGlowHex": "0xfbbf24"}
         hero = {"name": "Sora", "archetype": "pathfinder", "suit": "#1f2937", "armor": "#3f6212", "accent": "#a3e635", "has_cape": False, "gear": "carbine_lantern"}
         enemies = {"name": "Stalker-Unit", "count": 4, "armor": "#1c1917", "accent": "#f97316", "radius": 26}
-        vehicle = {"name": "Recon-Buggy", "primary": "#365314", "accent": "#eab308", "max_speed": 30} if wants_car else None
+        vehicle = {"name": "Recon-Buggy", "primary": "#cbd5e1", "accent": "#f97316", "max_speed": 34} if wants_car else None
     else:
         genre = "racing_sim" if wants_car and not is_shooter else ("tactical_shooter" if is_shooter else "open_world_action")
         biome = "storm_night_metropolis"
         terrain_style = "urban_asphalt"
         weather = "rain"
-        materials = ["wet_asphalt", "carbon_fiber", "brushed_metal", "tactical_fabric", "skin_organic"]
-        sky = {"topHex": "0x040916", "horizonHex": "0x162b4a", "sunGlowHex": "0x38bdf8"}
+        materials = ["forest_moss", "wet_asphalt", "carbon_fiber", "brushed_metal", "tactical_fabric"]
+        sky = {"topHex": "0x162436", "horizonHex": "0x52728f", "sunGlowHex": "0xf59e0b"}
         hero = {"name": "Apex-Agent", "archetype": "tactical_specialist", "suit": "#1e293b", "armor": "#475569", "accent": "#38bdf8", "has_cape": False, "gear": "tactical_rifle"}
         enemies = {"name": "Syndicate-Guard", "count": 4, "armor": "#27272a", "accent": "#fb7185", "radius": 26}
-        vehicle = {"name": "Strada-Apex-GT", "primary": "#e11d48", "accent": "#38bdf8", "max_speed": 46} if (wants_car or genre == "open_world_action") else None
+        vehicle = {"name": "Strada-Apex-GT", "primary": "#d8dee8", "accent": "#ef4444", "max_speed": 48} if (wants_car or genre == "open_world_action") else None
 
     return {
         "title": "VECTOR-APEX MEGA WORLD",
@@ -217,9 +217,19 @@ def _agent_world_director(prompt: str, log_fn: Any) -> dict[str, Any]:
                         "ancient_stone", "forest_moss", "cyber_neon_grid", "tactical_fabric", "skin_organic",
                     }
                     mats = [str(x).strip().lower() for x in parsed["materials"] if str(x).strip().lower() in valid_mats]
+                    is_explicit_cyber = any(w in prompt.lower() for w in ("siber", "cyber", "neon", "tron", "sci-fi"))
+                    if not is_explicit_cyber:
+                        mats = [m for m in mats if m != "cyber_neon_grid"]
                     if mats:
+                        fallback_t = plan["terrain_style"]
+                        fallback_v = plan.get("vehicle_spec")
                         plan.update({k: v for k, v in parsed.items() if v is not None or k == "vehicle_spec"})
                         plan["materials"] = mats
+                        if fallback_t == "urban_asphalt" and parsed.get("terrain_style") in ("mountain_valley", "ancient_ruins", "forest_clearing"):
+                            plan["terrain_style"] = "urban_asphalt"
+                        wants_veh_prompt = any(w in prompt.lower() for w in ("araba", "araç", "yarış", "yaris", "sür", "kokpit", "car", "vehicle", "racing"))
+                        if fallback_v and (plan.get("genre") == "racing_sim" or wants_veh_prompt) and not plan.get("vehicle_spec"):
+                            plan["vehicle_spec"] = fallback_v
                     log_fn(f"AI Plan ({engine}): genre={plan['genre']}, terrain={plan['terrain_style']}, mats={plan['materials']}")
                     return plan
             except Exception:
@@ -232,13 +242,13 @@ def _agent_world_director(prompt: str, log_fn: Any) -> dict[str, Any]:
 # AJAN 2: MaterialArchitect — 5-Channel Procedural PBR + PolyHaven + src/materials.js
 # ─────────────────────────────────────────────────────────────────────────────
 
-def _render_materials_js(materials: list[str], polyhaven_meta: dict[str, Any]) -> str:
+def _render_materials_js(materials: list[str], polyhaven_meta: dict[str, Any], tex_dir: Path | None = None) -> str:
     hdri_url = ""
-    if polyhaven_meta.get("hdri"):
-        # relative path if downloaded locally inside textures/polyhaven/
-        hp = Path(str(polyhaven_meta["hdri"]))
-        if hp.exists():
-            hdri_url = f"./textures/polyhaven/{hp.name}"
+    raw_hdr = str(polyhaven_meta.get("hdri") or "")
+    if raw_hdr:
+        hdr_name = Path(raw_hdr).name
+        if tex_dir is None or (tex_dir / "polyhaven" / hdr_name).exists():
+            hdri_url = f"./textures/polyhaven/{hdr_name}"
 
     mat_entries = ", ".join(json.dumps(m) for m in materials)
     return f"""// Auto-generated by Ajan 2: MaterialArchitect (5-Channel PNG PBR Loader)
@@ -285,10 +295,10 @@ export async function loadGameMaterials(plan = {{}}) {{
   const loader = new THREE.TextureLoader();
   const has = (k) => MATERIAL_KEYS.includes(k);
   const pickGround = () => {{
-    if (has('cyber_neon_grid')) return 'cyber_neon_grid';
-    if (has('ancient_stone')) return 'ancient_stone';
     if (has('forest_moss')) return 'forest_moss';
-    return has('wet_asphalt') ? 'wet_asphalt' : (MATERIAL_KEYS[0] || 'wet_asphalt');
+    if (has('ancient_stone')) return 'ancient_stone';
+    if (has('cyber_neon_grid')) return 'cyber_neon_grid';
+    return has('wet_asphalt') ? 'wet_asphalt' : (MATERIAL_KEYS[0] || 'forest_moss');
   }};
   const pickArmor = () => {{
     if (has('carbon_fiber')) return 'carbon_fiber';
@@ -300,12 +310,18 @@ export async function loadGameMaterials(plan = {{}}) {{
   const pickStone = () => (has('ancient_stone') ? 'ancient_stone' : (has('forest_moss') ? 'forest_moss' : pickGround()));
 
   const gKind = pickGround();
+  const isHighwayGround = String(plan?.terrain_style || '') === 'urban_asphalt' && !has('forest_moss');
+  const isEarthyHill = isHighwayGround || gKind === 'forest_moss';
   const groundMat = makePbrFromFolder(loader, gKind, {{
-    repeat: 18,
-    roughness: gKind === 'wet_asphalt' || gKind === 'cyber_neon_grid' ? 0.34 : 0.78,
-    metalness: gKind === 'cyber_neon_grid' ? 0.45 : 0.08,
-    clearcoat: gKind === 'wet_asphalt' ? 0.55 : 0.0,
+    repeat: 22,
+    roughness: isEarthyHill ? 0.94 : (gKind === 'wet_asphalt' || gKind === 'cyber_neon_grid' ? 0.42 : 0.85),
+    metalness: gKind === 'cyber_neon_grid' ? 0.45 : (isEarthyHill ? 0.0 : 0.05),
+    clearcoat: isEarthyHill ? 0.0 : (gKind === 'wet_asphalt' ? 0.35 : 0.0),
   }});
+  if (isEarthyHill) {{
+    groundMat.color = new THREE.Color('#243025');
+    groundMat.envMapIntensity = 0.22;
+  }}
 
   return {{
     materialsLoaded: MATERIAL_KEYS,
@@ -339,105 +355,130 @@ def _default_env_js(plan: dict[str, Any]) -> str:
     is_ruins = t_style == "ancient_ruins"
     is_forest = t_style in ("forest_clearing", "mountain_valley")
 
-    p_col = "0x38bdf8" if weather in ("rain", "snow") else ("0xf97316" if weather == "embers" else "0xa3e635")
-    p_spd = -10.5 if weather == "rain" else (1.8 if weather == "embers" else -1.4)
-    return f"""// Auto-generated by Ajan 4: WorldBiomeAgent
+    p_col = "0xbfe0ff" if weather in ("rain", "snow") else ("0xff8a2b" if weather == "embers" else "0xc4e89a")
+    p_spd = -12.0 if weather == "rain" else (1.9 if weather == "embers" else -1.4)
+    hill_scale = 0.95 if is_road else (1.15 if is_forest else 0.75)
+    f_base = "0x18251c" if is_road or is_forest else "0x241d17"
+    f_tip = "0x5a754f" if is_road else ("0x6aa346" if is_forest else "0x7c5a3c")
+    f_count = 24000 if is_road or is_forest else 8500
+
+    return f"""// Auto-generated by Ajan 4: WorldBiomeAgent (Photoreal V2 Spline + FBM Clouds + 14K Instanced Foliage)
 import * as THREE from 'three';
-import {{ createAtmosphericSkyDome, createWetAsphaltShaderMaterial }} from './vault/apex_shaders.js';
+import {{ createAtmosphericSkyDome, createWetAsphaltShaderMaterial, buildHorizonMountainRing }} from './vault/apex_shaders.js';
 import {{ applyWindSwayMaterial, AtmosphericParticleField }} from './vault/apex_living_kinematics.js';
+import {{ SplineCorridorWorld, buildRoadsideInfrastructure, buildHorizonMegastructure }} from './vault/apex_world_sculpt.js';
+import {{ InstancedFoliageField }} from './vault/apex_foliage.js';
 
 const TERRAIN_STYLE = {json.dumps(t_style)};
 
+export const WORLD_CORRIDOR = new SplineCorridorWorld(
+  [
+    new THREE.Vector3(0, 0.0, 96),
+    new THREE.Vector3(2.2, 0.25, 42),
+    new THREE.Vector3(-1.4, 0.15, 0),
+    new THREE.Vector3(-9.5, 0.65, -48),
+    new THREE.Vector3(-22.0, 1.35, -108),
+  ],
+  {{ corridorHalfWidth: {5.6 if is_road else 4.8}, blendWidth: 9.5, hillScale: {hill_scale} }}
+);
+
 export function getTerrainHeight(x, z) {{
-  if (TERRAIN_STYLE === 'urban_asphalt' || TERRAIN_STYLE === 'cyber_district') {{
-    const ax = Math.abs(x);
-    if (ax < 9.0) return 0.0;
-    const bank = Math.min(1.0, (ax - 9.0) / 10.0);
-    return bank * (1.2 + Math.sin(x * 0.14) * Math.cos(z * 0.11) * 1.45);
-  }}
-  if (TERRAIN_STYLE === 'ancient_ruins') {{
-    const r = Math.hypot(x, z);
-    const plaza = r < 14.0 ? 0.35 : 0.0;
-    return plaza + Math.sin(x * 0.08) * Math.cos(z * 0.08) * 1.65 + Math.sin(x * 0.21 + z * 0.13) * 0.45;
-  }}
-  return Math.sin(x * 0.075) * Math.cos(z * 0.075) * 2.1 + Math.sin(x * 0.19 - z * 0.14) * 0.55;
+  return WORLD_CORRIDOR.getHeight(x, z);
 }}
 
 export async function buildWorldEnvironment(scene, mats, plan = {{}}) {{
-  const sky = createAtmosphericSkyDome(
-    {sky.get("topHex", "0x040916")},
-    {sky.get("horizonHex", "0x162b4a")},
-    {sky.get("sunGlowHex", "0x38bdf8")}
-  );
-  scene.add(sky);
-  scene.fog = new THREE.FogExp2({sky.get("horizonHex", "0x162b4a")}, 0.011);
+  const topH = {sky.get("topHex", "0x162436")};
+  const horH = {sky.get("horizonHex", "0x52728f")};
+  const glowH = {sky.get("sunGlowHex", "0xf59e0b")};
 
-  const terrainGeo = new THREE.PlaneGeometry(180, 180, 96, 96);
+  const sky = createAtmosphericSkyDome(topH, horH, glowH);
+  scene.add(sky);
+  scene.fog = new THREE.FogExp2(horH, 0.0068);
+
+  const mountains = buildHorizonMountainRing(horH, topH, 195);
+  scene.add(mountains);
+
+  const terrainGeo = new THREE.PlaneGeometry(240, 260, 128, 128);
   terrainGeo.rotateX(-Math.PI / 2);
   const pos = terrainGeo.attributes.position;
   for (let i = 0; i < pos.count; i++) {{
     const vx = pos.getX(i);
     const vz = pos.getZ(i);
-    pos.setY(i, getTerrainHeight(vx, vz));
+    const sub = WORLD_CORRIDOR.nearest(vx, vz).dist < 6.2 ? -0.22 : 0.0;
+    pos.setY(i, getTerrainHeight(vx, vz) + sub);
   }}
   terrainGeo.computeVertexNormals();
-  const terrainMat = {str(is_road).lower()} ? createWetAsphaltShaderMaterial() : mats.ground;
-  const terrainMesh = new THREE.Mesh(terrainGeo, terrainMat);
+  const terrainMesh = new THREE.Mesh(terrainGeo, mats.ground);
   terrainMesh.receiveShadow = true;
   terrainMesh.name = 'biome_terrain';
   scene.add(terrainMesh);
 
-  const warmGlow = new THREE.PointLight({sky.get("sunGlowHex", "0x38bdf8")}, 2.2, 48, 1.4);
-  warmGlow.position.set(0, 7.5, -8);
-  scene.add(warmGlow);
-
+  let splineMat = mats.stone;
   if ({str(is_road).lower()}) {{
-    const roadGeo = new THREE.PlaneGeometry(16, 180, 1, 32);
-    roadGeo.rotateX(-Math.PI / 2);
-    const roadMesh = new THREE.Mesh(roadGeo, mats.ground);
-    roadMesh.position.y = 0.03;
-    roadMesh.receiveShadow = true;
-    scene.add(roadMesh);
+    splineMat = createWetAsphaltShaderMaterial({{
+      baseHex: {("0x0b1018" if t_style == "cyber_district" else "0x111720")},
+      reflHex: horH,
+      warmHex: glowH,
+      wetness: 0.86,
+      doubleYellow: true,
+    }});
   }}
+  const roadRibbon = WORLD_CORRIDOR.buildSplineRibbon(splineMat, {{
+    width: {10.4 if is_road else 6.8},
+    segments: 240,
+    yOffset: 0.05,
+  }});
+  scene.add(roadRibbon);
 
-  const foliageMat = new THREE.MeshStandardMaterial({{
-    color: {("0x22c55e" if is_forest else "0x15803d")},
-    roughness: 0.72,
+  // 14,000+ single-draw-call wind-swaying roadside meadow/grass
+  const foliage = new InstancedFoliageField(scene, getTerrainHeight, WORLD_CORRIDOR, {{
+    count: {f_count},
+    areaWidth: 165,
+    areaDepth: 230,
+    baseHex: {f_base},
+    tipHex: {f_tip},
+    specularHex: 0xd9c79e,
+    maxHeight: {1.45 if is_road or is_forest else 0.95},
+  }});
+
+  buildRoadsideInfrastructure(scene, WORLD_CORRIDOR, {{
+    style: {("'highway_poles'" if is_road else "'lantern_path'")},
+    lampHex: {("0x22d3ee" if t_style == "cyber_district" else "0xffb347")},
+    beaconHex: 0xef4444,
+    woodMat: mats.stone,
+    metalMat: mats.armor,
+  }});
+
+  buildHorizonMegastructure(scene, new THREE.Vector3(-24, getTerrainHeight(-24, -104) - 1.5, -104), {{
+    style: 'industrial_walker',
+    hullMat: mats.armor,
+    glowHex: {("0x22d3ee" if t_style == "cyber_district" else "0xff7b2e")},
+  }});
+
+  const canopyMat = new THREE.MeshStandardMaterial({{
+    color: {("0x2d5e37" if is_forest else "0x1d3f2d")},
+    roughness: 0.74,
     metalness: 0.04,
   }});
-  applyWindSwayMaterial(foliageMat, {{ strength: 0.18, speed: 2.3, heightThreshold: 0.2 }});
+  applyWindSwayMaterial(canopyMat, {{ strength: 0.16, speed: 2.1, heightThreshold: 0.25 }});
 
   const landmarks = new THREE.Group();
   landmarks.name = 'biome_landmarks';
   const colliders = [];
 
-  for (let i = 0; i < 22; i++) {{
-    const angle = (i / 22) * Math.PI * 2;
-    const dist = 16 + (i % 4) * 11;
+  for (let i = 0; i < 24; i++) {{
+    const angle = (i / 24) * Math.PI * 2;
+    const dist = 24 + (i % 4) * 14;
     const lx = Math.cos(angle) * dist;
-    const lz = Math.sin(angle) * dist;
-    if ({str(is_road).lower()} && Math.abs(lx) < 10.5) continue;
+    const lz = Math.sin(angle) * dist - 14;
+    if (WORLD_CORRIDOR.nearest(lx, lz).dist < (TERRAIN_STYLE === 'urban_asphalt' ? 22.0 : 12.5)) continue;
     const ly = getTerrainHeight(lx, lz);
     const node = new THREE.Group();
     node.position.set(lx, ly, lz);
 
-    if ({str(is_road).lower()}) {{
-      const h = 7 + (i % 5) * 3.8;
-      const bldg = new THREE.Mesh(new THREE.BoxGeometry(4.2, h, 4.2), mats.armor);
-      bldg.position.y = h * 0.5;
-      bldg.castShadow = true;
-      bldg.receiveShadow = true;
-      node.add(bldg);
-      const crown = new THREE.Mesh(new THREE.BoxGeometry(3.4, 1.4, 3.4), mats.suit);
-      crown.position.y = h + 0.7;
-      node.add(crown);
-      const strip = new THREE.Mesh(new THREE.BoxGeometry(4.32, 0.28, 4.32), mats.accent);
-      strip.position.y = h * 0.78;
-      node.add(strip);
-      colliders.push({{ x: lx, z: lz, r: 2.6 }});
-    }} else if ({str(is_ruins).lower()}) {{
+    if ({str(is_ruins).lower()}) {{
       const ph = 4.6 + (i % 3) * 1.9;
-      const plinth = new THREE.Mesh(new THREE.BoxGeometry(2.1, 0.7, 2.1), mats.stone);
+      const plinth = new THREE.Mesh(new THREE.BoxGeometry(2.2, 0.7, 2.2), mats.stone);
       plinth.position.y = 0.35;
       plinth.castShadow = true;
       node.add(plinth);
@@ -445,31 +486,19 @@ export async function buildWorldEnvironment(scene, mats, plan = {{}}) {{
       col.position.y = 0.7 + ph * 0.5;
       col.castShadow = true;
       node.add(col);
-      const cap = new THREE.Mesh(new THREE.BoxGeometry(1.65, 0.48, 1.65), mats.stone);
-      cap.position.y = 0.7 + ph + 0.24;
-      cap.rotation.y = i * 0.35;
-      cap.castShadow = true;
-      node.add(cap);
-      if (i % 3 === 0) {{
-        const lintel = new THREE.Mesh(new THREE.BoxGeometry(3.6, 0.55, 1.15), mats.stone);
-        lintel.position.set(1.2, 0.7 + ph + 0.65, 0);
-        lintel.rotation.z = -0.14;
-        lintel.castShadow = true;
-        node.add(lintel);
-      }}
       const brazier = new THREE.Mesh(new THREE.OctahedronGeometry(0.32, 1), mats.accent);
-      brazier.position.y = 0.7 + ph + 0.78;
+      brazier.position.y = 0.7 + ph + 0.48;
       node.add(brazier);
-      colliders.push({{ x: lx, z: lz, r: 1.35 }});
-    }} else {{
-      const th = 3.2 + (i % 3) * 0.9;
-      const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.46, th, 8), mats.stone);
+      colliders.push({{ x: lx, z: lz, r: 1.4 }});
+    }} else if ({str(is_forest).lower()} || i % 2 === 0) {{
+      const th = 3.6 + (i % 3) * 1.1;
+      const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.45, th, 8), mats.stone);
       trunk.position.y = th * 0.5;
       trunk.castShadow = true;
       node.add(trunk);
       for (let tier = 0; tier < 3; tier++) {{
-        const crown = new THREE.Mesh(new THREE.ConeGeometry(2.1 - tier * 0.45, 2.4, 9), foliageMat);
-        crown.position.y = th + tier * 1.15;
+        const crown = new THREE.Mesh(new THREE.ConeGeometry(2.2 - tier * 0.48, 2.6, 9), canopyMat);
+        crown.position.y = th + tier * 1.25;
         crown.castShadow = true;
         node.add(crown);
       }}
@@ -480,20 +509,27 @@ export async function buildWorldEnvironment(scene, mats, plan = {{}}) {{
   scene.add(landmarks);
 
   const particles = new AtmosphericParticleField(scene, {{
-    count: 260,
-    spread: 52,
+    count: 280,
+    spread: 56,
     height: 18,
     color: {p_col},
-    size: 0.08,
+    size: 0.075,
     driftSpeed: {p_spd},
   }});
 
   return {{
     terrainMesh,
     colliders,
-    terrainMat,
-    updateEnv(dt, timeSec, anchorPos) {{
-      if (terrainMat?.uniforms?.uTime) terrainMat.uniforms.uTime.value = timeSec;
+    terrainMat: splineMat,
+    horizonHex: horH,
+    updateEnv(dt, timeSec, anchorPos, camPos = null) {{
+      if (sky?.material?.uniforms?.uTime) sky.material.uniforms.uTime.value = timeSec;
+      if (camPos) {{
+        sky.position.copy(camPos);
+        mountains.position.set(camPos.x, 0, camPos.z);
+      }}
+      if (splineMat?.uniforms?.uTime) splineMat.uniforms.uTime.value = timeSec;
+      foliage.update(timeSec);
       particles.update(dt, anchorPos);
     }},
   }};
@@ -824,111 +860,23 @@ export async function createCharacterController(scene, mats, getTerrainHeight, c
 def _default_props_js(plan: dict[str, Any], has_vehicle_glb: bool) -> str:
     v_spec = plan.get("vehicle_spec")
     has_v = bool(v_spec)
-    max_spd = float((v_spec or {}).get("max_speed", 42) or 42)
-    v_col = (v_spec or {}).get("primary", "#e11d48")
-    return f"""// Auto-generated by Ajan 6: VehiclePropAgent (Segmented Suspension + Interactive Props)
+    is_racing = str(plan.get("genre") or "") == "racing_sim"
+    max_spd = float((v_spec or {}).get("max_speed", 46) or 46)
+    v_col = (v_spec or {}).get("primary", "#d8dee8")
+    v_acc = (v_spec or {}).get("accent", "#ef4444")
+    return f"""// Auto-generated by Ajan 6: VehiclePropAgent (ExtrudeGeometry Supercar + Segmented Suspension)
 import * as THREE from 'three';
 import {{ RiggedVehicleSuspension }} from './vault/apex_living_kinematics.js';
 import {{ loadGeneratedAsset }} from './vault/apex_gltf_runtime.js';
-
-function buildSegmentedVehicle(mats) {{
-  const root = new THREE.Group();
-  root.name = 'hero_vehicle';
-  const chassis = new THREE.Group();
-  chassis.name = 'chassis';
-  root.add(chassis);
-
-  const shellMat = new THREE.MeshPhysicalMaterial({{
-    color: new THREE.Color({json.dumps(v_col)}),
-    metalness: 0.55,
-    roughness: 0.22,
-    clearcoat: 1.0,
-    clearcoatRoughness: 0.06,
-  }});
-
-  const lowerTub = new THREE.Mesh(new THREE.BoxGeometry(2.02, 0.44, 4.48), shellMat);
-  lowerTub.position.y = 0.54;
-  lowerTub.castShadow = true;
-  chassis.add(lowerTub);
-
-  const hood = new THREE.Mesh(new THREE.BoxGeometry(1.88, 0.24, 1.52), shellMat);
-  hood.position.set(0, 0.72, 1.38);
-  hood.rotation.x = 0.08;
-  hood.castShadow = true;
-  chassis.add(hood);
-
-  const cabinFrame = new THREE.Mesh(new THREE.BoxGeometry(1.68, 0.46, 1.95), mats.armor);
-  cabinFrame.position.set(0, 0.98, -0.22);
-  cabinFrame.castShadow = true;
-  chassis.add(cabinFrame);
-
-  const spoilerWing = new THREE.Mesh(new THREE.BoxGeometry(1.92, 0.07, 0.34), mats.armor);
-  spoilerWing.position.set(0, 1.02, -2.05);
-  spoilerWing.castShadow = true;
-  chassis.add(spoilerWing);
-
-  const tailBar = new THREE.Mesh(new THREE.BoxGeometry(1.76, 0.09, 0.05), new THREE.MeshBasicMaterial({{ color: 0xff2a55 }}));
-  tailBar.position.set(0, 0.66, -2.25);
-  chassis.add(tailBar);
-
-  const headLightBar = new THREE.Mesh(new THREE.BoxGeometry(1.66, 0.07, 0.05), mats.accent);
-  headLightBar.position.set(0, 0.62, 2.25);
-  chassis.add(headLightBar);
-
-  const glassMat = new THREE.MeshPhysicalMaterial({{
-    color: 0xdbeafe,
-    transparent: true,
-    opacity: 0.26,
-    roughness: 0.05,
-    metalness: 0.1,
-    depthWrite: false,
-  }});
-  const windshield = new THREE.Mesh(new THREE.PlaneGeometry(1.62, 0.62), glassMat);
-  windshield.position.set(0, 1.08, 0.96);
-  windshield.rotation.x = -0.35;
-  chassis.add(windshield);
-
-  const steerWheel = new THREE.Group();
-  steerWheel.name = 'steer_wheel';
-  steerWheel.position.set(-0.36, 0.96, 0.54);
-  const wheelRing = new THREE.Mesh(new THREE.TorusGeometry(0.14, 0.022, 8, 18), mats.suit);
-  steerWheel.add(wheelRing);
-  chassis.add(steerWheel);
-
-  const dashGlow = new THREE.Mesh(new THREE.BoxGeometry(0.48, 0.12, 0.04), mats.accent);
-  dashGlow.position.set(-0.36, 0.96, 0.72);
-  chassis.add(dashGlow);
-
-  const wheelOffsets = [
-    ['wheel_fl', -0.98, 0.38, 1.42],
-    ['wheel_fr',  0.98, 0.38, 1.42],
-    ['wheel_rl', -1.00, 0.38, -1.42],
-    ['wheel_rr',  1.00, 0.38, -1.42],
-  ];
-  for (const [wName, wx, wy, wz] of wheelOffsets) {{
-    const wNode = new THREE.Group();
-    wNode.name = wName;
-    wNode.position.set(wx, wy, wz);
-    const tire = new THREE.Mesh(new THREE.CylinderGeometry(0.38, 0.38, 0.28, 20), mats.suit);
-    tire.rotation.z = Math.PI / 2;
-    tire.castShadow = true;
-    wNode.add(tire);
-    const rim = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.24, 0.295, 10), mats.armor);
-    rim.rotation.z = Math.PI / 2;
-    wNode.add(rim);
-    root.add(wNode);
-  }}
-  return {{ root, steerWheel }};
-}}
+import {{ buildSculptedSupercar }} from './vault/apex_hard_surface.js';
 
 export async function buildVehiclesAndProps(scene, mats, getTerrainHeight) {{
   const relics = [];
-  for (let i = 0; i < 6; i++) {{
-    const a = (i / 6) * Math.PI * 2;
-    const rx = Math.cos(a) * 14.5;
-    const rz = Math.sin(a) * 14.5;
+  for (let i = 0; i < {("0" if is_racing else "6")}; i++) {{
+    const rx = (i % 2 === 0 ? -4.2 : 4.2);
+    const rz = 24 - i * 18;
     const ry = getTerrainHeight(rx, rz) + 1.15;
-    const orb = new THREE.Mesh(new THREE.OctahedronGeometry(0.38, 1), mats.accent);
+    const orb = new THREE.Mesh(new THREE.OctahedronGeometry(0.36, 1), mats.accent);
     orb.position.set(rx, ry, rz);
     orb.castShadow = true;
     scene.add(orb);
@@ -937,6 +885,7 @@ export async function buildVehiclesAndProps(scene, mats, getTerrainHeight) {{
 
   let vehicleRoot = null;
   let vehicleRig = null;
+  let exhaustFlames = [];
   if ({str(has_v).lower()}) {{
     let steerWheel = null;
     if ({str(has_vehicle_glb).lower()}) {{
@@ -945,11 +894,15 @@ export async function buildVehiclesAndProps(scene, mats, getTerrainHeight) {{
       }} catch {{ vehicleRoot = null; }}
     }}
     if (!vehicleRoot) {{
-      const built = buildSegmentedVehicle(mats);
+      const built = buildSculptedSupercar(mats, {{ bodyHex: {json.dumps(v_col)}, accentHex: {json.dumps(v_acc)} }});
       vehicleRoot = built.root;
       steerWheel = built.steerWheel;
+      exhaustFlames = built.exhaustFlames || [];
     }}
-    vehicleRoot.position.set(4.5, getTerrainHeight(4.5, -5.0), -5.0);
+    const vx = {("0.8" if is_racing else "2.4")};
+    const vz = {("12.0" if is_racing else "2.0")};
+    vehicleRoot.position.set(vx, getTerrainHeight(vx, vz), vz);
+    vehicleRoot.rotation.y = Math.PI + 0.08;
     scene.add(vehicleRoot);
     vehicleRig = new RiggedVehicleSuspension(vehicleRoot, {{
       steerWheel,
@@ -962,6 +915,7 @@ export async function buildVehiclesAndProps(scene, mats, getTerrainHeight) {{
 
   return {{
     hasVehicle: Boolean(vehicleRoot),
+    startInVehicle: {str(has_v and is_racing).lower()},
     vehicleRoot,
     relics,
     update(dt, timeSec, keys, charCtrl, sound) {{
@@ -994,13 +948,17 @@ export async function buildVehiclesAndProps(scene, mats, getTerrainHeight) {{
           else vState.speed *= Math.max(0, 1 - dt * 1.8);
           if (braking) vState.speed *= Math.max(0, 1 - dt * 5.0);
           vehicleRoot.rotation.y += steerInput * Math.min(1.0, Math.abs(vState.speed) / 8.0) * 1.65 * dt;
-          vehicleRoot.position.x = THREE.MathUtils.clamp(vehicleRoot.position.x + Math.sin(vehicleRoot.rotation.y) * vState.speed * dt, -82, 82);
-          vehicleRoot.position.z = THREE.MathUtils.clamp(vehicleRoot.position.z + Math.cos(vehicleRoot.rotation.y) * vState.speed * dt, -82, 82);
+          vehicleRoot.position.x = THREE.MathUtils.clamp(vehicleRoot.position.x + Math.sin(vehicleRoot.rotation.y) * vState.speed * dt, -92, 92);
+          vehicleRoot.position.z = THREE.MathUtils.clamp(vehicleRoot.position.z + Math.cos(vehicleRoot.rotation.y) * vState.speed * dt, -108, 108);
           vehicleRoot.position.y = getTerrainHeight(vehicleRoot.position.x, vehicleRoot.position.z);
           charCtrl.heroRoot.position.copy(vehicleRoot.position);
           if (sound) sound.updateRpm(Math.min(1, Math.abs(vState.speed) / {max_spd}), throttle > 0);
         }} else {{
           vState.speed *= Math.max(0, 1 - dt * 4.0);
+        }}
+        for (const fl of exhaustFlames) {{
+          const pulse = 0.72 + Math.sin(timeSec * 28.0) * 0.25 + Math.min(1.2, Math.abs(vState.speed) * 0.03);
+          fl.scale.set(1, pulse, 1);
         }}
         vehicleRig.update(dt, timeSec, vState.speed, steerInput, throttle > 0 ? 1 : 0, braking);
       }}
@@ -1038,15 +996,26 @@ async function bootstrapMegaGame() {
   const plan = window.__MEGA_PLAN__ || {};
   const mats = await loadGameMaterials(plan);
   const env = await buildWorldEnvironment(scene, mats, plan);
-  const fx = setupStudioLightingAndPostFX(scene, renderer, camera, mats.hdriUrl || '');
+  const fx = setupStudioLightingAndPostFX(scene, renderer, camera, mats.hdriUrl || '', {
+    skyFillHex: Number(plan?.sky?.horizonHex || 0x52728f),
+    groundFillHex: 0x16212c,
+    bloomStrength: 0.36,
+    bloomThreshold: 0.80,
+  });
   const charCtrl = await createCharacterController(scene, mats, getTerrainHeight, env.colliders);
+  charCtrl.heroRoot.position.set(-0.5, getTerrainHeight(-0.5, 16), 16);
+  charCtrl.heroRoot.rotation.y = Math.PI;
   const propsCtrl = await buildVehiclesAndProps(scene, mats, getTerrainHeight);
+  if (propsCtrl.startInVehicle && propsCtrl.vehicleRoot) {
+    charCtrl.state.inVehicle = true;
+    charCtrl.heroRoot.visible = false;
+  }
   const sound = new ApexSoundEngine();
 
   const keys = Object.create(null);
   let camMode = 0;
-  let camYaw = 0.0;
-  let camPitch = 0.28;
+  let camYaw = 0.04;
+  let camPitch = 0.14;
   let dragPrev = null;
 
   const unlockAudio = () => sound.init();
@@ -1116,24 +1085,25 @@ async function bootstrapMegaGame() {
     charCtrl.update(dt, elapsed, keys, camYaw);
     const pStats = propsCtrl.update(dt, elapsed, keys, charCtrl, sound);
     const targetNode = charCtrl.state.inVehicle && propsCtrl.vehicleRoot ? propsCtrl.vehicleRoot : charCtrl.heroRoot;
-    env.updateEnv(dt, elapsed, targetNode.position);
+    env.updateEnv(dt, elapsed, targetNode.position, camera.position);
 
-    // Smooth AI cinematic + orbit camera
-    const targetPos = targetNode.position.clone().add(new THREE.Vector3(0, charCtrl.state.inVehicle ? 1.15 : 1.45, 0));
+    // Smooth AI cinematic + orbit camera framing horizon valley megastructure
+    const targetPos = targetNode.position.clone().add(new THREE.Vector3(0, charCtrl.state.inVehicle ? 1.15 : 1.48, 0));
     if (camMode === 2 && charCtrl.state.inVehicle) {
       const fwd = new THREE.Vector3(Math.sin(targetNode.rotation.y), 0, Math.cos(targetNode.rotation.y));
       camera.position.copy(targetPos).addScaledVector(fwd, 0.25);
       camera.lookAt(targetPos.clone().addScaledVector(fwd, 12));
     } else {
-      const autoYaw = camYaw + (dragPrev ? 0 : Math.sin(elapsed * 0.12) * 0.04);
-      const dist = charCtrl.state.inVehicle ? 7.4 : (camMode === 1 ? 3.2 : 5.4);
+      const autoYaw = camYaw + (dragPrev ? 0 : Math.sin(elapsed * 0.12) * 0.03);
+      const dist = charCtrl.state.inVehicle ? 6.8 : (camMode === 1 ? 3.2 : 5.6);
       const desiredCam = new THREE.Vector3(
         targetPos.x + Math.sin(autoYaw) * Math.cos(camPitch) * dist,
-        Math.max(getTerrainHeight(targetPos.x, targetPos.z) + 0.65, targetPos.y + Math.sin(camPitch) * dist),
+        Math.max(getTerrainHeight(targetPos.x, targetPos.z) + 1.15, targetPos.y + Math.sin(camPitch) * dist),
         targetPos.z + Math.cos(autoYaw) * Math.cos(camPitch) * dist
       );
-      camera.position.lerp(desiredCam, Math.min(1, dt * 8.5));
-      camera.lookAt(targetPos);
+      if (frames <= 2) camera.position.copy(desiredCam);
+      else camera.position.lerp(desiredCam, Math.min(1, dt * 8.5));
+      camera.lookAt(targetPos.clone().add(new THREE.Vector3(0, 0.45, -8.5)));
     }
 
     if (fx?.composer) fx.composer.render();
@@ -1243,7 +1213,7 @@ def _ai_refine_module(prompt: str, module_name: str, exports_contract: str, curr
 # ─────────────────────────────────────────────────────────────────────────────
 
 def _run_mega_crew_pipeline(job_id: str, prompt: str, max_rounds: int, generate_neural_3d: bool, allow_ai_code_refine: bool) -> None:
-    slug = f"mega_{time.strftime('%Y%m%d_%H%M%S')}_{job_id[:6]}"
+    slug = f"mega_{time.strftime('%Y%m%d_%H%M%S')}_{job_id[-8:]}"
     proj_dir = MEGA_PROJECTS_DIR / slug
     src_dir = proj_dir / "src"
     tex_dir = proj_dir / "textures"
@@ -1262,15 +1232,18 @@ def _run_mega_crew_pipeline(job_id: str, prompt: str, max_rounds: int, generate_
 
     # ── AJAN 2: MaterialArchitect ────────────────────────────────────────────
     _update_job(job_id, phase="Ajan 2: MaterialArchitect")
-    _set_agent(job_id, "material_architect", "running", f"5-kanallı PBR üretiliyor: {', '.join(plan['materials'])}")
+    _set_agent(job_id, "material_architect", "running", f"5-kanallı PBR + CC0 Taramalar üretiliyor: {', '.join(plan['materials'])}")
     pbr_res = generate_multi_material_pbr_pack(plan["materials"], tex_dir, size=512)
     poly_res: dict[str, Any] = {}
+    cc0_count = 0
     try:
-        poly_res = prepare_project_polyhaven_pack(prompt, tex_dir / "polyhaven", theme=plan.get("biome", ""))
+        cc0 = overlay_cc0_scans_onto_project(plan["materials"], tex_dir, theme=("night_city" if "cyber" in plan.get("terrain_style", "") else "alpine"))
+        cc0_count = len(cc0.get("cc0_enriched") or {})
+        poly_res = cc0.get("polyhaven") or {}
     except Exception:
         poly_res = {}
-    (src_dir / "materials.js").write_text(_render_materials_js(plan["materials"], poly_res), encoding="utf-8")
-    _set_agent(job_id, "material_architect", "done", f"{pbr_res.get('count', 0)} izolasyonlu PBR paketi (albedo/normal/rough/ao/metal)")
+    (src_dir / "materials.js").write_text(_render_materials_js(plan["materials"], poly_res, tex_dir=tex_dir), encoding="utf-8")
+    _set_agent(job_id, "material_architect", "done", f"{pbr_res.get('count', 0)} PBR paketi ({cc0_count} CC0 tarama + HDRI)")
 
     # ── AJAN 3: AssetFoundry ─────────────────────────────────────────────────
     _update_job(job_id, phase="Ajan 3: AssetFoundry")

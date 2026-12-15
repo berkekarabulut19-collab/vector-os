@@ -1,20 +1,37 @@
 # language: Python 3.14, file: backend/apex_polyhaven.py, target: Windows 11
-"""VECTOR-APEX 0 TL PolyHaven CC0 Fetcher:
-Downloads real CC0 1K HDRI (.hdr) and PBR Texture maps (Diffuse, Normal, Roughness) from PolyHaven CDN,
-with local runtime disk caching and offline procedural Canvas/Pillow fallback.
+"""VECTOR-APEX 0 TL PolyHaven & AmbientCG CC0 Fetcher:
+Downloads real CC0 1K/2K HDRIs (.hdr) from PolyHaven CDN and scanned PBR maps
+(Color, NormalGL, Roughness, AmbientOcclusion) from PolyHaven & AmbientCG v2 API,
+with local runtime disk caching and non-blocking offline fallback.
 """
 from __future__ import annotations
 
+import io
 import json
 import shutil
+import urllib.parse
 import urllib.request
+import zipfile
 from pathlib import Path
 from typing import Any
 
 from config import PROJECT_ROOT
 
 POLYHAVEN_CACHE = PROJECT_ROOT / "runtime" / "polyhaven_cache"
+AMBIENTCG_CACHE = PROJECT_ROOT / "runtime" / "ambientcg_cache"
 POLYHAVEN_CACHE.mkdir(parents=True, exist_ok=True)
+AMBIENTCG_CACHE.mkdir(parents=True, exist_ok=True)
+
+AMBIENTCG_QUERY_MAP: dict[str, str] = {
+    "wet_asphalt": "Asphalt",
+    "ancient_stone": "Rock",
+    "forest_moss": "Forest Ground",
+    "brushed_metal": "Brushed Metal",
+    "tactical_fabric": "Fabric",
+    "carbon_fiber": "Metal Plates",
+    "cyber_neon_grid": "Diamond Plate",
+    "alcantara": "Leather",
+}
 
 THEME_PRESETS: dict[str, dict[str, str]] = {
     "alpine": {
@@ -106,6 +123,99 @@ def fetch_polyhaven_pbr_maps(tex_id: str, res: str = "1k") -> dict[str, Path]:
             if _download_file(url, fp, timeout=16):
                 out[channel.lower()] = fp
     return out
+
+
+def fetch_ambientcg_pbr_maps(material_kind: str, res: str = "1K-JPG", timeout: int = 8) -> dict[str, Path]:
+    """Query ambientCG v2 CC0 API and unpack Color/NormalGL/Roughness/AO into cache (0 TL)."""
+    kind = str(material_kind or "wet_asphalt").lower().strip()
+    cache_dir = AMBIENTCG_CACHE / f"{kind}_{res}"
+    expected = {
+        "albedo": cache_dir / "albedo.jpg",
+        "normal": cache_dir / "normal.jpg",
+        "roughness": cache_dir / "roughness.jpg",
+        "ao": cache_dir / "ao.jpg",
+    }
+    if expected["albedo"].exists() and expected["normal"].exists():
+        return {k: p for k, p in expected.items() if p.exists()}
+
+    query = AMBIENTCG_QUERY_MAP.get(kind, kind.replace("_", " "))
+    api_url = (
+        f"https://ambientcg.com/api/v2/full_json?q={urllib.parse.quote(query)}"
+        "&limit=2&type=Material&include=downloadData"
+    )
+    try:
+        req = urllib.request.Request(api_url, headers={"User-Agent": "VECTOR-APEX-OS/25"})
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            payload = json.loads(resp.read().decode("utf-8"))
+        assets = payload.get("foundAssets") or []
+        dl_url = ""
+        for asset in assets:
+            downloads = (
+                (((asset.get("downloadFolders") or {}).get("default") or {}).get("downloadFiletypeCategories") or {})
+                .get("zip", {})
+                .get("downloads", [])
+            )
+            for item in downloads:
+                if str(item.get("attribute") or "").upper() == res.upper() and item.get("downloadLink"):
+                    dl_url = str(item["downloadLink"])
+                    break
+            if dl_url:
+                break
+        if not dl_url:
+            return {}
+        dl_req = urllib.request.Request(dl_url, headers={"User-Agent": "VECTOR-APEX-OS/25"})
+        with urllib.request.urlopen(dl_req, timeout=max(timeout, 12)) as zresp:
+            raw_zip = zresp.read()
+        cache_dir.mkdir(parents=True, exist_ok=True)
+        with zipfile.ZipFile(io.BytesIO(raw_zip)) as zf:
+            for member in zf.namelist():
+                low = member.lower()
+                target = None
+                if "_color." in low:
+                    target = expected["albedo"]
+                elif "_normalgl." in low:
+                    target = expected["normal"]
+                elif "_roughness." in low:
+                    target = expected["roughness"]
+                elif "_ambientocclusion." in low or "_ao." in low:
+                    target = expected["ao"]
+                if target:
+                    target.write_bytes(zf.read(member))
+        return {k: p for k, p in expected.items() if p.exists()}
+    except Exception:
+        return {}
+
+
+def overlay_cc0_scans_onto_project(materials: list[str], textures_root: Path, theme: str = "") -> dict[str, Any]:
+    """Enrich generated <textures_root>/<mat>/ folders with CC0 ambientCG/PolyHaven scans when reachable."""
+    root = Path(textures_root)
+    enriched: dict[str, list[str]] = {}
+    for mat in (materials or [])[:4]:
+        k = str(mat or "").lower().strip()
+        if not k or k == "skin_organic" or k == "cyber_neon_grid":
+            continue
+        maps = fetch_ambientcg_pbr_maps(k, res="1K-JPG", timeout=6)
+        if not maps:
+            continue
+        dst_dir = root / k
+        dst_dir.mkdir(parents=True, exist_ok=True)
+        copied_keys: list[str] = []
+        for ch, src in maps.items():
+            dst_png = dst_dir / f"{ch}.png"
+            try:
+                from PIL import Image
+                Image.open(src).convert("RGB" if ch in ("albedo", "normal") else "L").save(dst_png, format="PNG")
+                copied_keys.append(dst_png.name)
+            except Exception:
+                try:
+                    shutil.copy2(src, dst_dir / f"{ch}.jpg")
+                    copied_keys.append(f"{ch}.jpg")
+                except Exception:
+                    pass
+        if copied_keys:
+            enriched[k] = copied_keys
+    poly = prepare_project_polyhaven_pack(theme or "night rain road", root / "polyhaven", theme=theme)
+    return {"ok": True, "cc0_enriched": enriched, "polyhaven": poly}
 
 
 def prepare_project_polyhaven_pack(prompt: str, project_textures_dir: Path, theme: str = "") -> dict[str, Any]:

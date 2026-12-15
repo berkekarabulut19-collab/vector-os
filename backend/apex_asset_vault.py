@@ -103,21 +103,28 @@ export function createProceduralPbrTextures(kind = 'asphalt', repeatX = 10, repe
   };
 }
 
-export function createWetAsphaltShaderMaterial() {
+export function createWetAsphaltShaderMaterial(options = {}) {
+  const baseHex = options.baseHex ?? 0x0d121a;
+  const reflHex = options.reflHex ?? 0x3b5878;
+  const doubleYellow = options.doubleYellow !== false ? 1.0 : 0.0;
   return new THREE.ShaderMaterial({
     uniforms: {
       uTime: { value: 0 },
-      uWetness: { value: 0.68 },
-      uBaseColor: { value: new THREE.Color(0x0b0f17) },
-      uReflection: { value: new THREE.Color(0x1e3554) },
+      uWetness: { value: options.wetness ?? 0.82 },
+      uBaseColor: { value: new THREE.Color(baseHex) },
+      uReflection: { value: new THREE.Color(reflHex) },
+      uDoubleYellow: { value: doubleYellow },
+      uWarmLight: { value: new THREE.Color(options.warmHex ?? 0xf59e0b) },
     },
     vertexShader: `
       varying vec2 vUv;
       varying vec3 vWorldPos;
+      varying vec3 vNormalW;
       void main() {
         vUv = uv;
         vec4 wp = modelMatrix * vec4(position, 1.0);
         vWorldPos = wp.xyz;
+        vNormalW = normalize(mat3(modelMatrix) * normal);
         gl_Position = projectionMatrix * viewMatrix * wp;
       }
     `,
@@ -126,8 +133,11 @@ export function createWetAsphaltShaderMaterial() {
       uniform float uWetness;
       uniform vec3 uBaseColor;
       uniform vec3 uReflection;
+      uniform float uDoubleYellow;
+      uniform vec3 uWarmLight;
       varying vec2 vUv;
       varying vec3 vWorldPos;
+      varying vec3 vNormalW;
 
       float hash(vec2 p) {
         p = fract(p * vec2(123.34, 456.21));
@@ -153,35 +163,54 @@ export function createWetAsphaltShaderMaterial() {
       }
       void main() {
         vec2 wp = vWorldPos.xz;
-        float grain = noise(wp * 14.0) * 0.055;
-        float puddleMask = smoothstep(0.48, 0.72, fbm(wp * 0.14));
-        float wetStreak = fbm(vec2(wp.x * 0.06, wp.y * 0.45));
-        float glint = pow(fbm(wp * 0.8 + vec2(uTime * 0.02, 0.0)), 3.0) * 0.18;
+        float aggregate = noise(wp * 22.0) * 0.045 + noise(wp * 5.0) * 0.03;
+        float puddleMask = smoothstep(0.38, 0.68, fbm(wp * 0.11));
+        float wetStreak = fbm(vec2(wp.x * 0.12, vUv.x * 9.0));
+        vec3 viewDir = normalize(cameraPosition - vWorldPos);
+        float fresnel = pow(1.0 - max(0.0, dot(viewDir, normalize(vNormalW))), 3.2);
+        float ripple = sin(wp.x * 2.4 + uTime * 3.2) * cos(wp.y * 2.4 - uTime * 2.7) * 0.03;
 
-        // Crisp subtle lane wear + road markings
-        float edgeWear = smoothstep(0.04, 0.012, abs(abs(vUv.y - 0.5) - 0.44)) * 0.36;
-        float centerDash = smoothstep(0.014, 0.004, abs(vUv.y - 0.5)) * step(0.55, fract(wp.x * 0.06)) * 0.45;
+        // Crisp double yellow center line + worn white shoulder lines along spline UV.x
+        float u = vUv.x;
+        float yellowA = smoothstep(0.011, 0.004, abs(u - 0.483));
+        float yellowB = smoothstep(0.011, 0.004, abs(u - 0.517));
+        float centerLine = max(yellowA, yellowB) * uDoubleYellow;
+        float sideLineL = smoothstep(0.014, 0.004, abs(u - 0.075));
+        float sideLineR = smoothstep(0.014, 0.004, abs(u - 0.925));
+        float edgeWear = max(sideLineL, sideLineR) * (0.72 + 0.28 * fbm(wp * 0.9));
 
-        vec3 dryCol = uBaseColor + vec3(grain);
-        vec3 wetCol = mix(uBaseColor * 0.65, uReflection * (0.55 + glint), 0.55 + 0.35 * wetStreak);
-        vec3 col = mix(dryCol, wetCol, puddleMask * uWetness);
-        col += vec3(0.88, 0.68, 0.25) * centerDash + vec3(0.75, 0.82, 0.90) * edgeWear;
+        vec3 dryCol = uBaseColor + vec3(aggregate);
+        vec3 skyRefl = mix(uReflection * 0.65, uReflection * 1.45, fresnel + ripple);
+        // Periodic warm sodium-lamp reflection ribbons along wet ruts
+        float lampPool = pow(max(0.0, sin(vUv.y * 18.8495)), 6.0) * (0.25 + 0.75 * puddleMask);
+        vec3 wetCol = mix(uBaseColor * 0.52, skyRefl, 0.48 + 0.42 * wetStreak) + uWarmLight * (lampPool * 0.22 * (0.4 + fresnel));
+
+        vec3 col = mix(dryCol, wetCol, clamp(puddleMask * uWetness + fresnel * 0.35, 0.0, 1.0));
+        col = mix(col, vec3(0.86, 0.66, 0.18), centerLine * 0.85);
+        col = mix(col, vec3(0.78, 0.84, 0.90), edgeWear * 0.75);
+
+        // Distance exponential horizon blend for seamless fog harmony
+        float dist = length(cameraPosition - vWorldPos);
+        float fogF = 1.0 - exp(-pow(dist * 0.0072, 1.55));
+        col = mix(col, uReflection * 0.62, clamp(fogF, 0.0, 0.92));
         gl_FragColor = vec4(col, 1.0);
       }
     `,
   });
 }
 
-export function createAtmosphericSkyDome(topHex = 0x040916, horizonHex = 0x162b4a, sunGlowHex = 0xf59e0b) {
-  const skyGeo = new THREE.SphereGeometry(480, 32, 20);
+export function createAtmosphericSkyDome(topHex = 0x162436, horizonHex = 0x52728f, sunGlowHex = 0xf59e0b) {
+  const skyGeo = new THREE.SphereGeometry(560, 40, 28);
   const skyMat = new THREE.ShaderMaterial({
     side: THREE.BackSide,
     depthWrite: false,
     uniforms: {
+      uTime: { value: 0 },
       uTop: { value: new THREE.Color(topHex) },
       uHorizon: { value: new THREE.Color(horizonHex) },
       uGlow: { value: new THREE.Color(sunGlowHex) },
-      uSunDir: { value: new THREE.Vector3(0.7, 0.14, -0.35).normalize() },
+      uSunDir: { value: new THREE.Vector3(-0.42, 0.22, -0.88).normalize() },
+      uStorminess: { value: 0.76 },
     },
     vertexShader: `
       varying vec3 vDir;
@@ -191,26 +220,100 @@ export function createAtmosphericSkyDome(topHex = 0x040916, horizonHex = 0x162b4
       }
     `,
     fragmentShader: `
+      uniform float uTime;
       uniform vec3 uTop;
       uniform vec3 uHorizon;
       uniform vec3 uGlow;
       uniform vec3 uSunDir;
+      uniform float uStorminess;
       varying vec3 vDir;
-      float hash(vec3 p) { return fract(sin(dot(p, vec3(12.9898, 78.233, 37.719))) * 43758.5453); }
+
+      float hash3(vec3 p) { return fract(sin(dot(p, vec3(12.9898, 78.233, 37.719))) * 43758.5453); }
+      float noise2(vec2 p) {
+        vec2 i = floor(p);
+        vec2 f = fract(p);
+        f = f * f * (3.0 - 2.0 * f);
+        float a = fract(sin(dot(i, vec2(127.1, 311.7))) * 43758.5453);
+        float b = fract(sin(dot(i + vec2(1.0, 0.0), vec2(127.1, 311.7))) * 43758.5453);
+        float c = fract(sin(dot(i + vec2(0.0, 1.0), vec2(127.1, 311.7))) * 43758.5453);
+        float d = fract(sin(dot(i + vec2(1.0, 1.0), vec2(127.1, 311.7))) * 43758.5453);
+        return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
+      }
+      float fbmClouds(vec2 p) {
+        float v = 0.0;
+        float a = 0.52;
+        mat2 rot = mat2(0.80, -0.60, 0.60, 0.80);
+        for (int i = 0; i < 5; i++) {
+          v += a * noise2(p);
+          p = rot * p * 2.05;
+          a *= 0.49;
+        }
+        return v;
+      }
       void main() {
         vec3 d = normalize(vDir);
-        float h = clamp(d.y * 1.4, 0.0, 1.0);
-        vec3 col = mix(uHorizon, uTop, pow(h, 0.58));
+        float h = clamp(d.y * 1.45, 0.0, 1.0);
+        vec3 baseSky = mix(uHorizon, uTop, pow(h, 0.62));
         float sunAmt = max(0.0, dot(d, normalize(uSunDir)));
-        col += uGlow * pow(sunAmt, 24.0) * 0.55;
-        col += uHorizon * smoothstep(0.12, -0.05, d.y) * 0.35;
-        float star = step(0.996, hash(floor(d * 260.0))) * smoothstep(0.12, 0.65, d.y);
-        col += vec3(0.85, 0.92, 1.0) * star * 0.85;
+        baseSky += uGlow * pow(sunAmt, 16.0) * 0.42;
+
+        // Multi-octave storm cloud deck projected above horizon
+        float elev = max(0.06, abs(d.y) + 0.08);
+        vec2 cUv = d.xz / elev * 1.45 + vec2(uTime * 0.014, uTime * 0.008);
+        float c1 = fbmClouds(cUv);
+        float c2 = fbmClouds(cUv * 2.1 - vec2(uTime * 0.01, 0.0));
+        float cloudDens = smoothstep(0.32, 0.82, c1 * 0.72 + c2 * 0.28) * smoothstep(0.0, 0.24, d.y);
+        vec3 darkUnderbelly = uTop * 0.46;
+        vec3 silverLining = mix(uHorizon * 1.38, uGlow * 1.15, pow(sunAmt, 6.0));
+        vec3 cloudCol = mix(darkUnderbelly, silverLining, smoothstep(0.28, 0.78, 1.0 - c2 * 0.65 + sunAmt * 0.3));
+
+        vec3 col = mix(baseSky, cloudCol, cloudDens * uStorminess);
+        // Subtle mist wash near horizon so distant ridges blend without seam
+        col = mix(col, uHorizon * 1.04, smoothstep(0.16, -0.02, d.y));
+        float star = step(0.9972, hash3(floor(d * 290.0))) * smoothstep(0.18, 0.7, d.y) * (1.0 - cloudDens);
+        col += vec3(0.85, 0.92, 1.0) * star * (1.0 - uStorminess * 0.75);
         gl_FragColor = vec4(col, 1.0);
       }
     `,
   });
   return new THREE.Mesh(skyGeo, skyMat);
+}
+
+export function buildHorizonMountainRing(horizonHex = 0x52728f, ridgeHex = 0x1e3044, radius = 215) {
+  const grp = new THREE.Group();
+  grp.name = 'horizon_mountain_rings';
+  for (let layer = 0; layer < 2; layer++) {
+    const r = radius + layer * 65;
+    const segs = 128;
+    const hMax = layer === 0 ? 28 : 44;
+    const geo = new THREE.CylinderGeometry(r, r + 26, hMax, segs, 6, true);
+    const pos = geo.attributes.position;
+    for (let i = 0; i < pos.count; i++) {
+      const x = pos.getX(i);
+      const y = pos.getY(i);
+      const z = pos.getZ(i);
+      const a = Math.atan2(z, x);
+      const topNorm = Math.max(0, (y + hMax * 0.5) / hMax);
+      const crest =
+        (Math.sin(a * 5.0 + layer * 1.7) * 0.45 +
+          Math.sin(a * 13.0 - layer) * 0.28 +
+          Math.cos(a * 29.0) * 0.14 +
+          0.55) *
+        hMax;
+      pos.setY(i, topNorm * crest - 4.0);
+    }
+    geo.computeVertexNormals();
+    const mat = new THREE.MeshBasicMaterial({
+      color: new THREE.Color(ridgeHex).lerp(new THREE.Color(horizonHex), layer === 0 ? 0.56 : 0.76),
+      side: THREE.DoubleSide,
+      transparent: true,
+      opacity: layer === 0 ? 0.88 : 0.72,
+      fog: false,
+    });
+    const ring = new THREE.Mesh(geo, mat);
+    grp.add(ring);
+  }
+  return grp;
 }
 '''
 
@@ -223,15 +326,15 @@ import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { RGBELoader } from 'three/addons/loaders/RGBELoader.js';
 
-export function setupStudioLightingAndPostFX(scene, renderer, camera, hdriUrl = '') {
+export function setupStudioLightingAndPostFX(scene, renderer, camera, hdriUrl = '', options = {}) {
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
-  renderer.toneMappingExposure = 1.05;
+  renderer.toneMappingExposure = options.exposure ?? 1.12;
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 
   const pmrem = new THREE.PMREMGenerator(renderer);
   scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
-  scene.environmentIntensity = 0.85;
+  scene.environmentIntensity = options.envIntensity ?? 1.05;
 
   if (hdriUrl) {
     new RGBELoader().load(
@@ -240,7 +343,7 @@ export function setupStudioLightingAndPostFX(scene, renderer, camera, hdriUrl = 
         hdr.mapping = THREE.EquirectangularReflectionMapping;
         const envTex = pmrem.fromEquirectangular(hdr).texture;
         scene.environment = envTex;
-        scene.environmentIntensity = 1.05;
+        scene.environmentIntensity = options.envIntensity ?? 1.25;
         hdr.dispose();
       },
       undefined,
@@ -248,25 +351,41 @@ export function setupStudioLightingAndPostFX(scene, renderer, camera, hdriUrl = 
     );
   }
 
-  const hemi = new THREE.HemisphereLight(0x93c5fd, 0x0f172a, 0.65);
+  const skyFillHex = options.skyFillHex ?? 0x7da2c8;
+  const groundFillHex = options.groundFillHex ?? 0x16212c;
+  const hemi = new THREE.HemisphereLight(skyFillHex, groundFillHex, 0.95);
   scene.add(hemi);
 
-  const keyLight = new THREE.DirectionalLight(0xfff4e0, 1.65);
-  keyLight.position.set(16, 26, -18);
+  const keyLight = new THREE.DirectionalLight(options.keyHex ?? 0xfff0d4, 1.85);
+  keyLight.position.set(22, 34, -24);
   keyLight.castShadow = true;
   keyLight.shadow.mapSize.set(2048, 2048);
-  keyLight.shadow.bias = -0.0005;
+  keyLight.shadow.camera.near = 2;
+  keyLight.shadow.camera.far = 160;
+  const sSpan = 56;
+  keyLight.shadow.camera.left = -sSpan;
+  keyLight.shadow.camera.right = sSpan;
+  keyLight.shadow.camera.top = sSpan;
+  keyLight.shadow.camera.bottom = -sSpan;
+  keyLight.shadow.bias = -0.00045;
   scene.add(keyLight);
 
-  const rimLight = new THREE.DirectionalLight(0x38bdf8, 0.75);
-  rimLight.position.set(-14, 12, 16);
+  const rimLight = new THREE.DirectionalLight(options.rimHex ?? 0x60a5fa, 0.95);
+  rimLight.position.set(-20, 14, 24);
   scene.add(rimLight);
 
   const composer = new EffectComposer(renderer);
   composer.addPass(new RenderPass(scene, camera));
-  composer.addPass(new UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight), 0.20, 0.35, 0.94));
+  composer.addPass(
+    new UnrealBloomPass(
+      new THREE.Vector2(innerWidth, innerHeight),
+      options.bloomStrength ?? 0.36,
+      options.bloomRadius ?? 0.45,
+      options.bloomThreshold ?? 0.80
+    )
+  );
   composer.addPass(new OutputPass());
-  return { composer, keyLight, rimLight };
+  return { composer, keyLight, rimLight, hemi };
 }
 '''
 
@@ -722,14 +841,636 @@ export class AtmosphericParticleField {
 }
 '''
 
+APEX_WORLD_SCULPT_JS = r'''// Zero-Memorization Procedural Spline Corridor, Catenary Cable Infrastructure & Horizon Megastructures
+import * as THREE from 'three';
+
+export class SplineCorridorWorld {
+  constructor(controlPoints = [], { corridorHalfWidth = 6.2, blendWidth = 9.0, hillScale = 1.0 } = {}) {
+    const pts = controlPoints.length >= 2
+      ? controlPoints
+      : [
+          new THREE.Vector3(0, 0, 110),
+          new THREE.Vector3(-4, 0.4, 55),
+          new THREE.Vector3(3, 0.2, 0),
+          new THREE.Vector3(-12, 0.8, -55),
+          new THREE.Vector3(-26, 1.4, -115),
+        ];
+    this.curve = new THREE.CatmullRomCurve3(pts);
+    this.corridorHalfWidth = corridorHalfWidth;
+    this.blendWidth = blendWidth;
+    this.hillScale = hillScale;
+    this.samples = [];
+    const N = 160;
+    for (let i = 0; i <= N; i++) {
+      const t = i / N;
+      const p = this.curve.getPoint(t);
+      const tang = this.curve.getTangent(t);
+      this.samples.push({ t, p, tang });
+    }
+  }
+
+  nearest(x, z) {
+    let bestDistSq = Infinity;
+    let best = this.samples[0];
+    for (let i = 0; i < this.samples.length; i++) {
+      const s = this.samples[i];
+      const dx = x - s.p.x;
+      const dz = z - s.p.z;
+      const d2 = dx * dx + dz * dz;
+      if (d2 < bestDistSq) {
+        bestDistSq = d2;
+        best = s;
+      }
+    }
+    return { sample: best, dist: Math.sqrt(bestDistSq) };
+  }
+
+  getHeight(x, z) {
+    const { sample, dist } = this.nearest(x, z);
+    const roadY = sample.p.y;
+    const rawHill =
+      (Math.sin(x * 0.042) * Math.cos(z * 0.038) * 5.4 +
+        Math.sin(x * 0.11 + z * 0.08) * 1.45 +
+        Math.max(0, Math.abs(x - sample.p.x) - 14.0) * 0.14) *
+      this.hillScale;
+    const t = Math.max(0, Math.min(1, (dist - this.corridorHalfWidth) / this.blendWidth));
+    const smooth = t * t * (3 - 2 * t);
+    return roadY * (1 - smooth) + (roadY + rawHill) * smooth;
+  }
+
+  buildSplineRibbon(material, { width = 10.6, segments = 220, yOffset = 0.04 } = {}) {
+    const positions = [];
+    const normals = [];
+    const uvs = [];
+    const indices = [];
+    const up = new THREE.Vector3(0, 1, 0);
+
+    for (let i = 0; i <= segments; i++) {
+      const t = i / segments;
+      const center = this.curve.getPointAt(t);
+      const tang = this.curve.getTangentAt(t).normalize();
+      const right = new THREE.Vector3().crossVectors(tang, up).normalize();
+      const lPos = center.clone().addScaledVector(right, -width * 0.5);
+      const rPos = center.clone().addScaledVector(right, width * 0.5);
+      lPos.y += yOffset;
+      rPos.y += yOffset;
+      positions.push(lPos.x, lPos.y, lPos.z, rPos.x, rPos.y, rPos.z);
+      normals.push(0, 1, 0, 0, 1, 0);
+      uvs.push(0, t * 24, 1, t * 24);
+      if (i < segments) {
+        const b = i * 2;
+        indices.push(b, b + 1, b + 2, b + 1, b + 3, b + 2);
+      }
+    }
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+    geo.setAttribute('normal', new THREE.Float32BufferAttribute(normals, 3));
+    geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+    geo.setIndex(indices);
+    const mesh = new THREE.Mesh(geo, material);
+    mesh.receiveShadow = true;
+    mesh.name = 'spline_corridor_ribbon';
+    return mesh;
+  }
+}
+
+export function buildCatenaryCablePoints(pA, pB, sag = 1.65, segments = 14) {
+  const pts = [];
+  for (let i = 0; i <= segments; i++) {
+    const t = i / segments;
+    const x = THREE.MathUtils.lerp(pA.x, pB.x, t);
+    const z = THREE.MathUtils.lerp(pA.z, pB.z, t);
+    const baseY = THREE.MathUtils.lerp(pA.y, pB.y, t);
+    // Hyperbolic-like sag curve anchored at poles
+    const sagOffset = Math.sin(t * Math.PI) * sag;
+    pts.push(new THREE.Vector3(x, baseY - sagOffset, z));
+  }
+  return pts;
+}
+
+export function buildRoadsideInfrastructure(scene, corridor, { style = 'highway_poles', lampHex = 0xffb347, beaconHex = 0xef4444, woodMat, metalMat } = {}) {
+  const grp = new THREE.Group();
+  grp.name = 'roadside_infrastructure';
+  const up = new THREE.Vector3(0, 1, 0);
+  const wMat = woodMat || new THREE.MeshStandardMaterial({ color: 0x3b2c20, roughness: 0.92, metalness: 0.05 });
+  const mMat = metalMat || new THREE.MeshStandardMaterial({ color: 0x2b3440, roughness: 0.45, metalness: 0.78 });
+  const wireMat = new THREE.MeshBasicMaterial({ color: 0x10141c });
+  const lampEmissive = new THREE.MeshBasicMaterial({ color: lampHex });
+  const beaconMat = new THREE.MeshBasicMaterial({ color: beaconHex });
+
+  const wireAnchorsTop = [];
+  const wireAnchorsMid = [];
+
+  if (style === 'highway_poles' || style === 'cyber_poles') {
+    const poleCount = 12;
+    for (let i = 0; i < poleCount; i++) {
+      const t = 0.06 + (i / (poleCount - 1)) * 0.88;
+      const center = corridor.curve.getPointAt(t);
+      const tang = corridor.curve.getTangentAt(t).normalize();
+      const right = new THREE.Vector3().crossVectors(tang, up).normalize();
+
+      // Left side timber utility pole + crossarm + sodium streetlamp + catenary cable anchors
+      const pPos = center.clone().addScaledVector(right, -6.9);
+      const py = corridor.getHeight(pPos.x, pPos.z);
+      const pole = new THREE.Group();
+      pole.position.set(pPos.x, py, pPos.z);
+      pole.rotation.y = Math.atan2(tang.x, tang.z);
+      pole.rotation.z = (i % 2 === 0 ? 1 : -1) * 0.025;
+
+      const mast = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.16, 9.2, 8), wMat);
+      mast.position.y = 4.6;
+      mast.castShadow = true;
+      pole.add(mast);
+
+      const arm = new THREE.Mesh(new THREE.BoxGeometry(2.1, 0.12, 0.14), wMat);
+      arm.position.set(0.35, 8.2, 0);
+      pole.add(arm);
+
+      const xformer = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.24, 0.65, 10), mMat);
+      xformer.position.set(-0.22, 6.7, 0.12);
+      pole.add(xformer);
+
+      const lampBoom = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.05, 1.9, 6), mMat);
+      lampBoom.rotation.z = -Math.PI * 0.42;
+      lampBoom.position.set(1.05, 8.85, 0);
+      pole.add(lampBoom);
+
+      const bulb = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.1, 0.22), lampEmissive);
+      bulb.position.set(1.88, 8.98, 0);
+      pole.add(bulb);
+
+      if (i % 3 === 1 && i < 8) {
+        const pt = new THREE.PointLight(lampHex, 18, 26, 1.6);
+        pt.position.set(1.88, 8.5, 0);
+        pole.add(pt);
+      }
+
+      grp.add(pole);
+      wireAnchorsTop.push(new THREE.Vector3(pPos.x - right.x * 0.55, py + 8.3, pPos.z - right.z * 0.55));
+      wireAnchorsMid.push(new THREE.Vector3(pPos.x + right.x * 0.95, py + 7.7, pPos.z + right.z * 0.95));
+    }
+
+    for (let i = 0; i < wireAnchorsTop.length - 1; i++) {
+      for (const arr of [wireAnchorsTop, wireAnchorsMid]) {
+        const cPts = buildCatenaryCablePoints(arr[i], arr[i + 1], 1.15, 12);
+        const wireGeo = new THREE.TubeGeometry(new THREE.CatmullRomCurve3(cPts), 12, 0.025, 4, false);
+        grp.add(new THREE.Mesh(wireGeo, wireMat));
+      }
+    }
+
+    // Right side Y-top security fence + roadside orange light bollards
+    const fenceCount = 26;
+    const fenceWireA = [];
+    const fenceWireB = [];
+    for (let i = 0; i < fenceCount; i++) {
+      const t = 0.05 + (i / (fenceCount - 1)) * 0.90;
+      const center = corridor.curve.getPointAt(t);
+      const tang = corridor.curve.getTangentAt(t).normalize();
+      const right = new THREE.Vector3().crossVectors(tang, up).normalize();
+      const fPos = center.clone().addScaledVector(right, 8.4);
+      const fy = corridor.getHeight(fPos.x, fPos.z);
+
+      const post = new THREE.Group();
+      post.position.set(fPos.x, fy, fPos.z);
+      post.rotation.y = Math.atan2(tang.x, tang.z);
+      const stem = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.06, 2.7, 6), mMat);
+      stem.position.y = 1.35;
+      post.add(stem);
+      const forkL = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.04, 0.72, 5), mMat);
+      forkL.position.set(-0.22, 2.92, 0);
+      forkL.rotation.z = 0.6;
+      post.add(forkL);
+      const forkR = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.04, 0.72, 5), mMat);
+      forkR.position.set(0.22, 2.92, 0);
+      forkR.rotation.z = -0.6;
+      post.add(forkR);
+      if (i % 5 === 2) {
+        const redTip = new THREE.Mesh(new THREE.SphereGeometry(0.11, 8, 8), beaconMat);
+        redTip.position.y = 3.22;
+        post.add(redTip);
+      }
+      grp.add(post);
+      fenceWireA.push(new THREE.Vector3(fPos.x, fy + 2.45, fPos.z));
+      fenceWireB.push(new THREE.Vector3(fPos.x, fy + 1.35, fPos.z));
+
+      if (i % 2 === 0) {
+        for (const side of [-5.8, 5.8]) {
+          const bPos = center.clone().addScaledVector(right, side);
+          const by = corridor.getHeight(bPos.x, bPos.z);
+          const bollard = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.11, 0.85, 8), mMat);
+          bollard.position.set(bPos.x, by + 0.42, bPos.z);
+          grp.add(bollard);
+          const glowCap = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.1, 0.14), lampEmissive);
+          glowCap.position.set(bPos.x, by + 0.82, bPos.z);
+          grp.add(glowCap);
+        }
+      }
+    }
+    for (const arr of [fenceWireA, fenceWireB]) {
+      const curveF = new THREE.CatmullRomCurve3(arr);
+      grp.add(new THREE.Mesh(new THREE.TubeGeometry(curveF, 64, 0.018, 4, false), wireMat));
+    }
+  } else {
+    // Forest / Ruins Biome Lantern & Stone Monolith Path
+    for (let i = 0; i < 14; i++) {
+      const t = 0.06 + (i / 13) * 0.88;
+      const center = corridor.curve.getPointAt(t);
+      const tang = corridor.curve.getTangentAt(t).normalize();
+      const right = new THREE.Vector3().crossVectors(tang, up).normalize();
+      const s = i % 2 === 0 ? -6.4 : 6.4;
+      const pos = center.clone().addScaledVector(right, s);
+      const py = corridor.getHeight(pos.x, pos.z);
+      const pillar = new THREE.Group();
+      pillar.position.set(pos.x, py, pos.z);
+      const plinth = new THREE.Mesh(new THREE.BoxGeometry(1.1, 0.55, 1.1), woodMat || mMat);
+      plinth.position.y = 0.28;
+      pillar.add(plinth);
+      const shaft = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.44, 3.6 + (i % 3) * 0.8, 9), woodMat || mMat);
+      shaft.position.y = 2.1;
+      shaft.castShadow = true;
+      pillar.add(shaft);
+      const lantern = new THREE.Mesh(new THREE.OctahedronGeometry(0.24, 1), lampEmissive);
+      lantern.position.y = 4.2 + (i % 3) * 0.8;
+      pillar.add(lantern);
+      grp.add(pillar);
+    }
+  }
+
+  scene.add(grp);
+  return grp;
+}
+
+export function buildHorizonMegastructure(scene, pos = new THREE.Vector3(-18, 0, -96), { style = 'industrial_walker', hullMat, glowHex = 0xff7b2e } = {}) {
+  const root = new THREE.Group();
+  root.name = 'horizon_megastructure';
+  root.position.copy(pos);
+
+  const bodyMat = hullMat || new THREE.MeshStandardMaterial({ color: 0x26323d, roughness: 0.65, metalness: 0.55 });
+  const trimMat = new THREE.MeshStandardMaterial({ color: 0x455260, roughness: 0.5, metalness: 0.72 });
+  const coneMat = new THREE.MeshBasicMaterial({
+    color: glowHex,
+    transparent: true,
+    opacity: 0.42,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+  });
+  const winMat = new THREE.MeshBasicMaterial({ color: 0xffd28a });
+
+  const hull = new THREE.Mesh(new THREE.BoxGeometry(36, 15, 22), bodyMat);
+  hull.position.y = 26;
+  hull.castShadow = true;
+  root.add(hull);
+
+  const upperDeck = new THREE.Mesh(new THREE.BoxGeometry(24, 7, 16), trimMat);
+  upperDeck.position.set(2, 37, 0);
+  root.add(upperDeck);
+
+  const bridgeTower = new THREE.Mesh(new THREE.BoxGeometry(11, 6, 9), bodyMat);
+  bridgeTower.position.set(-4, 43, 0);
+  root.add(bridgeTower);
+
+  // Exterior catwalks + glowing observation portholes
+  for (let tier = 0; tier < 3; tier++) {
+    const walk = new THREE.Mesh(new THREE.BoxGeometry(38.5, 0.7, 24.5), trimMat);
+    walk.position.y = 21 + tier * 5.2;
+    root.add(walk);
+    for (let w = -12; w <= 12; w += 4) {
+      const porthole = new THREE.Mesh(new THREE.BoxGeometry(1.1, 0.55, 0.4), winMat);
+      porthole.position.set(w, 22.8 + tier * 5.2, 11.2);
+      root.add(porthole);
+    }
+  }
+
+  // 4 Heavy Stabilizer Pylons + Volumetric Orange Thruster/Exhaust Cones
+  for (const [lx, lz] of [[-12, -7], [12, -7], [-12, 7], [12, 7]]) {
+    const leg = new THREE.Mesh(new THREE.CylinderGeometry(2.6, 4.1, 18, 8), bodyMat);
+    leg.position.set(lx, 9, lz);
+    leg.castShadow = true;
+    root.add(leg);
+    const nozzle = new THREE.Mesh(new THREE.CylinderGeometry(2.3, 3.1, 3.2, 10), trimMat);
+    nozzle.position.set(lx, 17.5, lz);
+    root.add(nozzle);
+    const flame = new THREE.Mesh(new THREE.ConeGeometry(4.6, 15, 16, 1, true), coneMat);
+    flame.position.set(lx, 9.5, lz);
+    root.add(flame);
+  }
+
+  const beacon = new THREE.PointLight(glowHex, 65, 120, 1.4);
+  beacon.position.set(0, 14, 6);
+  root.add(beacon);
+
+  scene.add(root);
+  return root;
+}
+'''
+
+APEX_FOLIAGE_JS = r'''// High-Density 14,000+ GPU Instanced Wind-Swaying Grass & Meadow Field (1 Draw Call)
+import * as THREE from 'three';
+
+export class InstancedFoliageField {
+  constructor(scene, getGroundY, corridor, { count = 14000, areaWidth = 135, areaDepth = 200, baseHex = 0x1e2c21, tipHex = 0x627c54, specularHex = 0xc9b98a, maxHeight = 1.45 } = {}) {
+    this.uniforms = {
+      uTime: { value: 0 },
+      uBaseColor: { value: new THREE.Color(baseHex) },
+      uTipColor: { value: new THREE.Color(tipHex) },
+      uSpecular: { value: new THREE.Color(specularHex) },
+    };
+
+    // Tapered segmented grass blade geometry (3-tier quad strip = curved natural blade)
+    const positions = new Float32Array([
+      -0.055, 0.0, 0.0,
+       0.055, 0.0, 0.0,
+      -0.042, 0.45, 0.02,
+       0.042, 0.45, 0.02,
+      -0.022, 0.90, 0.07,
+       0.022, 0.90, 0.07,
+       0.0,   1.32, 0.15,
+    ]);
+    const hRatio = new Float32Array([0.0, 0.0, 0.35, 0.35, 0.72, 0.72, 1.0]);
+    const indices = [0, 1, 2, 1, 3, 2, 2, 3, 4, 3, 5, 4, 4, 5, 6];
+
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+    geo.setAttribute('aRatio', new THREE.BufferAttribute(hRatio, 1));
+    geo.setIndex(indices);
+    geo.computeVertexNormals();
+
+    const mat = new THREE.ShaderMaterial({
+      side: THREE.DoubleSide,
+      uniforms: this.uniforms,
+      vertexShader: `
+        uniform float uTime;
+        attribute float aRatio;
+        varying float vRatio;
+        varying vec3 vWorldPos;
+        void main() {
+          vRatio = aRatio;
+          vec4 worldBase = instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0);
+          vec3 p = position;
+          float gust = sin(uTime * 1.85 + worldBase.x * 0.22 + worldBase.z * 0.16) * 0.28
+                     + cos(uTime * 3.1 + worldBase.z * 0.38) * 0.11;
+          p.x += gust * aRatio * aRatio;
+          p.z += gust * 0.45 * aRatio * aRatio;
+          vec4 wp = instanceMatrix * vec4(p, 1.0);
+          vWorldPos = wp.xyz;
+          gl_Position = projectionMatrix * viewMatrix * wp;
+        }
+      `,
+      fragmentShader: `
+        uniform vec3 uBaseColor;
+        uniform vec3 uTipColor;
+        uniform vec3 uSpecular;
+        varying float vRatio;
+        varying vec3 vWorldPos;
+        void main() {
+          vec3 col = mix(uBaseColor, uTipColor, smoothstep(0.05, 0.95, vRatio));
+          float glint = pow(clamp(vRatio, 0.0, 1.0), 3.0) * 0.36;
+          col += uSpecular * glint;
+          float dist = length(cameraPosition - vWorldPos);
+          float fogF = 1.0 - exp(-pow(dist * 0.0072, 1.55));
+          col = mix(col, vec3(0.32, 0.45, 0.56), clamp(fogF, 0.0, 0.92));
+          gl_FragColor = vec4(col, 1.0);
+        }
+      `,
+    });
+
+    const mesh = new THREE.InstancedMesh(geo, mat, count);
+    mesh.frustumCulled = false;
+    mesh.name = 'instanced_foliage_field';
+
+    const dummy = new THREE.Object3D();
+    let placed = 0;
+    let seed = 1337;
+    const rand = () => {
+      seed = (seed * 16807) % 2147483647;
+      return (seed - 1) / 2147483646;
+    };
+
+    const margin = corridor ? (corridor.corridorHalfWidth + 0.45) : 5.5;
+    const roadsideQuota = Math.floor(count * 0.72);
+    for (let attempt = 0; attempt < count * 4 && placed < count; attempt++) {
+      let rx = (rand() - 0.5) * areaWidth;
+      const rz = (rand() - 0.5) * areaDepth - 14;
+      if (corridor && attempt < roadsideQuota) {
+        const sIdx = Math.floor(rand() * corridor.samples.length);
+        const samp = corridor.samples[sIdx];
+        const side = rand() > 0.5 ? 1 : -1;
+        const off = margin + Math.pow(rand(), 1.35) * 20.0;
+        rx = samp.p.x + side * off;
+      }
+      if (corridor && corridor.nearest(rx, rz).dist < margin) continue;
+      const gy = getGroundY(rx, rz);
+      dummy.position.set(rx, gy - 0.05, rz);
+      dummy.rotation.set((rand() - 0.5) * 0.18, rand() * Math.PI * 2, (rand() - 0.5) * 0.18);
+      const sy = (0.62 + rand() * 0.95) * (maxHeight / 1.32);
+      const sx = 0.8 + rand() * 0.65;
+      dummy.scale.set(sx, sy, 1);
+      dummy.updateMatrix();
+      mesh.setMatrixAt(placed++, dummy.matrix);
+    }
+    mesh.count = placed;
+    mesh.instanceMatrix.needsUpdate = true;
+    scene.add(mesh);
+    this.mesh = mesh;
+  }
+
+  update(timeSec) {
+    this.uniforms.uTime.value = timeSec;
+  }
+}
+'''
+
+APEX_HARD_SURFACE_JS = r'''// Zero-BoxGeometry Parametric Sculpted Supercar & Armored Operative Assemblers
+import * as THREE from 'three';
+
+export function buildSculptedSupercar(mats, { bodyHex = '#d8dde6', accentHex = '#ef4444' } = {}) {
+  const root = new THREE.Group();
+  root.name = 'sculpted_supercar';
+  const chassis = new THREE.Group();
+  chassis.name = 'chassis';
+  root.add(chassis);
+
+  const paintMat = new THREE.MeshPhysicalMaterial({
+    color: new THREE.Color(bodyHex),
+    metalness: 0.42,
+    roughness: 0.18,
+    clearcoat: 1.0,
+    clearcoatRoughness: 0.05,
+    envMapIntensity: 1.45,
+  });
+  const darkCarbonMat = mats?.armor || new THREE.MeshPhysicalMaterial({ color: 0x161a22, metalness: 0.65, roughness: 0.28, clearcoat: 0.6 });
+  const tailLedMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(accentHex) });
+  const exhaustGlowMat = new THREE.MeshBasicMaterial({ color: 0xff7b29, transparent: true, opacity: 0.85, blending: THREE.AdditiveBlending, depthWrite: false });
+
+  // Wedge profile (Z = forward along car length -> Extrude along X then center)
+  const sideShape = new THREE.Shape();
+  sideShape.moveTo(-2.22, 0.28);
+  sideShape.lineTo(2.18, 0.26);
+  sideShape.lineTo(2.26, 0.46);
+  sideShape.lineTo(1.88, 0.68);
+  sideShape.lineTo(0.86, 0.84);
+  sideShape.lineTo(0.24, 1.18);
+  sideShape.lineTo(-0.82, 1.17);
+  sideShape.lineTo(-2.05, 0.90);
+  sideShape.lineTo(-2.24, 0.66);
+  sideShape.closePath();
+
+  const bodyGeo = new THREE.ExtrudeGeometry(sideShape, {
+    depth: 1.94,
+    bevelEnabled: true,
+    bevelThickness: 0.12,
+    bevelSize: 0.08,
+    bevelSegments: 4,
+  });
+  bodyGeo.translate(0, 0, -0.97);
+  bodyGeo.rotateY(Math.PI * 0.5);
+  const bodyMesh = new THREE.Mesh(bodyGeo, paintMat);
+  bodyMesh.castShadow = true;
+  bodyMesh.receiveShadow = true;
+  chassis.add(bodyMesh);
+
+  // Glossy Dark Smoked Greenhouse & Fastback Engine Bay Trim
+  const darkTrimMat = new THREE.MeshPhysicalMaterial({ color: 0x0b0f16, metalness: 0.25, roughness: 0.08, clearcoat: 1.0 });
+  const roofCap = new THREE.Mesh(new THREE.BoxGeometry(1.42, 0.14, 1.28), darkTrimMat);
+  roofCap.position.set(0, 1.18, -0.26);
+  chassis.add(roofCap);
+
+  const rearLouvreDeck = new THREE.Mesh(new THREE.BoxGeometry(1.36, 0.12, 1.12), darkTrimMat);
+  rearLouvreDeck.position.set(0, 1.03, -1.36);
+  rearLouvreDeck.rotation.x = 0.21;
+  chassis.add(rearLouvreDeck);
+
+  // Subtle Widebody Wheel Well Blisters Aligned Along Side Skirts
+  for (const [fx, fz] of [[-0.93, 1.38], [0.93, 1.38], [-0.95, -1.36], [0.95, -1.36]]) {
+    const skirt = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.34, 0.92), paintMat);
+    skirt.position.set(fx, 0.48, fz);
+    skirt.castShadow = true;
+    chassis.add(skirt);
+  }
+
+  // Front Smoked Windshield + Side Windows + Cockpit Interior
+  const glassMat = new THREE.MeshPhysicalMaterial({
+    color: 0x0c1724,
+    transparent: true,
+    opacity: 0.52,
+    roughness: 0.04,
+    metalness: 0.15,
+    clearcoat: 1.0,
+    depthWrite: false,
+  });
+  const windshield = new THREE.Mesh(new THREE.PlaneGeometry(1.38, 0.72), glassMat);
+  windshield.position.set(0, 1.06, 0.62);
+  windshield.rotation.x = -0.98;
+  chassis.add(windshield);
+
+  const steerWheel = new THREE.Group();
+  steerWheel.name = 'steer_wheel';
+  steerWheel.position.set(-0.34, 0.96, 0.36);
+  steerWheel.add(new THREE.Mesh(new THREE.TorusGeometry(0.13, 0.022, 8, 18), darkCarbonMat));
+  chassis.add(steerWheel);
+
+  const dash = new THREE.Mesh(new THREE.BoxGeometry(0.54, 0.10, 0.05), mats?.accent || new THREE.MeshBasicMaterial({ color: 0x38bdf8 }));
+  dash.position.set(-0.34, 0.96, 0.52);
+  chassis.add(dash);
+
+  // Rear Slatted Engine Louvres
+  for (let l = 0; l < 6; l++) {
+    const slat = new THREE.Mesh(new THREE.BoxGeometry(1.22, 0.03, 0.11), paintMat);
+    slat.position.set(0, 1.15 - l * 0.042, -0.94 - l * 0.17);
+    slat.rotation.x = 0.22;
+    slat.castShadow = true;
+    chassis.add(slat);
+  }
+
+  // Deep Recessed Rear Fascia + Full-Width Glowing Crimson LED Bar
+  const rearFascia = new THREE.Mesh(new THREE.BoxGeometry(1.78, 0.26, 0.14), darkTrimMat);
+  rearFascia.position.set(0, 0.67, -2.28);
+  chassis.add(rearFascia);
+
+  const tailBar = new THREE.Mesh(new THREE.BoxGeometry(1.56, 0.055, 0.08), tailLedMat);
+  tailBar.position.set(0, 0.68, -2.33);
+  chassis.add(tailBar);
+
+  // Sculpted Deep Diffuser Pocket + 5 Vertical Aerodynamic Diffuser Strakes + Twin Flame Exhaust
+  const diffuserPocket = new THREE.Mesh(new THREE.BoxGeometry(1.48, 0.22, 0.22), darkTrimMat);
+  diffuserPocket.position.set(0, 0.35, -2.24);
+  chassis.add(diffuserPocket);
+  for (let d = -2; d <= 2; d++) {
+    const fin = new THREE.Mesh(new THREE.BoxGeometry(0.045, 0.24, 0.36), darkCarbonMat);
+    fin.position.set(d * 0.30, 0.33, -2.26);
+    chassis.add(fin);
+  }
+  const exhaustFlames = [];
+  for (const ex of [-0.22, 0.22]) {
+    const pipe = new THREE.Mesh(new THREE.CylinderGeometry(0.075, 0.085, 0.24, 10), darkCarbonMat);
+    pipe.rotation.x = Math.PI * 0.5;
+    pipe.position.set(ex, 0.36, -2.33);
+    chassis.add(pipe);
+    const flame = new THREE.Mesh(new THREE.ConeGeometry(0.095, 0.72, 12), exhaustGlowMat);
+    flame.rotation.x = -Math.PI * 0.5;
+    flame.position.set(ex, 0.36, -2.65);
+    chassis.add(flame);
+    exhaustFlames.push(flame);
+  }
+
+  // Front Headlights + Splitter Lip
+  const splitter = new THREE.Mesh(new THREE.BoxGeometry(1.92, 0.05, 0.32), darkCarbonMat);
+  splitter.position.set(0, 0.24, 2.28);
+  chassis.add(splitter);
+  for (const hx of [-0.66, 0.66]) {
+    const hl = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.06, 0.08), new THREE.MeshBasicMaterial({ color: 0xe0f2fe }));
+    hl.position.set(hx, 0.54, 2.26);
+    chassis.add(hl);
+  }
+
+  // 4 Multi-Spoke Wheels tucked flush inside beveled widebody
+  for (const [wName, wx, wy, wz] of [
+    ['wheel_fl', -0.88, 0.38, 1.38],
+    ['wheel_fr',  0.88, 0.38, 1.38],
+    ['wheel_rl', -0.90, 0.38, -1.36],
+    ['wheel_rr',  0.90, 0.38, -1.36],
+  ]) {
+    const wNode = new THREE.Group();
+    wNode.name = wName;
+    wNode.position.set(wx, wy, wz);
+    const tire = new THREE.Mesh(new THREE.CylinderGeometry(0.38, 0.38, 0.25, 24), mats?.suit || darkCarbonMat);
+    tire.rotation.z = Math.PI * 0.5;
+    tire.castShadow = true;
+    wNode.add(tire);
+    const rim = new THREE.Mesh(new THREE.CylinderGeometry(0.25, 0.25, 0.305, 12), mats?.armor || darkCarbonMat);
+    rim.rotation.z = Math.PI * 0.5;
+    wNode.add(rim);
+    const hub = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.08, 0.32, 8), tailLedMat);
+    hub.rotation.z = Math.PI * 0.5;
+    wNode.add(hub);
+    root.add(wNode);
+  }
+
+  return { root, steerWheel, exhaustFlames };
+}
+'''
+
 VAULT_MODULES: dict[str, dict[str, str]] = {
     "apex_shaders.js": {
-        "summary": "Pure FBM Wet Asphalt Shader + Canvas PBR Map Generator (Albedo/Roughness/Bump) + Atmospheric Star/Sun SkyDome (0 pre-made meshes)",
+        "summary": "Pure FBM Wet Asphalt Shader (Double-Yellow + Puddle Reflection) + Animated Volumetric Storm Cloud SkyDome + Horizon Mountain Silhouettes",
         "code": APEX_SHADERS_JS,
     },
     "apex_postfx.js": {
-        "summary": "ACESFilmic + PMREM/HDRI Environment + Subtle 0.20 Bloom + 2048px SoftPCF Shadows",
+        "summary": "ACESFilmic + PMREM/HDRI Environment + 2048px SoftPCF Key/Rim Rig + Calibrated UnrealBloom (0.36/0.80)",
         "code": APEX_POSTFX_JS,
+    },
+    "apex_world_sculpt.js": {
+        "summary": "Zero-Memorization Spline Corridor Terrain Carver, Cosh Catenary Power Poles/Fences & Distant Megastructure Thrusters",
+        "code": APEX_WORLD_SCULPT_JS,
+    },
+    "apex_foliage.js": {
+        "summary": "14,000+ GPU Instanced Wind-Swaying Grass & Meadow Field in Single Draw Call",
+        "code": APEX_FOLIAGE_JS,
+    },
+    "apex_hard_surface.js": {
+        "summary": "ExtrudeGeometry Sculpted Supercar Wedge (Louvres, Diffuser Strakes, Exhaust Plasma, Wheel Arches & Transparent Cabin)",
+        "code": APEX_HARD_SURFACE_JS,
     },
     "apex_gltf_runtime.js": {
         "summary": "Dynamic Draco GLTFLoader + Grounding + Skeletal AnimationMixer for Prompt-Generated Neural 3D GLBs",

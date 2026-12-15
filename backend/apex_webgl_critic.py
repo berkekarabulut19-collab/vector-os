@@ -64,10 +64,15 @@ def run_webgl_runtime_audit(
         return {"ok": True, "skipped": True, "reason": "playwright paketi yuklu degil", "screenshots": []}
 
     handler = functools.partial(_QuietHandler, directory=str(root))
-    httpd = socketserver.TCPServer(("127.0.0.1", 0), handler)
+    class _ThreadedServer(http.server.ThreadingHTTPServer):
+        daemon_threads = True
+        allow_reuse_address = True
+
+    httpd = _ThreadedServer(("127.0.0.1", 0), handler)
     port = httpd.server_address[1]
     srv_thread = threading.Thread(target=httpd.serve_forever, daemon=True)
     srv_thread.start()
+    time.sleep(0.08)
 
     console_errors: list[str] = []
     page_errors: list[str] = []
