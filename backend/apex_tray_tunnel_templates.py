@@ -170,13 +170,13 @@ const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: "hi
 renderer.setSize(window.innerWidth, window.innerHeight);
 renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
-renderer.toneMappingExposure = 1.12;
+renderer.toneMappingExposure = 0.86;
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 document.body.appendChild(renderer.domElement);
 
 const scene = new THREE.Scene();
-scene.fog = new THREE.FogExp2(0x3a5268, 0.0068);
+scene.fog = new THREE.FogExp2(0x283b4c, 0.0062);
 
 const camera = new THREE.PerspectiveCamera(50, window.innerWidth / window.innerHeight, 0.1, 650);
 
@@ -241,9 +241,9 @@ new RGBELoader().load("./assets/pbr/sky.hdr", (hdrTex) => {
 }, undefined, () => {});
 
 // Atmospheric overcast + warm sodium streetlamp key lighting
-const hemi = new THREE.HemisphereLight(0x9fc2dc, 0x1e2c26, 1.25);
+const hemi = new THREE.HemisphereLight(0x7fa3c2, 0x162119, 0.68);
 scene.add(hemi);
-const sun = new THREE.DirectionalLight(0xcde3f5, 1.45);
+const sun = new THREE.DirectionalLight(0xa8c8e2, 0.95);
 sun.position.set(-28, 42, -30);
 sun.castShadow = true;
 sun.shadow.mapSize.set(2048, 2048);
@@ -319,7 +319,7 @@ for (let i = 0; i <= segZ; i++) {
   rUv.push(0, t, 1, t);
   if (i < segZ) {
     const a = i * 2, b = a + 1, c = a + 2, d = a + 3;
-    rIdx.push(a, c, b, b, c, d);
+    rIdx.push(a, b, c, b, d, c);
   }
 }
 roadGeo.setAttribute("position", new THREE.Float32BufferAttribute(rPos, 3));
@@ -331,11 +331,12 @@ const { map: roadMap, roughMap: roadRough } = makeWetAsphaltMaps();
 const roadMat = new THREE.MeshPhysicalMaterial({
   map: roadMap,
   roughnessMap: roadRough,
-  roughness: 0.24,
-  metalness: 0.22,
-  clearcoat: 0.95,
+  roughness: 0.22,
+  metalness: 0.18,
+  clearcoat: 0.92,
   clearcoatRoughness: 0.09,
-  envMapIntensity: 1.9,
+  envMapIntensity: 1.15,
+  side: THREE.DoubleSide,
 });
 const roadMesh = new THREE.Mesh(roadGeo, roadMat);
 roadMesh.receiveShadow = true;
@@ -355,10 +356,10 @@ for (let i = 0; i < tp.count; i++) {
              + Math.max(0, bank - 36) * 0.42 * (0.6 + 0.5 * Math.cos(z * 0.021 - x * 0.025));
   const y = bank < 0.1 ? -0.18 : hill - 0.12;
   tp.setY(i, y);
-  const shade = 0.78 + 0.25 * Math.sin(x * 0.11 + z * 0.09);
-  tCol[i * 3]     = (0.14 + Math.min(0.12, y * 0.004)) * shade;
-  tCol[i * 3 + 1] = (0.20 + Math.min(0.10, y * 0.003)) * shade;
-  tCol[i * 3 + 2] = (0.15 + Math.min(0.14, y * 0.005)) * shade;
+  const shade = 0.65 + 0.28 * Math.sin(x * 0.11 + z * 0.09);
+  tCol[i * 3]     = 0.075 * shade;
+  tCol[i * 3 + 1] = 0.115 * shade;
+  tCol[i * 3 + 2] = 0.082 * shade;
 }
 terrGeo.setAttribute("color", new THREE.BufferAttribute(tCol, 3));
 terrGeo.computeVertexNormals();
@@ -500,12 +501,12 @@ scene.add(mega);
 function buildSculptedSupercar() {
   const car = new THREE.Group();
   const pearlWhite = new THREE.MeshPhysicalMaterial({
-    color: 0xeaf0f6,
-    roughness: 0.14,
-    metalness: 0.35,
-    clearcoat: 1.0,
-    clearcoatRoughness: 0.06,
-    envMapIntensity: 2.1,
+    color: 0xcbd5df,
+    roughness: 0.22,
+    metalness: 0.28,
+    clearcoat: 0.95,
+    clearcoatRoughness: 0.08,
+    envMapIntensity: 0.82,
   });
   const carbon = new THREE.MeshStandardMaterial({ color: 0x111720, roughness: 0.38, metalness: 0.55 });
   const darkGlass = new THREE.MeshPhysicalMaterial({ color: 0x070d16, roughness: 0.05, metalness: 0.25, clearcoat: 1.0, envMapIntensity: 2.4 });
@@ -604,7 +605,7 @@ scene.add(player.car);
 // ── 8. CINEMATIC POST-PROCESSING (UNREAL BLOOM) ──────────────────────────────
 const composer = new EffectComposer(renderer);
 composer.addPass(new RenderPass(scene, camera));
-const bloom = new UnrealBloomPass(new THREE.Vector2(window.innerWidth, window.innerHeight), 0.58, 0.42, 0.78);
+const bloom = new UnrealBloomPass(new THREE.Vector2(window.innerWidth, window.innerHeight), 0.32, 0.35, 1.05);
 composer.addPass(bloom);
 
 // Controls & game loop
@@ -653,8 +654,8 @@ function animate() {
   roadRough.offset.y = roadMap.offset.y;
 
   if (camMode === 0) {
-    camera.position.set(cx - Math.sin(yaw) * 0.4, 2.15, cz + 5.75 + (boost ? 0.55 : 0));
-    camera.lookAt(roadX(-38) * 0.72 + laneOffset * 0.35, 1.55, -38);
+    camera.position.set(cx - Math.sin(yaw) * 0.5, 2.35, cz + 7.1 + (boost ? 0.55 : 0));
+    camera.lookAt(roadX(-38) * 0.72 + laneOffset * 0.35, 1.45, -38);
   } else {
     camera.position.set(cx, 1.15, cz - 1.2);
     camera.lookAt(roadX(-45), 1.0, -45);
