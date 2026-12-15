@@ -181,7 +181,13 @@ def verify_live_ui_url(url: str, viewports: list[tuple[int, int]] | None = None)
     ts = int(time.time())
     try:
         with sync_playwright() as p:
-            browser = p.chromium.launch(headless=True)
+            try:
+                browser = p.chromium.launch(channel="chrome", headless=True)
+            except Exception:
+                try:
+                    browser = p.chromium.launch(channel="msedge", headless=True)
+                except Exception:
+                    browser = p.chromium.launch(headless=True)
             for w, h in vps:
                 page = browser.new_page(viewport={"width": w, "height": h})
                 console_errs: list[str] = []

@@ -55,6 +55,8 @@ export default function WorkspaceAgentPanel({ isMobileLayout = false }) {
   const [voxaOut, setVoxaOut] = useState("");
   const [watchRunning, setWatchRunning] = useState(false);
   const [voiceListening, setVoiceListening] = useState(false);
+  const [tunnelInfo, setTunnelInfo] = useState(null);
+  const [projTemplates, setProjTemplates] = useState([]);
   const wsUploadRef = useRef(null);
   const [taskGoal, setTaskGoal] = useState("Oyuna şeffaf camlı kokpit + ıslak asfalt GLSL yansıma shader'ı ekle ve build/WebGL QA doğrula");
   const [taskMaxRounds, setTaskMaxRounds] = useState(3);
@@ -87,18 +89,22 @@ export default function WorkspaceAgentPanel({ isMobileLayout = false }) {
 
   const loadStudioProjectsAndVault = async () => {
     try {
-      const [sp, vm, sk, mc, vx] = await Promise.all([
+      const [sp, vm, sk, mc, vx, pf, pt] = await Promise.all([
         apiFetch("/api/mega-crew/projects").catch(() => ({ projects: [] })),
         apiFetch("/api/vault/modules").catch(() => ({ modules: [] })),
         apiFetch("/api/skills/list").catch(() => ({ skills: [] })),
         apiFetch("/api/mcp/servers").catch(() => ({ servers: {} })),
         apiFetch("/api/voxagame/status").catch(() => null),
+        apiFetch("/api/platform/status").catch(() => null),
+        apiFetch("/api/platform/templates").catch(() => ({ templates: [] })),
       ]);
       setStProjects(sp?.projects || []);
       setVaultMods(vm?.modules || []);
       setSkillsList(sk?.skills || []);
       setMcpServers(mc?.servers || {});
       if (vx) setVoxaStatus(vx);
+      if (pf) setTunnelInfo(pf);
+      setProjTemplates(pt?.templates || []);
     } catch {}
   };
 
@@ -412,6 +418,55 @@ export default function WorkspaceAgentPanel({ isMobileLayout = false }) {
               </button>
             </div>
             {msg && <div className="mono" style={{ fontSize: 10.5, color: "#38bdf8" }}>{msg}</div>}
+
+            <details className="apex-drawer">
+              <summary>Hızlı Şablon Galerisi &amp; 4G/5G Tünel ({projTemplates.length} şablon) ▾</summary>
+              <div style={{ display: "flex", gap: 5, flexWrap: "wrap", marginBottom: 7 }}>
+                <button
+                  type="button"
+                  className={`hud-btn ${tunnelInfo?.running ? "danger" : "emerald"}`}
+                  style={{ padding: "4px 8px", fontSize: 10 }}
+                  onClick={async () => {
+                    const r = await apiFetch(tunnelInfo?.running ? "/api/platform/tunnel/stop" : "/api/platform/tunnel/start", { method: "POST" });
+                    setTunnelInfo(r);
+                    setMsg(r.url ? `4G/5G Tünel Aktif: ${r.url}` : (r.error || (r.running ? "Tünel açıldı" : "Tünel kapatıldı")));
+                  }}
+                >
+                  {tunnelInfo?.running ? "4G/5G Tüneli Kapat" : "4G/5G Cloudflare Tünel Aç"}
+                </button>
+                <button
+                  type="button"
+                  className="hud-btn"
+                  style={{ padding: "4px 8px", fontSize: 10 }}
+                  onClick={async () => {
+                    const next = !tunnelInfo?.autostart;
+                    const r = await apiFetch("/api/platform/autostart", { method: "POST", body: JSON.stringify({ enable: next }) });
+                    setTunnelInfo((prev) => ({ ...(prev || {}), autostart: r.enabled }));
+                    setMsg(r.enabled ? "Windows Otomatik Başlatma AÇILDI" : "Windows Otomatik Başlatma KAPATILDI");
+                  }}
+                >
+                  Oto-Başlat: {tunnelInfo?.autostart ? "AÇIK" : "KAPALI"}
+                </button>
+              </div>
+              <div style={{ display: "grid", gridTemplateColumns: "repeat(2, minmax(0, 1fr))", gap: 5 }}>
+                {projTemplates.map((t) => (
+                  <button
+                    key={t.id}
+                    type="button"
+                    className="hud-btn"
+                    style={{ flexDirection: "column", alignItems: "flex-start", padding: "6px 8px", textAlign: "left" }}
+                    onClick={async () => {
+                      const r = await apiFetch("/api/platform/templates/create", { method: "POST", body: JSON.stringify({ template_id: t.id }) });
+                      setMsg(r.ok ? `Şablon hazır & bağlandı: ${r.project_dir}` : r.error);
+                      loadWorkspaceStatus();
+                    }}
+                  >
+                    <span className="mono" style={{ fontSize: 10, color: "#38bdf8" }}>{t.name}</span>
+                    <span style={{ fontSize: 9.5, color: "#94a3b8" }}>{t.kind}</span>
+                  </button>
+                ))}
+              </div>
+            </details>
 
             {activeTask && (
               <div style={{ padding: 8, borderRadius: 6, background: "rgba(0,0,0,0.45)", border: "1px solid var(--border-hud)", display: "flex", flexDirection: "column", gap: 5 }}>

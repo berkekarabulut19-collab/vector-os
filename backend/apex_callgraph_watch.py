@@ -143,7 +143,14 @@ def run_vision_computer_use(
 
     try:
         with sync_playwright() as p:
-            browser = p.chromium.launch(headless=True)
+            launch_args = ["--enable-webgl", "--ignore-gpu-blocklist"]
+            try:
+                browser = p.chromium.launch(channel="chrome", headless=True, args=launch_args)
+            except Exception:
+                try:
+                    browser = p.chromium.launch(channel="msedge", headless=True, args=launch_args)
+                except Exception:
+                    browser = p.chromium.launch(headless=True, args=launch_args)
             page = browser.new_page(viewport={"width": viewport[0], "height": viewport[1]})
             page.on("console", lambda m: console_errs.append(m.text[:220]) if m.type == "error" else None)
             page.on("pageerror", lambda e: page_errs.append(str(e)[:220]))

@@ -2462,6 +2462,52 @@ async def api_ecosystem_inject_multiplayer(req: VoxaProjectRequest) -> dict[str,
     return await asyncio.to_thread(inject_multiplayer_kit, req.project_dir)
 
 
+# ── V29 PLATFORM SUITE: CLOUDFLARE 4G/5G TUNNEL, AUTO-START & TEMPLATE GALLERY ─
+class TemplateCreateRequest(BaseModel):
+    template_id: str = "neon_drift_racing_3d"
+    project_name: str = ""
+
+
+class AutoStartRequest(BaseModel):
+    enable: bool = True
+
+
+@app.get("/api/platform/status", dependencies=[Depends(require_auth)])
+async def api_platform_status() -> dict[str, Any]:
+    from apex_tray_tunnel_templates import get_tunnel_status
+    return await asyncio.to_thread(get_tunnel_status)
+
+
+@app.post("/api/platform/tunnel/start", dependencies=[Depends(require_auth)])
+async def api_platform_tunnel_start() -> dict[str, Any]:
+    from apex_tray_tunnel_templates import start_cloudflare_tunnel
+    return await asyncio.to_thread(start_cloudflare_tunnel)
+
+
+@app.post("/api/platform/tunnel/stop", dependencies=[Depends(require_auth)])
+async def api_platform_tunnel_stop() -> dict[str, Any]:
+    from apex_tray_tunnel_templates import stop_cloudflare_tunnel
+    return await asyncio.to_thread(stop_cloudflare_tunnel)
+
+
+@app.post("/api/platform/autostart", dependencies=[Depends(require_auth)])
+async def api_platform_autostart(req: AutoStartRequest) -> dict[str, Any]:
+    from apex_tray_tunnel_templates import set_windows_autostart
+    return await asyncio.to_thread(set_windows_autostart, req.enable)
+
+
+@app.get("/api/platform/templates", dependencies=[Depends(require_auth)])
+async def api_platform_templates() -> dict[str, Any]:
+    from apex_tray_tunnel_templates import list_project_templates
+    return list_project_templates()
+
+
+@app.post("/api/platform/templates/create", dependencies=[Depends(require_auth)])
+async def api_platform_templates_create(req: TemplateCreateRequest) -> dict[str, Any]:
+    from apex_tray_tunnel_templates import create_project_from_template
+    return await asyncio.to_thread(create_project_from_template, req.template_id, req.project_name)
+
+
 @app.get("/api/mega-crew/status/{job_id}", dependencies=[Depends(require_auth)])
 async def api_mega_crew_status(job_id: str) -> dict[str, Any]:
     from apex_mega_crew import get_mega_crew_job
