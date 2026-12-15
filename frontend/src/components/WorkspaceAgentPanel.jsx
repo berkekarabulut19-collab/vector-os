@@ -10,6 +10,7 @@ import {
   Cpu,
   FileCode2,
   FolderOpen,
+  Globe,
   Layers,
   Package,
   Play,
@@ -38,6 +39,18 @@ export default function WorkspaceAgentPanel({ isMobileLayout = false }) {
   const [codexTurns, setCodexTurns] = useState(6);
   const [codexJob, setCodexJob] = useState(null);
   const [repoMapText, setRepoMapText] = useState("");
+  const [swarmJob, setSwarmJob] = useState(null);
+  const [devopsOut, setDevopsOut] = useState("");
+  const [skillsList, setSkillsList] = useState([]);
+  const [skillName, setSkillName] = useState("");
+  const [skillUrl, setSkillUrl] = useState("");
+  const [webKind, setWebKind] = useState("web");
+  const [webQuery, setWebQuery] = useState("");
+  const [webRes, setWebRes] = useState(null);
+  const [mcpServers, setMcpServers] = useState({});
+  const [mcpName, setMcpName] = useState("");
+  const [mcpTransport, setMcpTransport] = useState("http");
+  const [mcpTarget, setMcpTarget] = useState("");
   const wsUploadRef = useRef(null);
   const [taskGoal, setTaskGoal] = useState("Oyuna şeffaf camlı kokpit + ıslak asfalt GLSL yansıma shader'ı ekle ve build/WebGL QA doğrula");
   const [taskMaxRounds, setTaskMaxRounds] = useState(3);
@@ -70,12 +83,16 @@ export default function WorkspaceAgentPanel({ isMobileLayout = false }) {
 
   const loadStudioProjectsAndVault = async () => {
     try {
-      const [sp, vm] = await Promise.all([
+      const [sp, vm, sk, mc] = await Promise.all([
         apiFetch("/api/mega-crew/projects").catch(() => ({ projects: [] })),
         apiFetch("/api/vault/modules").catch(() => ({ modules: [] })),
+        apiFetch("/api/skills/list").catch(() => ({ skills: [] })),
+        apiFetch("/api/mcp/servers").catch(() => ({ servers: {} })),
       ]);
       setStProjects(sp?.projects || []);
       setVaultMods(vm?.modules || []);
+      setSkillsList(sk?.skills || []);
+      setMcpServers(mc?.servers || {});
     } catch {}
   };
 
@@ -285,12 +302,24 @@ export default function WorkspaceAgentPanel({ isMobileLayout = false }) {
     }
   };
 
+  useEffect(() => {
+    if (!swarmJob || swarmJob.status !== "running") return;
+    const id = setInterval(async () => {
+      try {
+        const s = await apiFetch(`/api/swarm/status/${swarmJob.job_id}`);
+        if (s?.job_id) setSwarmJob(s);
+      } catch {}
+    }, 2000);
+    return () => clearInterval(id);
+  }, [swarmJob?.job_id, swarmJob?.status]);
+
   return (
     <div style={{ flex: 1, minHeight: 0, minWidth: 0, width: "100%", maxWidth: "100%", display: "flex", flexDirection: "column", gap: 10, overflow: "hidden" }}>
-      <div style={{ display: "grid", gridTemplateColumns: isMobileLayout ? "repeat(4, minmax(0, 1fr))" : "repeat(4, auto)", justifyContent: isMobileLayout ? "stretch" : "start", gap: 5, flexShrink: 0, width: "100%" }}>
+      <div style={{ display: "grid", gridTemplateColumns: isMobileLayout ? "repeat(5, minmax(0, 1fr))" : "repeat(5, auto)", justifyContent: isMobileLayout ? "stretch" : "start", gap: 4, flexShrink: 0, width: "100%" }}>
         {[
-          { id: "workspace", label: "PC Proje", Icon: FolderOpen },
+          { id: "workspace", label: isMobileLayout ? "PC" : "PC Proje", Icon: FolderOpen },
           { id: "codex", label: "Codex", Icon: Terminal },
+          { id: "skills_web", label: isMobileLayout ? "Web" : "Skill+Web", Icon: Globe },
           { id: "studio_team", label: "8-Ajan", Icon: Sparkles },
           { id: "vault", label: "Vault", Icon: Layers },
         ].map(({ id, label, Icon }) => (
@@ -624,7 +653,90 @@ export default function WorkspaceAgentPanel({ isMobileLayout = false }) {
               >
                 {codexJob?.status === "running" ? <><Square size={11} /> Durdur</> : <><Zap size={12} /> Codex Başlat</>}
               </button>
+              <button
+                type="button"
+                className="hud-btn emerald"
+                style={{ padding: "7px 9px", fontSize: 10.5 }}
+                onClick={async () => {
+                  if (!codexGoal.trim()) return;
+                  try {
+                    const r = await apiFetch("/api/swarm/start", {
+                      method: "POST",
+                      body: JSON.stringify({ goal: codexGoal.trim() }),
+                    });
+                    setSwarmJob(r);
+                  } catch (err) {
+                    setDevopsOut(String(err?.message || err));
+                  }
+                }}
+              >
+                Swarm 3x
+              </button>
             </div>
+            <div style={{ display: "flex", gap: 5, flexWrap: "wrap" }}>
+              <button
+                type="button"
+                className="hud-btn"
+                style={{ padding: "4px 7px", fontSize: 10 }}
+                onClick={async () => {
+                  try {
+                    const r = await apiFetch("/api/devops/lsp");
+                    setDevopsOut(`LSP (${(r.tools_run || []).join(", ")}): ${r.ok ? "PASS" : `${r.error_count} HATA`}\n` + (r.diagnostics || []).map((d) => `• [${d.tool}] ${d.file}: ${d.message}`).join("\n"));
+                  } catch (err) {
+                    setDevopsOut(String(err?.message || err));
+                  }
+                }}
+              >
+                LSP Kontrol
+              </button>
+              <button
+                type="button"
+                className="hud-btn"
+                style={{ padding: "4px 7px", fontSize: 10 }}
+                onClick={async () => {
+                  try {
+                    const r = await apiFetch("/api/devops/git-status");
+                    setDevopsOut(r.is_git ? `Git Branch: ${r.branch} | Dirty: ${r.dirty}\n${(r.changes || []).join("\n") || "Temiz"}` : r.error);
+                  } catch (err) {
+                    setDevopsOut(String(err?.message || err));
+                  }
+                }}
+              >
+                Git Durum
+              </button>
+              <button
+                type="button"
+                className="hud-btn"
+                style={{ padding: "4px 7px", fontSize: 10 }}
+                onClick={async () => {
+                  try {
+                    const r = await apiFetch("/api/dpo/export-colab", { method: "POST", body: JSON.stringify({}) });
+                    setDevopsOut(`Auto-DPO Colab Paketi Hazır: ${r.exported_pairs || 0} çift\nDataset: ${r.dataset_path}\nScript: ${r.trainer_script}`);
+                  } catch (err) {
+                    setDevopsOut(String(err?.message || err));
+                  }
+                }}
+              >
+                Auto-DPO → Colab
+              </button>
+            </div>
+            {devopsOut && (
+              <pre className="mono scroll-thin" style={{ maxHeight: 110, overflow: "auto", margin: 0, padding: 6, borderRadius: 6, background: "#020617", border: "1px solid var(--border-hud)", fontSize: 9.5, color: "#7dd3fc", whiteSpace: "pre-wrap" }}>
+                {devopsOut}
+              </pre>
+            )}
+            {swarmJob && (
+              <div style={{ padding: 7, borderRadius: 6, background: "rgba(2,8,18,0.85)", border: "1px solid rgba(52,211,153,0.4)" }}>
+                <div className="mono" style={{ fontSize: 10, color: "#4ade80" }}>
+                  SWARM 3x: {swarmJob.status} ({swarmJob.phase}) • {(swarmJob.workers || []).length}/3 uzman
+                </div>
+                {swarmJob.synthesis && (
+                  <pre className="mono scroll-thin" style={{ maxHeight: 140, overflow: "auto", margin: "5px 0 0", fontSize: 9.5, color: "#e2e8f0", whiteSpace: "pre-wrap" }}>
+                    {swarmJob.synthesis}
+                  </pre>
+                )}
+              </div>
+            )}
             {codexJob && (
               <div style={{ padding: 8, borderRadius: 6, background: "rgba(0,0,0,0.45)", border: "1px solid var(--border-hud)", display: "flex", flexDirection: "column", gap: 5 }}>
                 <div className="mono" style={{ display: "flex", justifyContent: "space-between", fontSize: 10.5, color: "var(--cyan)" }}>
@@ -657,6 +769,132 @@ export default function WorkspaceAgentPanel({ isMobileLayout = false }) {
                 Codex çalıştığında oluşturulan/düzenlenen tüm dosyaların canlı satır diff&apos;i burada görünür. Terminalde kullanmak için proje klasöründe <code className="mono">apex &quot;görev&quot;</code> çalıştırabilirsin.
               </div>
             )}
+          </div>
+        </div>
+      )}
+
+      {subMode === "skills_web" && (
+        <div className="scroll-thin" style={{ flex: 1, minHeight: 0, minWidth: 0, width: "100%", overflowY: "auto", overflowX: "hidden", display: "grid", gridTemplateColumns: isMobileLayout ? "minmax(0, 1fr)" : "minmax(0, 1fr) minmax(0, 1fr)", gap: 12 }}>
+          <div style={{ minWidth: 0, maxWidth: "100%", display: "flex", flexDirection: "column", gap: 8, padding: 11, borderRadius: 8, border: "1px solid var(--border-hud)", background: "rgba(6, 15, 25, 0.72)" }}>
+            <div className="hud-title"><Globe size={13} /> CANLI İNTERNET ARAŞTIRMA MOTORU</div>
+            <div style={{ display: "flex", gap: 5, flexWrap: "wrap" }}>
+              <select className="hud-input" value={webKind} onChange={(e) => setWebKind(e.target.value)} style={{ width: "auto", padding: "5px 7px", fontSize: 10.5 }}>
+                <option value="web">Web Ara</option>
+                <option value="github">GitHub</option>
+                <option value="huggingface">HuggingFace</option>
+                <option value="pypi">PyPI Paket</option>
+                <option value="npm">npm Paket</option>
+                <option value="stackoverflow">StackOverflow</option>
+              </select>
+              <input
+                type="text"
+                className="hud-input"
+                placeholder="Sorgu veya paket adı..."
+                value={webQuery}
+                onChange={(e) => setWebQuery(e.target.value)}
+                style={{ flex: 1, minWidth: 0, padding: "5px 8px", fontSize: 11 }}
+              />
+              <button
+                type="button"
+                className="hud-btn active"
+                style={{ padding: "5px 10px", fontSize: 10.5, flexShrink: 0 }}
+                onClick={async () => {
+                  const q = webQuery.trim();
+                  if (!q) return;
+                  setBusy(true);
+                  try {
+                    const url =
+                      webKind === "github"
+                        ? `/api/web/github?q=${encodeURIComponent(q)}`
+                        : webKind === "huggingface"
+                        ? `/api/web/huggingface?q=${encodeURIComponent(q)}`
+                        : webKind === "pypi" || webKind === "npm"
+                        ? `/api/web/package?ecosystem=${webKind}&name=${encodeURIComponent(q)}`
+                        : webKind === "stackoverflow"
+                        ? `/api/web/stackoverflow?q=${encodeURIComponent(q)}`
+                        : `/api/web/search?q=${encodeURIComponent(q)}`;
+                    setWebRes(await apiFetch(url));
+                  } catch (err) {
+                    setWebRes({ ok: false, error: String(err?.message || err) });
+                  } finally {
+                    setBusy(false);
+                  }
+                }}
+              >
+                Ara
+              </button>
+            </div>
+            {webRes && (
+              <pre className="mono scroll-thin" style={{ maxHeight: 210, overflow: "auto", margin: 0, padding: 7, borderRadius: 6, background: "#020617", border: "1px solid var(--border-hud)", fontSize: 9.5, color: "#bae6fd", whiteSpace: "pre-wrap" }}>
+                {JSON.stringify(webRes, null, 2)}
+              </pre>
+            )}
+            <div className="hud-title" style={{ marginTop: 4 }}><Cpu size={13} /> MCP SUNUCU KÖPRÜSÜ</div>
+            <div style={{ display: "flex", gap: 5, flexWrap: "wrap" }}>
+              <input className="hud-input" placeholder="Ad (ör: blender)" value={mcpName} onChange={(e) => setMcpName(e.target.value)} style={{ width: 95, padding: "4px 6px", fontSize: 10.5 }} />
+              <select className="hud-input" value={mcpTransport} onChange={(e) => setMcpTransport(e.target.value)} style={{ width: "auto", padding: "4px 6px", fontSize: 10.5 }}>
+                <option value="http">HTTP</option>
+                <option value="stdio">STDIO</option>
+              </select>
+              <input className="hud-input" placeholder="URL veya komut" value={mcpTarget} onChange={(e) => setMcpTarget(e.target.value)} style={{ flex: 1, minWidth: 0, padding: "4px 6px", fontSize: 10.5 }} />
+              <button
+                type="button"
+                className="hud-btn emerald"
+                style={{ padding: "4px 8px", fontSize: 10 }}
+                onClick={async () => {
+                  if (!mcpName.trim() || !mcpTarget.trim()) return;
+                  await apiFetch("/api/mcp/register", {
+                    method: "POST",
+                    body: JSON.stringify({ name: mcpName.trim(), transport: mcpTransport, target: mcpTarget.trim() }),
+                  });
+                  setMcpName("");
+                  setMcpTarget("");
+                  loadStudioProjectsAndVault();
+                }}
+              >
+                Bağla
+              </button>
+            </div>
+            <div className="mono" style={{ fontSize: 10, color: "#94a3b8" }}>
+              Kayıtlı MCP: {Object.keys(mcpServers || {}).length ? Object.keys(mcpServers).join(", ") : "Henüz yok"}
+            </div>
+          </div>
+
+          <div style={{ minWidth: 0, maxWidth: "100%", display: "flex", flexDirection: "column", gap: 8, padding: 11, borderRadius: 8, border: "1px solid var(--border-hud)", background: "rgba(6, 15, 25, 0.72)" }}>
+            <div className="hud-title"><Sparkles size={13} /> AKTİF SKİLLER ({skillsList.length}) &amp; İNTERNETTEN SKİLL YÜKLE</div>
+            <div style={{ display: "flex", gap: 5, flexWrap: "wrap" }}>
+              <input className="hud-input" placeholder="Skill adı" value={skillName} onChange={(e) => setSkillName(e.target.value)} style={{ width: 105, padding: "4px 6px", fontSize: 10.5 }} />
+              <input className="hud-input" placeholder="https://raw.githubusercontent.com/.../SKILL.md" value={skillUrl} onChange={(e) => setSkillUrl(e.target.value)} style={{ flex: 1, minWidth: 0, padding: "4px 6px", fontSize: 10.5 }} />
+              <button
+                type="button"
+                className="hud-btn active"
+                style={{ padding: "4px 9px", fontSize: 10 }}
+                onClick={async () => {
+                  if (!skillName.trim() || !skillUrl.trim()) return;
+                  const r = await apiFetch("/api/skills/install-url", {
+                    method: "POST",
+                    body: JSON.stringify({ name: skillName.trim(), url: skillUrl.trim() }),
+                  });
+                  setMsg(r.ok ? `Skill kuruldu: ${r.id}` : r.error);
+                  setSkillName("");
+                  setSkillUrl("");
+                  loadStudioProjectsAndVault();
+                }}
+              >
+                Kur
+              </button>
+            </div>
+            <div className="scroll-thin" style={{ maxHeight: 280, overflowY: "auto", display: "flex", flexDirection: "column", gap: 5 }}>
+              {skillsList.map((sk) => (
+                <div key={sk.id} style={{ padding: 7, borderRadius: 6, background: "rgba(2,8,18,0.82)", border: "1px solid var(--border-hud)" }}>
+                  <div className="mono" style={{ display: "flex", justifyContent: "space-between", fontSize: 10.5, color: "#38bdf8" }}>
+                    <span>{sk.name}</span>
+                    <span style={{ color: "#64748b" }}>{sk.source}</span>
+                  </div>
+                  <div style={{ fontSize: 10, color: "#cbd5e1", marginTop: 2 }}>{sk.summary}</div>
+                </div>
+              ))}
+            </div>
           </div>
         </div>
       )}

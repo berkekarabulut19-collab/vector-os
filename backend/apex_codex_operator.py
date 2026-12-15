@@ -30,9 +30,21 @@ if str(BACKEND_DIR) not in sys.path:
     sys.path.insert(0, str(BACKEND_DIR))
 
 from apex_agentic_loop import dual_model_critique
+from apex_dev_ops import git_create_task_branch, git_diff_summary, git_status_summary, run_lsp_diagnostics, verify_live_ui_url
 from apex_distill_forge import record_auto_dpo_pair
 from apex_omni_agent import _call_super_brain, _strip_think_and_fence
 from apex_semantic_memory import build_rag_context, build_repo_map, index_workspace_code, remember_entry, semantic_search
+from apex_swarm_mcp_dpo import load_mcp_config, mcp_call_tool, mcp_list_tools
+from apex_web_skills import (
+    fetch_url,
+    github_search,
+    huggingface_search,
+    install_skill_from_url,
+    match_skills_for_goal,
+    package_lookup,
+    stackoverflow_search,
+    web_search,
+)
 from apex_workspace_agent import (
     attach_workspace,
     audit_workspace_file,
@@ -262,7 +274,13 @@ def _run_codex_pipeline(
         repo_map = build_repo_map(root, max_files=120, max_chars=4200)
         index_workspace_code(root, max_files=250)
         rag = build_rag_context(goal, max_chars=2400)
-        _log_codex(job_id, f"AST Repo Map hazır ({repo_map.get('file_count', 0)} dosya indekslendi).")
+        matched_skills = match_skills_for_goal(goal, max_skills=3)
+        mcp_servers = list((load_mcp_config().get("servers") or {}).keys())
+        skill_block = "\n".join(f"- [{s['id']}] {s['name']}: {s['instructions'][:320]}" for s in matched_skills)
+        _log_codex(
+            job_id,
+            f"AST Repo Map hazır ({repo_map.get('file_count', 0)} dosya) | Aktif Skiller: {[s['id'] for s in matched_skills]}",
+        )
 
         sys_prompt = (
             "Sen VECTOR-APEX CODEX — kıdemli, doğrudan icra odaklı otonom yazılım ve sistem mühendisisin.\n"
@@ -274,9 +292,21 @@ def _run_codex_pipeline(
             '- {"tool":"write_file","args":{"path":"rel/path","content":"tam dosya icerigi"}}\n'
             '- {"tool":"edit_file","args":{"path":"rel/path","target":"eski blok","replacement":"yeni blok"}}\n'
             '- {"tool":"audit_file","args":{"path":"rel/path"}}\n'
+            '- {"tool":"lsp_check","args":{"path":"rel/path veya bos"}}\n'
+            '- {"tool":"git_status","args":{}} | {"tool":"git_branch","args":{"name":"task-adi"}} | {"tool":"git_diff","args":{}}\n'
+            '- {"tool":"verify_ui","args":{"url":"http://127.0.0.1:8765"}}\n'
             '- {"tool":"search_memory","args":{"query":"..."}}\n'
+            '- {"tool":"web_search","args":{"query":"...","max_results":6}}\n'
+            '- {"tool":"fetch_url","args":{"url":"https://..."}}\n'
+            '- {"tool":"github_search","args":{"query":"...","kind":"repositories"}}\n'
+            '- {"tool":"huggingface_search","args":{"query":"..."}}\n'
+            '- {"tool":"package_lookup","args":{"ecosystem":"pypi|npm","name":"paket"}}\n'
+            '- {"tool":"stackoverflow_search","args":{"query":"..."}}\n'
+            '- {"tool":"install_skill","args":{"name":"skill_adi","url":"https://raw..."}}\n'
+            + (f'- MCP Sunuculari ({mcp_servers}): {{"tool":"mcp_list_tools","args":{{"server":"..."}}}} | {{"tool":"mcp_call_tool","args":{{"server":"...","tool":"...","arguments":{{}}}}}}\n' if mcp_servers else "")
             + ('- {"tool":"run_command","args":{"command":"python -m py_compile ..."}}\n' if allow_commands else "")
-            + 'Tüm kodları yazıp testle doğrulayınca YALNIZCA {"final_answer":"özet ve değiştirilen dosyalar"} döndür.'
+            + (f"\nAKTİF SKILL TALİMATLARI:\n{skill_block}\n" if skill_block else "")
+            + 'Tüm kodları yazıp test/LSP ile doğrulayınca YALNIZCA {"final_answer":"özet ve değiştirilen dosyalar"} döndür.'
         )
 
         messages: list[dict[str, str]] = [
@@ -371,6 +401,38 @@ def _run_codex_pipeline(
                         out = _tool_run_command(root, str(t_args.get("command") or ""))
                 elif t_name == "search_memory":
                     out = semantic_search(str(t_args.get("query") or ""), limit=6)
+                elif t_name == "lsp_check":
+                    out = run_lsp_diagnostics(root, str(t_args.get("path") or ""))
+                elif t_name == "git_status":
+                    out = git_status_summary(root)
+                elif t_name == "git_branch":
+                    out = git_create_task_branch(root, str(t_args.get("name") or job_id))
+                elif t_name == "git_diff":
+                    out = git_diff_summary(root)
+                elif t_name == "verify_ui":
+                    out = verify_live_ui_url(str(t_args.get("url") or ""))
+                elif t_name == "web_search":
+                    out = web_search(str(t_args.get("query") or ""), int(t_args.get("max_results") or 6))
+                elif t_name == "fetch_url":
+                    out = fetch_url(str(t_args.get("url") or ""), int(t_args.get("max_chars") or 7000))
+                elif t_name == "github_search":
+                    out = github_search(str(t_args.get("query") or ""), str(t_args.get("kind") or "repositories"), int(t_args.get("limit") or 6))
+                elif t_name == "huggingface_search":
+                    out = huggingface_search(str(t_args.get("query") or ""), int(t_args.get("limit") or 6))
+                elif t_name == "package_lookup":
+                    out = package_lookup(str(t_args.get("ecosystem") or "pypi"), str(t_args.get("name") or ""))
+                elif t_name == "stackoverflow_search":
+                    out = stackoverflow_search(str(t_args.get("query") or ""), int(t_args.get("limit") or 5))
+                elif t_name == "install_skill":
+                    out = install_skill_from_url(str(t_args.get("name") or ""), str(t_args.get("url") or ""))
+                elif t_name == "mcp_list_tools":
+                    out = mcp_list_tools(str(t_args.get("server") or ""))
+                elif t_name == "mcp_call_tool":
+                    out = mcp_call_tool(
+                        str(t_args.get("server") or ""),
+                        str(t_args.get("tool") or ""),
+                        t_args.get("arguments") if isinstance(t_args.get("arguments"), dict) else {},
+                    )
                 else:
                     out = {"ok": False, "error": f"Bilinmeyen arac: {t_name}"}
             except Exception as exc:

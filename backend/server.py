@@ -1988,6 +1988,192 @@ async def api_codex_repo_map() -> dict[str, Any]:
     return await asyncio.to_thread(build_repo_map, ws["workspace_root"])
 
 
+# ── VECTOR-APEX SKILLS, LIVE INTERNET RESEARCH, DEVOPS, SWARM, MCP & DPO ────
+class SkillInstallUrlRequest(BaseModel):
+    name: str
+    url: str
+
+
+class SkillSaveRequest(BaseModel):
+    name: str
+    content: str
+    tags: str = ""
+
+
+class SwarmStartRequest(BaseModel):
+    goal: str
+    workspace_dir: str = ""
+
+
+class McpRegisterRequest(BaseModel):
+    name: str
+    transport: str = "stdio"
+    target: str
+    args: list[str] = []
+    env: dict[str, str] = {}
+
+
+class McpCallRequest(BaseModel):
+    server: str
+    tool: str
+    arguments: dict[str, Any] = {}
+
+
+class VerifyUiRequest(BaseModel):
+    url: str
+
+
+class DpoExportRequest(BaseModel):
+    base_model: str = "Qwen/Qwen3-Coder-30B-A3B-Instruct"
+
+
+@app.get("/api/skills/list", dependencies=[Depends(require_auth)])
+async def api_skills_list() -> dict[str, Any]:
+    from apex_web_skills import list_skills
+    return {"ok": True, "skills": list_skills()}
+
+
+@app.post("/api/skills/install-url", dependencies=[Depends(require_auth)])
+async def api_skills_install_url(req: SkillInstallUrlRequest) -> dict[str, Any]:
+    from apex_web_skills import install_skill_from_url
+    return await asyncio.to_thread(install_skill_from_url, req.name, req.url)
+
+
+@app.post("/api/skills/save", dependencies=[Depends(require_auth)])
+async def api_skills_save(req: SkillSaveRequest) -> dict[str, Any]:
+    from apex_web_skills import save_custom_skill
+    return await asyncio.to_thread(save_custom_skill, req.name, req.content, req.tags)
+
+
+@app.get("/api/web/search", dependencies=[Depends(require_auth)])
+async def api_web_search(q: str = "", limit: int = 6) -> dict[str, Any]:
+    from apex_web_skills import web_search
+    return await asyncio.to_thread(web_search, q, limit)
+
+
+@app.get("/api/web/fetch", dependencies=[Depends(require_auth)])
+async def api_web_fetch(url: str = "", max_chars: int = 7500) -> dict[str, Any]:
+    from apex_web_skills import fetch_url
+    return await asyncio.to_thread(fetch_url, url, max_chars)
+
+
+@app.get("/api/web/github", dependencies=[Depends(require_auth)])
+async def api_web_github(q: str = "", kind: str = "repositories", limit: int = 6) -> dict[str, Any]:
+    from apex_web_skills import github_search
+    return await asyncio.to_thread(github_search, q, kind, limit)
+
+
+@app.get("/api/web/huggingface", dependencies=[Depends(require_auth)])
+async def api_web_huggingface(q: str = "", limit: int = 6) -> dict[str, Any]:
+    from apex_web_skills import huggingface_search
+    return await asyncio.to_thread(huggingface_search, q, limit)
+
+
+@app.get("/api/web/package", dependencies=[Depends(require_auth)])
+async def api_web_package(ecosystem: str = "pypi", name: str = "") -> dict[str, Any]:
+    from apex_web_skills import package_lookup
+    return await asyncio.to_thread(package_lookup, ecosystem, name)
+
+
+@app.get("/api/web/stackoverflow", dependencies=[Depends(require_auth)])
+async def api_web_stackoverflow(q: str = "", limit: int = 5) -> dict[str, Any]:
+    from apex_web_skills import stackoverflow_search
+    return await asyncio.to_thread(stackoverflow_search, q, limit)
+
+
+@app.get("/api/devops/lsp", dependencies=[Depends(require_auth)])
+async def api_devops_lsp(path: str = "") -> dict[str, Any]:
+    from apex_dev_ops import run_lsp_diagnostics
+    from apex_workspace_agent import get_attached_workspace
+    ws = get_attached_workspace()
+    if not ws.get("attached") or not ws.get("workspace_root"):
+        raise HTTPException(status_code=400, detail="PC Workspace bagli degil.")
+    return await asyncio.to_thread(run_lsp_diagnostics, ws["workspace_root"], path)
+
+
+@app.get("/api/devops/git-status", dependencies=[Depends(require_auth)])
+async def api_devops_git_status() -> dict[str, Any]:
+    from apex_dev_ops import git_status_summary
+    from apex_workspace_agent import get_attached_workspace
+    ws = get_attached_workspace()
+    if not ws.get("attached") or not ws.get("workspace_root"):
+        raise HTTPException(status_code=400, detail="PC Workspace bagli degil.")
+    return await asyncio.to_thread(git_status_summary, ws["workspace_root"])
+
+
+@app.post("/api/devops/git-branch", dependencies=[Depends(require_auth)])
+async def api_devops_git_branch(name: str = "task") -> dict[str, Any]:
+    from apex_dev_ops import git_create_task_branch
+    from apex_workspace_agent import get_attached_workspace
+    ws = get_attached_workspace()
+    if not ws.get("attached") or not ws.get("workspace_root"):
+        raise HTTPException(status_code=400, detail="PC Workspace bagli degil.")
+    return await asyncio.to_thread(git_create_task_branch, ws["workspace_root"], name)
+
+
+@app.post("/api/devops/verify-ui", dependencies=[Depends(require_auth)])
+async def api_devops_verify_ui(req: VerifyUiRequest) -> dict[str, Any]:
+    from apex_dev_ops import verify_live_ui_url
+    return await asyncio.to_thread(verify_live_ui_url, req.url)
+
+
+@app.post("/api/swarm/start", dependencies=[Depends(require_auth)])
+async def api_swarm_start(req: SwarmStartRequest) -> dict[str, Any]:
+    from apex_swarm_mcp_dpo import start_swarm_job
+    return start_swarm_job(req.goal, req.workspace_dir)
+
+
+@app.get("/api/swarm/status/{job_id}", dependencies=[Depends(require_auth)])
+async def api_swarm_status(job_id: str) -> dict[str, Any]:
+    from apex_swarm_mcp_dpo import get_swarm_job
+    j = get_swarm_job(job_id)
+    if not j:
+        raise HTTPException(status_code=404, detail="Swarm isi bulunamadi.")
+    return j
+
+
+@app.get("/api/mcp/servers", dependencies=[Depends(require_auth)])
+async def api_mcp_servers() -> dict[str, Any]:
+    from apex_swarm_mcp_dpo import load_mcp_config
+    return {"ok": True, **load_mcp_config()}
+
+
+@app.post("/api/mcp/register", dependencies=[Depends(require_auth)])
+async def api_mcp_register(req: McpRegisterRequest) -> dict[str, Any]:
+    from apex_swarm_mcp_dpo import register_mcp_server
+    return register_mcp_server(req.name, req.transport, req.target, req.args, req.env)
+
+
+@app.delete("/api/mcp/remove/{name}", dependencies=[Depends(require_auth)])
+async def api_mcp_remove(name: str) -> dict[str, Any]:
+    from apex_swarm_mcp_dpo import remove_mcp_server
+    return remove_mcp_server(name)
+
+
+@app.get("/api/mcp/tools/{name}", dependencies=[Depends(require_auth)])
+async def api_mcp_tools(name: str) -> dict[str, Any]:
+    from apex_swarm_mcp_dpo import mcp_list_tools
+    return await asyncio.to_thread(mcp_list_tools, name)
+
+
+@app.post("/api/mcp/call", dependencies=[Depends(require_auth)])
+async def api_mcp_call(req: McpCallRequest) -> dict[str, Any]:
+    from apex_swarm_mcp_dpo import mcp_call_tool
+    return await asyncio.to_thread(mcp_call_tool, req.server, req.tool, req.arguments)
+
+
+@app.get("/api/dpo/stats", dependencies=[Depends(require_auth)])
+async def api_dpo_stats() -> dict[str, Any]:
+    from apex_swarm_mcp_dpo import get_dpo_stats
+    return await asyncio.to_thread(get_dpo_stats)
+
+
+@app.post("/api/dpo/export-colab", dependencies=[Depends(require_auth)])
+async def api_dpo_export_colab(req: DpoExportRequest) -> dict[str, Any]:
+    from apex_swarm_mcp_dpo import export_dpo_colab_bundle
+    return await asyncio.to_thread(export_dpo_colab_bundle, req.base_model)
+
+
 @app.get("/api/mega-crew/status/{job_id}", dependencies=[Depends(require_auth)])
 async def api_mega_crew_status(job_id: str) -> dict[str, Any]:
     from apex_mega_crew import get_mega_crew_job
