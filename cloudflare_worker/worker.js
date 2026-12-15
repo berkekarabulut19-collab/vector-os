@@ -388,15 +388,21 @@ function buildAgentRoster(role, env, isVip = false, dynamicOrFreeModels = []) {
   };
 
   if (role === "FREE_CHAT") {
-    // Serbest Sohbet Mode: strictly open-weight low-filter fast vaults, skips Claude completely!
+    // Serbest Sohbet & Sansürsüz Kod Modu: düşük filtreli yüksek kodlama + hızlı 0-TL havuzlar!
     const freeNvKeys = isVip ? nvKeys : guestNvKeys;
-    pushPool("gq", gqKeys, "groq-qwen38-27b", GQ_URL, "qwen/qwen3.8-27b", 7000);
-    pushPool("rw", rwKeys, "rw-gemma4-26b-darksoul", RW_URL, "gemma-4-26b-a4b-it-darksoul:free", 8000);
-    pushPool("rw", rwKeys, "rw-gemma4-26b-chimerax", RW_URL, "gemma-4-26b-a4b-it-chimerax:free", 8000);
-    pushPool("sb", sbKeys, "samba-gemma-4-31b", SB_URL, "gemma-4-31B-it", 9000);
+    if (isVip) {
+      pushPool("bf16", bf16Keys, "bf16-qwen4-uncensored", BF16_URL, "qwen/qwen4-35b-a3b-uncensored", 8500, null, true);
+    }
+    pushPool("rw", rwKeys, "rw-gemma4-26b-darksoul", RW_URL, "gemma-4-26b-a4b-it-darksoul:free", 7500);
+    pushPool("gq", gqKeys, "groq-qwen38-27b", GQ_URL, "qwen/qwen3.8-27b", 6500);
+    pushPool("or", orKeys, "or-glm-5.3-free", OR_URL, "z-ai/glm-5.3:free", 9000, null, true);
+    pushPool("or", orKeys, "or-nemotron-lightning", OR_URL, "nvidia/nemotron-3.5-lightning:free", 8000, null, true);
+    pushPool("rw", rwKeys, "rw-gemma4-26b-chimerax", RW_URL, "gemma-4-26b-a4b-it-chimerax:free", 7500);
+    pushPool("sb", sbKeys, "samba-gemma-4-31b", SB_URL, "gemma-4-31B-it", 8500);
     pushPool("gq", gqKeys, "groq-120b", GQ_URL, "openai/gpt-oss-120b", 7500);
     pushPool(isVip ? "nv" : "nv_guest", freeNvKeys, "nemotron-550b", NV_URL, "nvidia/nemotron-3-ultra-550b-a55b", 9500);
     pushPool("or", orKeys, "or-nemotron-550b", OR_URL, "nvidia/nemotron-3-ultra-550b-a55b:free", 9500, null, true);
+    pushPool("or", orKeys, "or-gemma-4-31b-free", OR_URL, "google/gemma-4-31b-it:free", 8500, null, true);
     pushPool("or", orKeys, "or-muse-ember-1.1", OR_URL, "meta/muse-ember-1.1:free", 9000, null, true);
     pushPool("zai", zaiKeys, "zai-glm-4.5-flash", ZAI_URL, "glm-4.5-flash", 8500, { thinking: { type: "disabled" } });
     pushPool("bl", blKeys, "bl-qwen3.7-flash", BL_URL, "qwen/qwen3.7-flash:free", 8500);
@@ -485,9 +491,11 @@ function buildAgentRoster(role, env, isVip = false, dynamicOrFreeModels = []) {
     pushPool("gq", gqKeys, "groq-120b", GQ_URL, "openai/gpt-oss-120b", 9500);
     pushPool("or", orKeys, "or-nemotron-550b", OR_URL, "nvidia/nemotron-3-ultra-550b-a55b:free", 11000, null, true);
   } else if (role === "CODE_ARCHITECT") {
-    pushPool("gq", gqKeys, "groq-120b", GQ_URL, "openai/gpt-oss-120b", 9500);
-    pushPool("or", orKeys, "or-nemotron-550b", OR_URL, "nvidia/nemotron-3-ultra-550b-a55b:free", 11000, null, true);
-    pushPool("nv", nvKeys, "nv-kimi-k3.1-pro", NV_URL, "moonshotai/kimi-k3.1-pro", 13000, { reasoning_effort: "low" }, true);
+    pushPool("gq", gqKeys, "groq-120b", GQ_URL, "openai/gpt-oss-120b", 8500);
+    pushPool("or", orKeys, "or-glm-5.3-free", OR_URL, "z-ai/glm-5.3:free", 9500, null, true);
+    pushPool("or", orKeys, "or-nemotron-550b", OR_URL, "nvidia/nemotron-3-ultra-550b-a55b:free", 10500, null, true);
+    pushPool("or", orKeys, "or-nemotron-lightning", OR_URL, "nvidia/nemotron-3.5-lightning:free", 8500, null, true);
+    pushPool("nv", nvKeys, "nv-kimi-k3.1-pro", NV_URL, "moonshotai/kimi-k3.1-pro", 12000, { reasoning_effort: "low" }, true);
     pushPool("gq", gqKeys, "groq-qwen38-27b", GQ_URL, "qwen/qwen3.8-27b", 8500);
     pushPool("sandbase", sandKeys, "sandbase-dsv4.1-free", SANDBASE_URL, "deepseek/deepseek-v4.1-flash:free", 10500, null, true);
     pushPool("tr", trKeys, "tr-deepseek-v4.1-flash", TR_URL, "deepseek-v4.1-flash-free", 10000, null, true);
@@ -579,7 +587,10 @@ function buildAgentRoster(role, env, isVip = false, dynamicOrFreeModels = []) {
     pushPool("sandbase", sandKeys, "sandbase-dsv4.1-free", SANDBASE_URL, "deepseek/deepseek-v4.1-flash:free", 9000, null, true);
     pushPool("tr", trKeys, "tr-deepseek-v4.1-flash", TR_URL, "deepseek-v4.1-flash-free", 8500, null, true);
     pushPool("tr", trKeys, "tr-glm-5.3-flash", TR_URL, "glm-5.3-flash-free", 8500, null, true);
+    pushPool("or", orKeys, "or-glm-5.3-free", OR_URL, "z-ai/glm-5.3:free", 9000, null, true);
+    pushPool("or", orKeys, "or-nemotron-lightning", OR_URL, "nvidia/nemotron-3.5-lightning:free", 8000, null, true);
     pushPool("or", orKeys, "or-nemotron-550b", OR_URL, "nvidia/nemotron-3-ultra-550b-a55b:free", 9500, null, true);
+    pushPool("or", orKeys, "or-gemma-4-31b-free", OR_URL, "google/gemma-4-31b-it:free", 8500, null, true);
     pushPool("or", orKeys, "or-muse-ember-1.1", OR_URL, "meta/muse-ember-1.1:free", 9000, null, true);
     pushPool("rw", rwKeys, "rw-gemma4-26b", RW_URL, "gemma-4-26b-a4b-it-chimerax:free", 8000);
     pushPool("bl", blKeys, "bl-qwen3.7-flash", BL_URL, "qwen/qwen3.7-flash:free", 8500);
@@ -604,9 +615,17 @@ function buildAgentRoster(role, env, isVip = false, dynamicOrFreeModels = []) {
   return roster.filter((ag) => !isVaultCooling(ag.vault));
 }
 
-async function callAgentOnce(agent, messages, temperature = 0.7, maxTokens = 8192) {
+async function callAgentOnce(agent, messages, temperature = 0.7, maxTokens = 8192, externalSignal = null) {
   const ctrl = new AbortController();
-  const tid = setTimeout(() => ctrl.abort(), agent.timeoutMs || 12000);
+  const tid = setTimeout(() => ctrl.abort(), agent.timeoutMs || 10000);
+  const onExtAbort = () => ctrl.abort();
+  if (externalSignal) {
+    if (externalSignal.aborted) {
+      clearTimeout(tid);
+      return null;
+    }
+    externalSignal.addEventListener("abort", onExtAbort, { once: true });
+  }
   const lastUser = String([...(messages || [])].reverse().find((m) => m?.role === "user")?.content || "");
   try {
     const payload = {
@@ -621,7 +640,7 @@ async function callAgentOnce(agent, messages, temperature = 0.7, maxTokens = 819
       headers: {
         "Content-Type": "application/json",
         Authorization: `Bearer ${agent.key}`,
-        "User-Agent": "Mozilla/5.0 (compatible; AEGIS-OS/57)",
+        "User-Agent": "Mozilla/5.0 (compatible; AEGIS-OS/65)",
         "HTTP-Referer": "https://aegis-os.app",
         "X-Title": "A.E.G.I.S. OS",
       },
@@ -643,6 +662,101 @@ async function callAgentOnce(agent, messages, temperature = 0.7, maxTokens = 819
     return null;
   } finally {
     clearTimeout(tid);
+    if (externalSignal) externalSignal.removeEventListener("abort", onExtAbort);
+  }
+}
+
+function buildDistinctWaves(roster, waveSize = 3) {
+  const waves = [];
+  const remaining = [...roster];
+  while (remaining.length > 0) {
+    const wave = [];
+    const seenUrls = new Set();
+    for (let i = 0; i < remaining.length && wave.length < waveSize; ) {
+      if (!seenUrls.has(remaining[i].url)) {
+        seenUrls.add(remaining[i].url);
+        wave.push(remaining.splice(i, 1)[0]);
+      } else {
+        i++;
+      }
+    }
+    if (wave.length === 0) wave.push(remaining.shift());
+    waves.push(wave);
+  }
+  return waves;
+}
+
+async function raceStreamWave(wave, messages, temp, maxTokens) {
+  if (!wave.length) return null;
+  const ctrls = wave.map(() => new AbortController());
+  const racePromises = wave.map((ag, idx) => {
+    const ctrl = ctrls[idx];
+    const tid = setTimeout(() => ctrl.abort(), Math.min(ag.timeoutMs || 8500, 9000));
+    return fetch(ag.url, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${ag.key}`,
+        "User-Agent": "Mozilla/5.0 (compatible; AEGIS-OS/65)",
+        "HTTP-Referer": "https://aegis-os.app",
+        "X-Title": "A.E.G.I.S. OS",
+      },
+      body: JSON.stringify({
+        model: ag.model,
+        messages,
+        temperature: temp,
+        max_tokens: maxTokens,
+        stream: true,
+        ...(ag.extraBody || {}),
+      }),
+      signal: ctrl.signal,
+    }).then((r) => {
+      clearTimeout(tid);
+      if (!r.ok || !r.body) {
+        if ((r.status === 400 || r.status === 402 || r.status === 429) && ag.vault) {
+          tripVaultCooldown(ag.vault, r.status === 402 || ag.vault.startsWith("oc_") ? 300000 : 60000);
+        }
+        throw new Error(`HTTP_${r.status}`);
+      }
+      return { idx, ag, body: r.body };
+    }).catch((err) => {
+      clearTimeout(tid);
+      throw err;
+    });
+  });
+
+  try {
+    const winner = await Promise.any(racePromises);
+    ctrls.forEach((c, i) => {
+      if (i !== winner.idx) {
+        try { c.abort(); } catch {}
+      }
+    });
+    return winner;
+  } catch {
+    return null;
+  }
+}
+
+async function raceJsonWave(wave, messages, temp, maxTokens) {
+  if (!wave.length) return null;
+  const ctrls = wave.map(() => new AbortController());
+  const racePromises = wave.map((ag, idx) =>
+    callAgentOnce(ag, messages, temp, maxTokens, ctrls[idx].signal).then((reply) => {
+      if (!reply) throw new Error("EMPTY");
+      return { idx, ag, reply };
+    })
+  );
+  try {
+    const winner = await Promise.any(racePromises);
+    ctrls.forEach((c, i) => {
+      if (i !== winner.idx) {
+        try { c.abort(); } catch {}
+      }
+    });
+    return winner;
+  } catch {
+    return null;
   }
 }
 
@@ -1492,76 +1606,69 @@ export default {
             );
           }
         }
-        const dynamicClawModels = await getClawLabsFreeModels(request.url);
-        const roster = buildAgentRoster(role, env, isVip, dynamicClawModels);
+        // Fast-path: build primary roster WITHOUT blocking on remote ClawLabs GitHub fetch first
+        const primaryRoster = buildAgentRoster(role, env, isVip, []);
+        const primaryWaves = buildDistinctWaves(primaryRoster, 3);
 
         if (wantStream) {
-          for (const ag of roster) {
-            const ctrl = new AbortController();
-            const tid = setTimeout(() => ctrl.abort(), ag.timeoutMs || 9000);
-            try {
-              const payload = {
-                model: ag.model,
-                messages: guardedMessages,
-                temperature: temp,
-                max_tokens: maxTokens,
-                stream: true,
-                ...(ag.extraBody || {}),
-              };
-              const r = await fetch(ag.url, {
-                method: "POST",
+          for (const wave of primaryWaves.slice(0, 5)) {
+            const win = await raceStreamWave(wave, guardedMessages, temp, maxTokens);
+            if (win?.body) {
+              return new Response(win.body, {
+                status: 200,
                 headers: {
-                  "Content-Type": "application/json",
-                  Authorization: `Bearer ${ag.key}`,
-                  "User-Agent": "Mozilla/5.0 (compatible; AEGIS-OS/55)",
-                  "HTTP-Referer": "https://aegis-os.app",
-                  "X-Title": "A.E.G.I.S. OS",
+                  ...CORS_HEADERS,
+                  "Content-Type": "text/event-stream; charset=utf-8",
+                  "Cache-Control": "no-cache",
+                  "X-Aegis-Agent": role,
+                  "X-Aegis-Engine": win.ag.name,
+                  "X-Aegis-Tier": tier,
+                  "X-Aegis-Race": `wave-${wave.length}`,
                 },
-                body: JSON.stringify(payload),
-                signal: ctrl.signal,
               });
-              clearTimeout(tid);
-              if (!r.ok) {
-                if ((r.status === 400 || r.status === 402 || r.status === 429) && ag.vault) {
-                  const coolMs = r.status === 402 || ag.vault.startsWith("oc_") ? 300000 : 60000;
-                  tripVaultCooldown(ag.vault, coolMs);
-                }
-                continue;
-              }
-              if (r.body) {
-                return new Response(r.body, {
-                  status: 200,
-                  headers: {
-                    ...CORS_HEADERS,
-                    "Content-Type": "text/event-stream; charset=utf-8",
-                    "Cache-Control": "no-cache",
-                    "X-Aegis-Agent": role,
-                    "X-Aegis-Engine": ag.name,
-                    "X-Aegis-Tier": tier,
-                  },
-                });
-              }
-            } catch {
-              clearTimeout(tid);
             }
           }
         }
 
-        for (const ag of roster) {
-          const reply = await callAgentOnce(ag, guardedMessages, temp, maxTokens);
-          if (reply) {
+        for (const wave of primaryWaves.slice(0, 6)) {
+          const win = await raceJsonWave(wave, guardedMessages, temp, maxTokens);
+          if (win?.reply) {
             return new Response(
-              makeOpenAiChatJson(reply, ag.name),
+              makeOpenAiChatJson(win.reply, win.ag.name),
               {
                 headers: {
                   ...CORS_HEADERS,
                   "Content-Type": "application/json",
                   "X-Aegis-Agent": role,
-                  "X-Aegis-Engine": ag.name,
+                  "X-Aegis-Engine": win.ag.name,
                   "X-Aegis-Tier": tier,
+                  "X-Aegis-Race": `wave-${wave.length}`,
                 },
               }
             );
+          }
+        }
+
+        // Lazy ClawLabs free model discovery fallback only if primary parallel waves were exhausted
+        const dynamicClawModels = await getClawLabsFreeModels(request.url);
+        if (dynamicClawModels.length) {
+          const clawRoster = buildAgentRoster(role, env, isVip, dynamicClawModels).filter((ag) => String(ag.vault || "").startsWith("or_claw"));
+          for (const wave of buildDistinctWaves(clawRoster, 3).slice(0, 2)) {
+            const win = await raceJsonWave(wave, guardedMessages, temp, maxTokens);
+            if (win?.reply) {
+              return new Response(
+                makeOpenAiChatJson(win.reply, win.ag.name),
+                {
+                  headers: {
+                    ...CORS_HEADERS,
+                    "Content-Type": "application/json",
+                    "X-Aegis-Agent": role,
+                    "X-Aegis-Engine": win.ag.name,
+                    "X-Aegis-Tier": tier,
+                  },
+                }
+              );
+            }
           }
         }
 

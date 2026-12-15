@@ -458,3 +458,29 @@ select.hud-input option {
   0% { transform: scale(0.4); opacity: 0.95; }
   100% { transform: scale(2.6); opacity: 0; }
 }
+
+/* V25 Cyber-Obsidian Glass Polish (Desktop & Mobile 412px Crisp Surface & Contrast) */
+.hud-panel {
+  background: linear-gradient(155deg, rgba(10, 20, 38, 0.88), rgba(4, 10, 22, 0.92));
+  border-color: rgba(56, 189, 248, 0.24);
+  box-shadow: 0 8px 28px rgba(0, 0, 0, 0.42), inset 0 1px 0 rgba(255, 255, 255, 0.05);
+  backdrop-filter: blur(14px);
+}
+
+.hud-btn {
+  transition: transform 120ms ease, border-color 140ms ease, background-color 140ms ease, box-shadow 140ms ease;
+}
+
+.hud-btn:hover:not(:disabled) {
+  border-color: rgba(56, 189, 248, 0.62);
+  box-shadow: 0 0 14px rgba(0, 240, 255, 0.14);
+}
+
+.hud-btn:active:not(:disabled) {
+  transform: scale(0.97);
+}
+
+.hud-input:focus {
+  border-color: rgba(56, 189, 248, 0.72);
+  box-shadow: 0 0 0 2px rgba(56, 189, 248, 0.16);
+}

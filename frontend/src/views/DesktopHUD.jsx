@@ -2,6 +2,13 @@
 // Symmetric Stark Lab HUD: Left (Clock + Live Camera + Circular CPU/RAM) | Center (Arc Core + Subtitles + Input) | Right (Weather + Reminders + Tinted Live Map)
 import React, { useEffect, useRef, useState } from "react";
 import {
+  UNIVERSAL_FILE_ACCEPT,
+  buildPromptWithAttachments,
+  formatBytes,
+  readFilesForIntake,
+  uploadFileToWorkspace,
+} from "../utils/fileIntake.js";
+import {
   Mic,
   MicOff,
   Send,
@@ -146,6 +153,8 @@ export default function DesktopHUD({
   const [chatWide, setChatWide] = useState(true);
   const [showThreadList, setShowThreadList] = useState(false);
   const [analyzingImg, setAnalyzingImg] = useState(false);
+  const [pendingFiles, setPendingFiles] = useState([]);
+  const [dragActive, setDragActive] = useState(false);
   const desktopFileRef = useRef(null);
   const [urlReading, setUrlReading] = useState(false);
   const [volume, setVolume] = useState(50);
@@ -1169,49 +1178,75 @@ export default function DesktopHUD({
                   </div>
                 )}
 
+                {pendingFiles.length > 0 && (
+                  <div className="no-scrollbar" style={{ display: "flex", gap: 6, overflowX: "auto", padding: "4px 2px", flexShrink: 0 }}>
+                    {pendingFiles.map((f) => (
+                      <div key={f.id} style={{ display: "inline-flex", alignItems: "center", gap: 5, padding: "4px 8px", borderRadius: 10, background: "rgba(56,189,248,0.12)", border: "1px solid rgba(56,189,248,0.35)", fontSize: 10.5, flexShrink: 0 }}>
+                        <span className="mono" style={{ color: "#e0f2fe", maxWidth: 160, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{f.name}</span>
+                        <span className="mono" style={{ color: "#94a3b8", fontSize: 9.5 }}>{formatBytes(f.size)}</span>
+                        <button
+                          type="button"
+                          className="hud-btn emerald"
+                          style={{ padding: "1px 5px", fontSize: 9 }}
+                          title="Bağlı PC Workspace'e aktar"
+                          onClick={async () => {
+                            try {
+                              const up = await uploadFileToWorkspace(f.fileObj);
+                              flash(`PC'ye yüklendi: ${(up.saved || [f.name]).join(", ")}`);
+                            } catch (err) {
+                              flash(`Yükleme hatası: ${err?.message || err}`);
+                            }
+                          }}
+                        >
+                          PC
+                        </button>
+                        <button
+                          type="button"
+                          className="hud-btn"
+                          style={{ padding: "1px 4px", fontSize: 9 }}
+                          onClick={() => setPendingFiles((prev) => prev.filter((x) => x.id !== f.id))}
+                        >
+                          ×
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                )}
+
                 <form
-                  onSubmit={(e) => {
+                  onDragOver={(e) => {
+                    e.preventDefault();
+                    setDragActive(true);
+                  }}
+                  onDragLeave={() => setDragActive(false)}
+                  onDrop={async (e) => {
+                    e.preventDefault();
+                    setDragActive(false);
+                    if (e.dataTransfer?.files?.length) {
+                      const items = await readFilesForIntake(e.dataTransfer.files);
+                      setPendingFiles((prev) => [...prev, ...items].slice(0, 12));
+                      flash(`${items.length} dosya eklendi`);
+                    }
+                  }}
+                  onSubmit={async (e) => {
                     e.preventDefault();
                     if (aiState === "thinking") {
                       onStopGeneration?.();
                       flash("Yanıt durduruldu");
                       return;
                     }
-                    if (!drawerChatInput.trim() || urlReading) return;
-                    sendWithSelectedModel(drawerChatInput.trim());
+                    if ((!drawerChatInput.trim() && pendingFiles.length === 0) || urlReading) return;
+                    const filesSnap = pendingFiles;
+                    const txtSnap = drawerChatInput.trim();
+                    setPendingFiles([]);
                     setDrawerChatInput("");
-                  }}
-                  style={{
-                    display: "flex",
-                    gap: 6,
-                    padding: "6px 8px",
-                    borderRadius: 16,
-                    border: "1px solid rgba(56, 189, 248, 0.35)",
-                    background: "rgba(8, 16, 30, 0.9)",
-                    alignItems: "flex-end",
-                    flexShrink: 0,
-                  }}
-                >
-                  <input
-                    ref={desktopFileRef}
-                    type="file"
-                    accept="image/*"
-                    style={{ display: "none" }}
-                    onChange={async (e) => {
-                      const file = e.target.files?.[0];
-                      e.target.value = "";
-                      if (!file) return;
+                    const firstImg = filesSnap.find((x) => x.kind === "image" && x.dataUrl);
+                    if (firstImg && filesSnap.length === 1) {
                       setAnalyzingImg(true);
                       try {
-                        const dataUrl = await new Promise((res, rej) => {
-                          const r = new FileReader();
-                          r.onload = () => res(String(r.result || ""));
-                          r.onerror = rej;
-                          r.readAsDataURL(file);
-                        });
-                        const out = await analyzeCameraFrameWithGemini(dataUrl, "Bu görseli detaylı Türkçe analiz et.", chip);
+                        const out = await analyzeCameraFrameWithGemini(firstImg.dataUrl, txtSnap || "Bu görseli detaylı Türkçe analiz et.", chip);
                         onAppendMessages?.([
-                          { role: "user", text: `📎 ${file.name}\n[[IMG:${dataUrl}]]` },
+                          { role: "user", text: `${txtSnap ? `${txtSnap}\n` : ""}📎 ${firstImg.name}\n[[IMG:${firstImg.dataUrl}]]` },
                           { role: "assistant", text: out?.reply || "Görsel incelenemedi.", mode: "vision" },
                         ]);
                       } catch {
@@ -1219,6 +1254,34 @@ export default function DesktopHUD({
                       } finally {
                         setAnalyzingImg(false);
                       }
+                      return;
+                    }
+                    sendWithSelectedModel(buildPromptWithAttachments(txtSnap, filesSnap));
+                  }}
+                  style={{
+                    display: "flex",
+                    gap: 6,
+                    padding: "6px 8px",
+                    borderRadius: 16,
+                    border: dragActive ? "1px solid #38bdf8" : "1px solid rgba(56, 189, 248, 0.35)",
+                    background: dragActive ? "rgba(14, 42, 74, 0.95)" : "rgba(8, 16, 30, 0.9)",
+                    alignItems: "flex-end",
+                    flexShrink: 0,
+                  }}
+                >
+                  <input
+                    ref={desktopFileRef}
+                    type="file"
+                    multiple
+                    accept={UNIVERSAL_FILE_ACCEPT}
+                    style={{ display: "none" }}
+                    onChange={async (e) => {
+                      const list = e.target.files;
+                      e.target.value = "";
+                      if (!list?.length) return;
+                      const items = await readFilesForIntake(list);
+                      setPendingFiles((prev) => [...prev, ...items].slice(0, 12));
+                      flash(`${items.length} dosya eklendi (Kod / Görsel / ZIP / 3D)`);
                     }}
                   />
                   <button
@@ -1226,7 +1289,7 @@ export default function DesktopHUD({
                     className="hud-btn"
                     style={{ padding: "7px 9px", borderRadius: 999 }}
                     onClick={() => desktopFileRef.current?.click()}
-                    title="Görsel Ekle (Vision Analiz)"
+                    title="Çoklu Dosya Ekle (Kod, Görsel, ZIP, GLB, PDF)"
                   >
                     <Paperclip size={13} />
                   </button>
@@ -1234,8 +1297,16 @@ export default function DesktopHUD({
                     rows={1}
                     className="no-scrollbar"
                     style={{ flex: 1, border: "none", outline: "none", background: "transparent", color: "#f8fafc", resize: "none", padding: "6px 6px", fontSize: 13, lineHeight: 1.45, maxHeight: 120, overflowY: "auto", fontFamily: "inherit" }}
-                    placeholder={urlReading ? "Sayfa okunuyor..." : "VECTOR-APEX MOTOR'a sor..."}
+                    placeholder={urlReading ? "Sayfa okunuyor..." : (pendingFiles.length ? `${pendingFiles.length} dosya hazır — komutunu yaz veya gönder...` : "VECTOR-APEX MOTOR'a sor veya dosya sürükle...")}
                     value={drawerChatInput}
+                    onPaste={async (e) => {
+                      const fl = e.clipboardData?.files;
+                      if (fl?.length) {
+                        const items = await readFilesForIntake(fl);
+                        setPendingFiles((prev) => [...prev, ...items].slice(0, 12));
+                        flash(`${items.length} dosya yapıştırıldı`);
+                      }
+                    }}
                     onChange={(e) => {
                       setDrawerChatInput(e.target.value);
                       e.target.style.height = "auto";
@@ -1244,9 +1315,8 @@ export default function DesktopHUD({
                     onKeyDown={(e) => {
                       if (e.key === "Enter" && !e.shiftKey) {
                         e.preventDefault();
-                        if (drawerChatInput.trim() && !urlReading) {
-                          sendWithSelectedModel(drawerChatInput.trim());
-                          setDrawerChatInput("");
+                        if ((drawerChatInput.trim() || pendingFiles.length > 0) && !urlReading) {
+                          e.currentTarget.form?.requestSubmit();
                           e.currentTarget.style.height = "auto";
                         }
                       }

@@ -741,3 +741,182 @@ def cancel_workspace_task(task_id: str) -> bool:
             return False
         t["cancel_requested"] = True
         return True
+
+
+# ── V25 FULL FILE UPLOAD, MULTI-LANGUAGE AUDIT & DOWNLOAD ───────────────────
+_SECRET_AUDIT_PATTERNS: list[tuple[str, str]] = [
+    ("OpenAI/Provider key", r"\bsk-[A-Za-z0-9_-]{20,}\b"),
+    ("HuggingFace token", r"\bhf_[A-Za-z0-9]{20,}\b"),
+    ("GitHub PAT", r"\bghp_[A-Za-z0-9]{20,}\b"),
+    ("Google API key", r"\bAIza[0-9A-Za-z_-]{30,}\b"),
+]
+
+
+def _ensure_active_workspace_root() -> Path:
+    st = get_attached_workspace()
+    if st.get("attached") and st.get("workspace_root"):
+        return Path(st["workspace_root"]).resolve()
+    default_dir = (Path(__file__).resolve().parent / "runtime" / "uploaded_workspace").resolve()
+    default_dir.mkdir(parents=True, exist_ok=True)
+    attach_workspace(str(default_dir))
+    return default_dir
+
+
+def save_uploaded_workspace_file(
+    filename: str,
+    raw_bytes: bytes,
+    subdir: str = "",
+    extract_zip: bool = True,
+) -> dict[str, Any]:
+    """Save an uploaded file (or safely unpack a .zip) into the active PC workspace."""
+    import io
+    import zipfile
+
+    root = _ensure_active_workspace_root()
+    clean_sub = re.sub(r"[^a-zA-Z0-9_./-]", "_", str(subdir or "").strip()).strip("/")
+    base_dst = (root / clean_sub).resolve() if clean_sub else root
+    if base_dst != root and root not in base_dst.parents:
+        raise ValueError("Gecersiz hedef alt klasor.")
+    base_dst.mkdir(parents=True, exist_ok=True)
+
+    safe_name = Path(str(filename or "upload.bin")).name
+    safe_name = re.sub(r"[^a-zA-Z0-9_.\- ]", "_", safe_name).strip() or "upload.bin"
+
+    saved_paths: list[str] = []
+    if extract_zip and safe_name.lower().endswith(".zip"):
+        try:
+            with zipfile.ZipFile(io.BytesIO(raw_bytes)) as zf:
+                for info in zf.infolist():
+                    if info.is_dir():
+                        continue
+                    rel = Path(info.filename)
+                    if rel.is_absolute() or ".." in rel.parts:
+                        continue
+                    target = (base_dst / rel).resolve()
+                    if root not in target.parents:
+                        continue
+                    target.parent.mkdir(parents=True, exist_ok=True)
+                    target.write_bytes(zf.read(info.filename))
+                    saved_paths.append(str(target.relative_to(root)).replace("\\", "/"))
+        except zipfile.BadZipFile as exc:
+            raise ValueError(f"Gecersiz ZIP arsivi: {exc}")
+    else:
+        target = (base_dst / safe_name).resolve()
+        if root not in target.parents:
+            raise ValueError("Dosya yolu workspace disina tasamaz.")
+        target.write_bytes(raw_bytes)
+        saved_paths.append(str(target.relative_to(root)).replace("\\", "/"))
+
+    idx = inspect_workspace(root)
+    return {
+        "ok": True,
+        "workspace_root": str(root),
+        "saved": saved_paths,
+        "saved_count": len(saved_paths),
+        "file_count": idx.get("file_count", 0),
+    }
+
+
+def audit_workspace_file(rel_path: str) -> dict[str, Any]:
+    """Run instant syntax, structure, binary-header & secret-leak audit on a workspace file."""
+    import ast
+
+    root = _ensure_active_workspace_root()
+    target = (root / str(rel_path or "").lstrip("/\\")).resolve()
+    if not target.exists() or not target.is_file() or (target != root and root not in target.parents):
+        raise FileNotFoundError(f"Dosya bulunamadi: {rel_path}")
+
+    ext = target.suffix.lower()
+    size_bytes = target.stat().st_size
+    syntax_ok = True
+    syntax_msg = "OK"
+    stats: dict[str, Any] = {"ext": ext, "bytes": size_bytes}
+    secrets_found: list[str] = []
+
+    if ext == ".glb":
+        hdr = target.read_bytes()[:12]
+        if len(hdr) >= 4 and hdr[:4] == b"glTF":
+            syntax_msg = "Gecerli binary glTF 2.0 (.glb)"
+        else:
+            syntax_ok = False
+            syntax_msg = "GLB magic header (glTF) bozuk veya eksik"
+        return {
+            "ok": syntax_ok,
+            "path": str(target.relative_to(root)).replace("\\", "/"),
+            "syntax_ok": syntax_ok,
+            "syntax_msg": syntax_msg,
+            "secrets_found": [],
+            "stats": stats,
+        }
+
+    text = target.read_text(encoding="utf-8", errors="replace")
+    lines = text.splitlines()
+    stats["lines"] = len(lines)
+
+    for label, pat in _SECRET_AUDIT_PATTERNS:
+        if re.search(pat, text):
+            secrets_found.append(label)
+
+    if ext == ".py":
+        try:
+            tree = ast.parse(text, filename=target.name)
+            stats["functions"] = sum(isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef)) for n in ast.walk(tree))
+            stats["classes"] = sum(isinstance(n, ast.ClassDef) for n in ast.walk(tree))
+            syntax_msg = f"Python AST OK ({stats['classes']} sinif, {stats['functions']} fonksiyon)"
+        except SyntaxError as exc:
+            syntax_ok = False
+            syntax_msg = f"Python SyntaxError (satir {exc.lineno}): {exc.msg}"
+    elif ext in (".js", ".mjs", ".cjs"):
+        node_bin = shutil.which("node") or (r"C:\Program Files\nodejs\node.exe" if Path(r"C:\Program Files\nodejs\node.exe").exists() else "")
+        if node_bin:
+            proc = subprocess.run([node_bin, "--check", str(target)], capture_output=True, text=True, timeout=12)
+            if proc.returncode == 0:
+                syntax_msg = "Node.js syntax OK"
+            else:
+                syntax_ok = False
+                syntax_msg = (proc.stderr or proc.stdout or "JS syntax hatasi").strip()[:280]
+    elif ext == ".json":
+        try:
+            parsed = json.loads(text)
+            syntax_msg = f"JSON OK ({type(parsed).__name__})"
+        except Exception as exc:
+            syntax_ok = False
+            syntax_msg = f"JSON hatasi: {exc}"
+    else:
+        syntax_msg = f"Metin/Kod okundu ({len(lines)} satir)"
+
+    return {
+        "ok": syntax_ok and len(secrets_found) == 0,
+        "path": str(target.relative_to(root)).replace("\\", "/"),
+        "syntax_ok": syntax_ok,
+        "syntax_msg": syntax_msg,
+        "secrets_found": secrets_found,
+        "stats": stats,
+    }
+
+
+def export_workspace_download_path(rel_path: str = "") -> tuple[Path, str, str]:
+    """Return (file_path, media_type, download_filename) for single file or full workspace ZIP."""
+    import tempfile
+    import zipfile
+
+    root = _ensure_active_workspace_root()
+    clean = str(rel_path or "").strip().lstrip("/\\")
+    if clean:
+        target = (root / clean).resolve()
+        if not target.exists() or not target.is_file() or root not in target.parents:
+            raise FileNotFoundError(f"Indirilecek dosya bulunamadi: {rel_path}")
+        return target, "application/octet-stream", target.name
+
+    zip_out = Path(tempfile.gettempdir()) / f"vector_ws_{root.name}.zip"
+    with zipfile.ZipFile(zip_out, "w", compression=zipfile.ZIP_DEFLATED) as zf:
+        for fp in root.rglob("*"):
+            if not fp.is_file():
+                continue
+            rel = fp.relative_to(root)
+            if any(part in {"node_modules", ".git", "__pycache__", ".venv", "dist"} for part in rel.parts):
+                continue
+            if fp.stat().st_size > 25 * 1024 * 1024:
+                continue
+            zf.write(fp, str(rel))
+    return zip_out, "application/zip", zip_out.name

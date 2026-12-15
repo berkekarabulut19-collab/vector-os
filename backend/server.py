@@ -1716,6 +1716,57 @@ async def api_workspace_rollback(req: WorkspaceRollbackRequest) -> dict[str, Any
         raise HTTPException(status_code=400, detail=str(exc))
 
 
+class WorkspaceAuditFileRequest(BaseModel):
+    path: str
+
+
+@app.post("/api/workspace/upload", dependencies=[Depends(require_auth)])
+async def api_workspace_upload(
+    file: UploadFile = File(...),
+    subdir: str = Query(default=""),
+    extract_zip: bool = Query(default=True),
+) -> dict[str, Any]:
+    from apex_workspace_agent import save_uploaded_workspace_file
+    raw = await file.read()
+    if len(raw) > 50 * 1024 * 1024:
+        raise HTTPException(status_code=413, detail="Dosya 50MB sinirini asiyor.")
+    try:
+        return await asyncio.to_thread(
+            save_uploaded_workspace_file,
+            file.filename or "upload.bin",
+            raw,
+            subdir,
+            extract_zip,
+        )
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+
+
+@app.post("/api/workspace/audit-file", dependencies=[Depends(require_auth)])
+async def api_workspace_audit_file(req: WorkspaceAuditFileRequest) -> dict[str, Any]:
+    from apex_workspace_agent import audit_workspace_file
+    try:
+        return await asyncio.to_thread(audit_workspace_file, req.path)
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+
+
+@app.get("/api/workspace/download")
+async def api_workspace_download(
+    path: str = Query(default=""),
+    token: str | None = Query(default=None),
+    authorization: str | None = Header(default=None),
+) -> FileResponse:
+    from apex_workspace_agent import export_workspace_download_path
+    if not _check_auth_token(token or _extract_bearer(authorization)):
+        raise HTTPException(status_code=401, detail="Unauthorized")
+    try:
+        fp, mime, fname = await asyncio.to_thread(export_workspace_download_path, path)
+        return FileResponse(fp, media_type=mime, filename=fname)
+    except Exception as exc:
+        raise HTTPException(status_code=404, detail=str(exc))
+
+
 @app.post("/api/workspace/task/start", dependencies=[Depends(require_auth)])
 async def api_workspace_task_start(req: WorkspaceTaskRequest) -> dict[str, Any]:
     from apex_workspace_agent import start_workspace_task

@@ -1,5 +1,10 @@
 // language: JavaScript, file: frontend/src/components/WorkspaceAgentPanel.jsx, target: React 18
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
+import {
+  UNIVERSAL_FILE_ACCEPT,
+  auditWorkspaceFileApi,
+  uploadFileToWorkspace,
+} from "../utils/fileIntake.js";
 import {
   CheckCircle2,
   Cpu,
@@ -24,6 +29,8 @@ export default function WorkspaceAgentPanel({ isMobileLayout = false }) {
   const [wsStatus, setWsStatus] = useState(null);
   const [wsFiles, setWsFiles] = useState([]);
   const [selectedFile, setSelectedFile] = useState(null);
+  const [fileAudit, setFileAudit] = useState(null);
+  const wsUploadRef = useRef(null);
   const [taskGoal, setTaskGoal] = useState("Oyuna şeffaf camlı kokpit + ıslak asfalt GLSL yansıma shader'ı ekle ve build/WebGL QA doğrula");
   const [taskMaxRounds, setTaskMaxRounds] = useState(3);
   const [autoRollback, setAutoRollback] = useState(false);
@@ -363,30 +370,92 @@ export default function WorkspaceAgentPanel({ isMobileLayout = false }) {
           </div>
 
           <div style={{ minWidth: 0, maxWidth: "100%", display: "flex", flexDirection: "column", gap: 8, padding: 11, borderRadius: 8, border: "1px solid var(--border-hud)", background: "rgba(6, 15, 25, 0.72)" }}>
-            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-              <span className="hud-title"><FileCode2 size={13} /> PROJE DOSYA HARİTASI &amp; DİFF</span>
-              <button type="button" className="hud-btn" style={{ padding: "3px 8px", fontSize: 10 }} onClick={loadWorkspaceStatus}>
-                <RefreshCw size={10} /> Yenile
-              </button>
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
+              <span className="hud-title"><FileCode2 size={13} /> PROJE DOSYA HARİTASI &amp; KONTROL</span>
+              <div style={{ display: "flex", gap: 4, flexWrap: "wrap" }}>
+                <input
+                  ref={wsUploadRef}
+                  type="file"
+                  multiple
+                  accept={UNIVERSAL_FILE_ACCEPT}
+                  style={{ display: "none" }}
+                  onChange={async (e) => {
+                    const list = Array.from(e.target.files || []);
+                    e.target.value = "";
+                    if (!list.length) return;
+                    setBusy(true);
+                    try {
+                      let total = 0;
+                      for (const f of list) {
+                        const r = await uploadFileToWorkspace(f, { extractZip: true });
+                        total += r.saved_count || 1;
+                      }
+                      setMsg(`${total} dosya PC Workspace'e yüklendi!`);
+                      loadWorkspaceStatus();
+                    } catch (err) {
+                      setMsg(`Yükleme hatası: ${err?.message || err}`);
+                    } finally {
+                      setBusy(false);
+                    }
+                  }}
+                />
+                <button type="button" className="hud-btn active" style={{ padding: "3px 7px", fontSize: 10 }} onClick={() => wsUploadRef.current?.click()}>
+                  + Dosya/ZIP Yükle
+                </button>
+                <a className="hud-btn emerald" style={{ padding: "3px 7px", fontSize: 10, textDecoration: "none" }} href={`${getApiUrl("/api/workspace/download")}?token=${encodeURIComponent(getStoredToken() || "")}`}>
+                  ZIP İndir
+                </a>
+                <button type="button" className="hud-btn" style={{ padding: "3px 7px", fontSize: 10 }} onClick={loadWorkspaceStatus}>
+                  <RefreshCw size={10} />
+                </button>
+              </div>
             </div>
             <div className="scroll-thin" style={{ maxHeight: 165, overflowY: "auto", display: "flex", flexDirection: "column", gap: 4 }}>
               {wsFiles.length === 0 ? (
-                <div style={{ fontSize: 11, color: "#64748b" }}>Bağlı klasör yok veya taranmadı.</div>
+                <div style={{ fontSize: 11, color: "#64748b" }}>Bağlı klasör yok — yukarıdan &quot;+ Dosya/ZIP Yükle&quot; ile doğrudan oluşturabilirsin.</div>
               ) : (
                 wsFiles.slice(0, 60).map((f) => (
-                  <button
-                    key={f.path}
-                    type="button"
-                    onClick={() => f.kind === "code" && handleInspectFile(f.path)}
-                    className="hud-btn"
-                    style={{ justifyContent: "space-between", padding: "4px 8px", fontSize: 10.5, textAlign: "left" }}
-                  >
-                    <span className="mono" style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{f.path}</span>
-                    <span className="mono" style={{ color: "#94a3b8", flexShrink: 0 }}>{f.lines ? `${f.lines}L` : f.ext}</span>
-                  </button>
+                  <div key={f.path} style={{ display: "flex", gap: 4, alignItems: "center" }}>
+                    <button
+                      type="button"
+                      onClick={() => f.kind === "code" && handleInspectFile(f.path)}
+                      className="hud-btn"
+                      style={{ flex: 1, minWidth: 0, justifyContent: "space-between", padding: "4px 8px", fontSize: 10.5, textAlign: "left" }}
+                    >
+                      <span className="mono" style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{f.path}</span>
+                      <span className="mono" style={{ color: "#94a3b8", flexShrink: 0 }}>{f.lines ? `${f.lines}L` : f.ext}</span>
+                    </button>
+                    <button
+                      type="button"
+                      className="hud-btn"
+                      style={{ padding: "4px 6px", fontSize: 9.5, flexShrink: 0 }}
+                      title="Syntax + Gizli Anahtar Kontrolü"
+                      onClick={async () => {
+                        try {
+                          const a = await auditWorkspaceFileApi(f.path);
+                          setFileAudit(a);
+                        } catch (err) {
+                          setFileAudit({ ok: false, path: f.path, syntax_msg: String(err?.message || err), secrets_found: [] });
+                        }
+                      }}
+                    >
+                      <ShieldCheck size={11} />
+                    </button>
+                  </div>
                 ))
               )}
             </div>
+            {fileAudit && (
+              <div style={{ padding: 7, borderRadius: 6, border: `1px solid ${fileAudit.ok ? "rgba(74,222,128,0.45)" : "rgba(251,113,133,0.5)"}`, background: "rgba(2,8,18,0.85)", fontSize: 10 }}>
+                <div className="mono" style={{ color: fileAudit.ok ? "#4ade80" : "#fb7185", fontWeight: 700 }}>
+                  Dosya Kontrol ({fileAudit.path}): {fileAudit.ok ? "TEMİZ PASS" : "UYARI / HATA"}
+                </div>
+                <div className="mono" style={{ color: "#cbd5e1", marginTop: 2 }}>{fileAudit.syntax_msg}</div>
+                {fileAudit.secrets_found?.length > 0 && (
+                  <div className="mono" style={{ color: "#fb7185", marginTop: 2 }}>Gizli Anahtar Bulundu: {fileAudit.secrets_found.join(", ")}</div>
+                )}
+              </div>
+            )}
             {(activeTask?.diffs || []).length > 0 && (
               <pre className="mono scroll-thin" style={{ maxHeight: 160, overflow: "auto", margin: 0, padding: 8, borderRadius: 6, background: "#020617", border: "1px solid rgba(56,189,248,0.3)", fontSize: 10, color: "#86efac", whiteSpace: "pre-wrap" }}>
                 {activeTask.diffs.map((d) => d.diff).join("\n")}

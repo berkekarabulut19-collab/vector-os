@@ -2,6 +2,13 @@
 // Unified Mobile HUD: Same Gemini Live 300ms Charon/Aoede Voice + Zero Layout Drift (100dvh) + Full PC Screen Control
 import React, { useEffect, useRef, useState } from "react";
 import {
+  UNIVERSAL_FILE_ACCEPT,
+  buildPromptWithAttachments,
+  formatBytes,
+  readFilesForIntake,
+  uploadFileToWorkspace,
+} from "../utils/fileIntake.js";
+import {
   Mic,
   MicOff,
   Monitor,
@@ -144,6 +151,7 @@ export default function MobileCompanion({
   const [resetPanelOpen, setResetPanelOpen] = useState(false);
   const [resetClearMem, setResetClearMem] = useState(false);
   const [pendingImage, setPendingImage] = useState(null); // { name, dataUrl }
+  const [pendingFiles, setPendingFiles] = useState([]);
   const [isNetOnline, setIsNetOnline] = useState(() => (typeof navigator === "undefined" ? true : navigator.onLine !== false));
   const [viewportHeight, setViewportHeight] = useState(() =>
     typeof window !== "undefined" && window.visualViewport ? Math.round(window.visualViewport.height) : null
@@ -303,6 +311,15 @@ export default function MobileCompanion({
       } finally {
         setAnalyzingFile(false);
       }
+      if (mobileInputRef.current) mobileInputRef.current.style.height = "auto";
+      return;
+    }
+    const filesSnap = pendingFiles;
+    if (filesSnap.length > 0) {
+      setPendingFiles([]);
+      const merged = buildPromptWithAttachments(clean, filesSnap);
+      const tagged = applySelectedModelTag(merged, selectedModel, deepThink);
+      onSendCommand(tagged, "mobile");
       if (mobileInputRef.current) mobileInputRef.current.style.height = "auto";
       return;
     }
@@ -1446,98 +1463,114 @@ export default function MobileCompanion({
               <input
                 ref={chatFileRef}
                 type="file"
-                accept="image/*,.pdf,.txt,.js,.jsx,.ts,.tsx,.py,.html,.css,.json,.md,.cpp,.c,.h,.lua,.xml,.sql"
+                multiple
+                accept={UNIVERSAL_FILE_ACCEPT}
                 style={{ display: "none" }}
                 onChange={async (e) => {
-                  const file = e.target.files?.[0];
+                  const files = Array.from(e.target.files || []);
                   e.target.value = "";
-                  if (!file) return;
-                  const fname = String(file.name || "");
-                  const isImage = file.type.startsWith("image/") || /\.(png|jpe?g|webp|gif|bmp)$/i.test(fname);
-                  const isPdf = file.type === "application/pdf" || /\.pdf$/i.test(fname);
-
-                  if (isImage) {
-                    try {
-                      const rawUrl = await new Promise((resolve, reject) => {
-                        const r = new FileReader();
-                        r.onload = () => resolve(String(r.result || ""));
-                        r.onerror = () => reject(new Error("read error"));
-                        r.readAsDataURL(file);
-                      });
-                      const jpegUrl = await new Promise((resolve) => {
-                        const img = new Image();
-                        img.onload = () => {
-                          const maxDim = 1024;
-                          let w = img.width || 800;
-                          let h = img.height || 600;
-                          if (w > maxDim || h > maxDim) {
-                            const ratio = Math.min(maxDim / w, maxDim / h);
-                            w = Math.round(w * ratio);
-                            h = Math.round(h * ratio);
-                          }
-                          const cvs = document.createElement("canvas");
-                          cvs.width = w;
-                          cvs.height = h;
-                          const ctx = cvs.getContext("2d");
-                          ctx.drawImage(img, 0, 0, w, h);
-                          resolve(cvs.toDataURL("image/jpeg", 0.82));
-                        };
-                        img.onerror = () => resolve(rawUrl);
-                        img.src = rawUrl;
-                      });
-                      setPendingImage({ name: fname || "gorsel.jpg", dataUrl: jpegUrl });
-                      mobileInputRef.current?.focus();
-                      notify("Görsel eklendi · İstersen sorunu yazıp gönder");
-                    } catch {
-                      notify("Görsel hazırlanamadı.");
-                    }
-                    return;
-                  }
-
-                  if (isPdf) {
-                    try {
-                      const buf = await file.arrayBuffer();
-                      const latin = new TextDecoder("latin1").decode(new Uint8Array(buf));
-                      const chunks = [];
-                      const rx = /\(([^()]{2,500})\)/g;
-                      let m;
-                      while ((m = rx.exec(latin)) !== null && chunks.join(" ").length < 8500) {
-                        const clean = m[1]
-                          .replace(/\\n/g, " ")
-                          .replace(/\\r/g, " ")
-                          .replace(/\\t/g, " ")
-                          .replace(/\\([()\\])/g, "$1")
-                          .replace(/[^\x20-\x7EçğıöşüÇĞİÖŞÜ]/g, " ")
-                          .replace(/\s+/g, " ")
-                          .trim();
-                        if (clean.length >= 3 && /[a-zA-ZçğıöşüÇĞİÖŞÜ]/.test(clean)) {
-                          chunks.push(clean);
-                        }
+                  if (!files.length) return;
+                  if (files.length === 1) {
+                    const file = files[0];
+                    const fname = String(file.name || "");
+                    const isImage = file.type.startsWith("image/") || /\.(png|jpe?g|webp|gif|bmp)$/i.test(fname);
+                    const isPdf = file.type === "application/pdf" || /\.pdf$/i.test(fname);
+                    if (isImage) {
+                      try {
+                        const rawUrl = await new Promise((resolve, reject) => {
+                          const r = new FileReader();
+                          r.onload = () => resolve(String(r.result || ""));
+                          r.onerror = () => reject(new Error("read error"));
+                          r.readAsDataURL(file);
+                        });
+                        const jpegUrl = await new Promise((resolve) => {
+                          const img = new Image();
+                          img.onload = () => {
+                            const maxDim = 1024;
+                            let w = img.width || 800;
+                            let h = img.height || 600;
+                            if (w > maxDim || h > maxDim) {
+                              const ratio = Math.min(maxDim / w, maxDim / h);
+                              w = Math.round(w * ratio);
+                              h = Math.round(h * ratio);
+                            }
+                            const cvs = document.createElement("canvas");
+                            cvs.width = w;
+                            cvs.height = h;
+                            cvs.getContext("2d").drawImage(img, 0, 0, w, h);
+                            resolve(cvs.toDataURL("image/jpeg", 0.82));
+                          };
+                          img.onerror = () => resolve(rawUrl);
+                          img.src = rawUrl;
+                        });
+                        setPendingImage({ name: fname || "gorsel.jpg", dataUrl: jpegUrl });
+                        mobileInputRef.current?.focus();
+                        notify("Görsel eklendi · Sorunu yazıp gönder");
+                      } catch {
+                        notify("Görsel hazırlanamadı.");
                       }
-                      const extracted = chunks.join(" ").slice(0, 9000).trim();
-                      if (extracted.length >= 40) {
-                        onSendCommand(`Şu PDF belgesini incele, özetle ve kritik noktalarını çıkar (${fname}):\n\n${extracted}`, "mobile");
-                      } else {
-                        notify("Bu PDF taranmış görüntü içeriyor; ekran görüntüsü alıp 📎 ile gönderirsen 120B Vision okuyabilir.");
-                      }
-                    } catch {
-                      notify("PDF dosyası okunamadı.");
-                    }
-                    return;
-                  }
-
-                  const reader = new FileReader();
-                  reader.onload = () => {
-                    const txt = String(reader.result || "").slice(0, 10000);
-                    if (!txt.trim()) {
-                      notify("Dosya boş veya okunamadı.");
                       return;
                     }
-                    onSendCommand(`Şu dosyayı incele ve sorun/geliştirme varsa düzelt (${fname}):\n\`\`\`\n${txt}\n\`\`\``, "mobile");
-                  };
-                  reader.readAsText(file);
+                    if (isPdf) {
+                      try {
+                        const buf = await file.arrayBuffer();
+                        const latin = new TextDecoder("latin1").decode(new Uint8Array(buf));
+                        const chunks = [];
+                        const rx = /\(([^()]{2,500})\)/g;
+                        let m;
+                        while ((m = rx.exec(latin)) !== null && chunks.join(" ").length < 16000) {
+                          const clean = m[1]
+                            .replace(/\\n/g, " ")
+                            .replace(/\\r/g, " ")
+                            .replace(/\\t/g, " ")
+                            .replace(/\\([()\\])/g, "$1")
+                            .replace(/[^\x20-\x7EçğıöşüÇĞİÖŞÜ]/g, " ")
+                            .replace(/\s+/g, " ")
+                            .trim();
+                          if (clean.length >= 3 && /[a-zA-ZçğıöşüÇĞİÖŞÜ]/.test(clean)) chunks.push(clean);
+                        }
+                        const extracted = chunks.join(" ").slice(0, 16000).trim();
+                        if (extracted.length >= 40) {
+                          onSendCommand(`Şu PDF belgesini incele ve özetle (${fname}):\n\n${extracted}`, "mobile");
+                          return;
+                        }
+                      } catch {}
+                    }
+                  }
+                  const items = await readFilesForIntake(files, 32000);
+                  setPendingFiles((prev) => [...prev, ...items].slice(0, 12));
+                  mobileInputRef.current?.focus();
+                  notify(`${items.length} dosya eklendi · Gönderebilir veya PC'ye yükleyebilirsin`);
                 }}
               />
+              {pendingFiles.length > 0 && (
+                <div className="no-scrollbar" style={{ display: "flex", gap: 6, overflowX: "auto", paddingBottom: 4 }}>
+                  {pendingFiles.map((f) => (
+                    <div key={f.id} style={{ display: "inline-flex", alignItems: "center", gap: 5, padding: "4px 7px", borderRadius: 10, background: "rgba(56,189,248,0.12)", border: "1px solid rgba(56,189,248,0.32)", fontSize: 10, flexShrink: 0 }}>
+                      <span className="mono" style={{ color: "#e0f2fe", maxWidth: 115, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{f.name}</span>
+                      <span className="mono" style={{ color: "#94a3b8", fontSize: 9 }}>{formatBytes(f.size)}</span>
+                      <button
+                        type="button"
+                        className="hud-btn emerald"
+                        style={{ padding: "1px 5px", fontSize: 9 }}
+                        onClick={async () => {
+                          try {
+                            const up = await uploadFileToWorkspace(f.fileObj);
+                            notify(`PC'ye yüklendi (${up.saved_count} dosya)`);
+                          } catch (err) {
+                            notify(`PC yükleme hatası: ${err?.message || err}`);
+                          }
+                        }}
+                      >
+                        PC
+                      </button>
+                      <button type="button" className="hud-btn" style={{ padding: "1px 4px", fontSize: 9 }} onClick={() => setPendingFiles((prev) => prev.filter((x) => x.id !== f.id))}>
+                        ×
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              )}
               {pendingImage && (
                 <div
                   style={{
@@ -1601,7 +1634,7 @@ export default function MobileCompanion({
                   if (e.key === "Enter" && !e.shiftKey) {
                     e.preventDefault();
                     if (aiState === "thinking") return;
-                    if (input.trim() || pendingImage) {
+                    if (input.trim() || pendingImage || pendingFiles.length > 0) {
                       sendMobileChatPrompt(input.trim());
                       setInput("");
                     }

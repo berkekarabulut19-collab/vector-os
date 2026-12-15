@@ -1,6 +1,6 @@
 // language: JavaScript, file: frontend/src/components/PcControlCenter.jsx, target: React 18
 // 4-Tab Pro PC Deck: Process Killer + Window Snapper + Media/12 Hotkeys/Power + Clipboard History & App/URL Launcher
-import React, { useCallback, useEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   Cpu,
   Layers,
@@ -23,8 +23,12 @@ import {
   AppWindow,
   Monitor,
   Zap,
+  Terminal,
+  Upload,
+  Download,
 } from "lucide-react";
-import { executeDirectTool } from "../api.js";
+import { executeDirectTool, getApiUrl, getStoredToken } from "../api.js";
+import { UNIVERSAL_FILE_ACCEPT, uploadFileToWorkspace } from "../utils/fileIntake.js";
 
 const CLIP_HISTORY_KEY = "vector_apex_pc_clip_hist";
 
@@ -64,6 +68,10 @@ export default function PcControlCenter({ onToast, onOpenScreen }) {
   const [autoRefresh, setAutoRefresh] = useState(false);
   const [confirmPower, setConfirmPower] = useState("");
   const [loading, setLoading] = useState(false);
+  const [shellCmd, setShellCmd] = useState("");
+  const [shellOut, setShellOut] = useState("");
+  const [shellBusy, setShellBusy] = useState(false);
+  const pcUploadRef = useRef(null);
 
   const pushClipHistory = useCallback((text) => {
     const clean = String(text || "").trim();
@@ -176,18 +184,19 @@ export default function PcControlCenter({ onToast, onOpenScreen }) {
         </div>
       </div>
 
-      {/* 4 Sub-Tab Switcher */}
-      <div style={{ display: "grid", gridTemplateColumns: "repeat(4, minmax(0, 1fr))", gap: 4 }}>
+      {/* 5 Sub-Tab Switcher (Zero-overflow mobile wrap) */}
+      <div style={{ display: "grid", gridTemplateColumns: "repeat(5, minmax(0, 1fr))", gap: 4 }}>
         {[
-          { id: "procs", label: "Süreçler" },
-          { id: "windows", label: `Pencere (${windows.length})` },
-          { id: "deck", label: "Kısayol/Güç" },
+          { id: "procs", label: "Süreç" },
+          { id: "windows", label: `Pencere` },
+          { id: "deck", label: "Kısayol" },
           { id: "quick", label: "Pano/Aç" },
+          { id: "shell", label: "Yetki" },
         ].map((t) => (
           <button
             key={t.id}
             className={`hud-btn ${subTab === t.id ? "active" : ""}`}
-            style={{ padding: "5px 4px", fontSize: 10 }}
+            style={{ padding: "5px 3px", fontSize: 9.5, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}
             onClick={() => setSubTab(t.id)}
           >
             {t.label}
@@ -468,6 +477,153 @@ export default function PcControlCenter({ onToast, onOpenScreen }) {
               <Globe size={11} /> Git
             </button>
           </form>
+        </div>
+      )}
+
+      {/* SUB-TAB 5: SUPER AUTHORITY CONSOLE (PowerShell + Upload/Download + Screen + Boost) */}
+      {subTab === "shell" && (
+        <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(2, minmax(0, 1fr))", gap: 5 }}>
+            {onOpenScreen && (
+              <button type="button" className="hud-btn active" style={{ padding: "7px 6px", fontSize: 10.5 }} onClick={onOpenScreen}>
+                <Monitor size={12} /> Canlı PC Ekranı
+              </button>
+            )}
+            <button
+              type="button"
+              className="hud-btn emerald"
+              style={{ padding: "7px 6px", fontSize: 10.5 }}
+              onClick={async () => {
+                const r = await executeDirectTool("boost_pc_game_performance", {});
+                onToast?.(r?.result?.ok ? "PC FPS & Güç Boost uygulandı!" : "Boost hatası");
+                setShellOut(JSON.stringify(r?.result?.actions || r?.result || {}, null, 2));
+              }}
+            >
+              <Zap size={12} /> PC FPS Boost
+            </button>
+            <button
+              type="button"
+              className="hud-btn"
+              style={{ padding: "7px 6px", fontSize: 10.5 }}
+              onClick={() => pcUploadRef.current?.click()}
+            >
+              <Upload size={12} /> PC&apos;ye Dosya/ZIP At
+            </button>
+            <a
+              className="hud-btn"
+              style={{ padding: "7px 6px", fontSize: 10.5, textDecoration: "none", justifyContent: "center" }}
+              href={`${getApiUrl("/api/workspace/download")}?token=${encodeURIComponent(getStoredToken() || "")}`}
+            >
+              <Download size={12} /> PC Proje ZIP Çek
+            </a>
+          </div>
+
+          <input
+            ref={pcUploadRef}
+            type="file"
+            multiple
+            accept={UNIVERSAL_FILE_ACCEPT}
+            style={{ display: "none" }}
+            onChange={async (e) => {
+              const files = Array.from(e.target.files || []);
+              e.target.value = "";
+              if (!files.length) return;
+              try {
+                let saved = [];
+                for (const f of files) {
+                  const res = await uploadFileToWorkspace(f, { extractZip: true });
+                  saved = saved.concat(res.saved || [f.name]);
+                }
+                onToast?.(`${saved.length} dosya PC'ye aktarıldı`);
+                setShellOut(`Yüklenen dosyalar:\n${saved.join("\n")}`);
+              } catch (err) {
+                onToast?.(`Yükleme hatası: ${err?.message || err}`);
+              }
+            }}
+          />
+
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(3, minmax(0, 1fr))", gap: 4 }}>
+            {[
+              { label: "Ses -10", fn: () => executeDirectTool("adjust_volume_relative", { delta: -10 }) },
+              { label: "Ses +10", fn: () => executeDirectTool("adjust_volume_relative", { delta: 10 }) },
+              { label: "Temp Temizle", fn: () => executeDirectTool("cleanup_temp_files", {}) },
+              { label: "Ağ & IP", fn: () => executeDirectTool("get_network_info", {}) },
+              { label: "GPU (smi)", fn: () => executeDirectTool("run_powershell", { command: "nvidia-smi --query-gpu=name,temperature.gpu,utilization.gpu,memory.used,memory.total --format=csv,noheader" }) },
+              { label: "Git Durum", fn: () => executeDirectTool("run_powershell", { command: "git status -s" }) },
+            ].map((btn) => (
+              <button
+                key={btn.label}
+                type="button"
+                className="hud-btn"
+                style={{ padding: "5px 4px", fontSize: 9.5 }}
+                onClick={async () => {
+                  setShellBusy(true);
+                  try {
+                    const r = await btn.fn();
+                    const res = r?.result;
+                    setShellOut(typeof res === "string" ? res : (res?.output || res?.stdout || JSON.stringify(res || r, null, 2)));
+                    onToast?.(`${btn.label} çalıştı`);
+                  } catch (err) {
+                    setShellOut(String(err?.message || err));
+                  } finally {
+                    setShellBusy(false);
+                  }
+                }}
+              >
+                {btn.label}
+              </button>
+            ))}
+          </div>
+
+          <form
+            onSubmit={async (e) => {
+              e.preventDefault();
+              if (!shellCmd.trim() || shellBusy) return;
+              setShellBusy(true);
+              try {
+                const r = await executeDirectTool("run_powershell", { command: shellCmd.trim() });
+                const out = r?.result?.output || r?.result?.stdout || r?.result?.error || JSON.stringify(r?.result || r, null, 2);
+                setShellOut(String(out));
+              } catch (err) {
+                setShellOut(String(err?.message || err));
+              } finally {
+                setShellBusy(false);
+              }
+            }}
+            style={{ display: "flex", gap: 5 }}
+          >
+            <input
+              className="hud-input mono"
+              style={{ flex: 1, padding: "6px 8px", fontSize: 11 }}
+              placeholder="PC PowerShell komutu çalıştır..."
+              value={shellCmd}
+              onChange={(e) => setShellCmd(e.target.value)}
+            />
+            <button type="submit" className="hud-btn active" style={{ padding: "6px 9px", fontSize: 10 }} disabled={shellBusy}>
+              <Terminal size={11} /> {shellBusy ? "..." : "Çalıştır"}
+            </button>
+          </form>
+
+          {shellOut && (
+            <pre
+              className="mono scroll-thin"
+              style={{
+                margin: 0,
+                padding: 8,
+                borderRadius: 8,
+                background: "rgba(2, 6, 16, 0.92)",
+                border: "1px solid var(--border-hud)",
+                color: "#a7f3d0",
+                fontSize: 10,
+                maxHeight: 150,
+                overflow: "auto",
+                whiteSpace: "pre-wrap",
+                wordBreak: "break-word",
+              }}
+            >
+              {shellOut}
+            </pre>
+          )}
         </div>
       )}
     </div>
