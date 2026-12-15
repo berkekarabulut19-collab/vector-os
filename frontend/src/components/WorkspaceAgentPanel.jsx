@@ -57,6 +57,10 @@ export default function WorkspaceAgentPanel({ isMobileLayout = false }) {
   const [voiceListening, setVoiceListening] = useState(false);
   const [tunnelInfo, setTunnelInfo] = useState(null);
   const [projTemplates, setProjTemplates] = useState([]);
+  const [cc0Query, setCc0Query] = useState("car");
+  const [cc0Hits, setCc0Hits] = useState([]);
+  const [apiHealth, setApiHealth] = useState([]);
+  const [tgToken, setTgToken] = useState("");
   const wsUploadRef = useRef(null);
   const [taskGoal, setTaskGoal] = useState("Oyuna şeffaf camlı kokpit + ıslak asfalt GLSL yansıma shader'ı ekle ve build/WebGL QA doğrula");
   const [taskMaxRounds, setTaskMaxRounds] = useState(3);
@@ -1223,6 +1227,71 @@ export default function WorkspaceAgentPanel({ isMobileLayout = false }) {
               >
                 Multiplayer Kit
               </button>
+              </div>
+            </details>
+            <details className="apex-drawer">
+              <summary>CC0 3D Model İndirici · API Sağlık · Telegram · Video Kayıt ▾</summary>
+              <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+                <div style={{ display: "flex", gap: 4 }}>
+                  <input className="hud-input" placeholder="CC0 3D ara (ör: car, tree, chair)" value={cc0Query} onChange={(e) => setCc0Query(e.target.value)} style={{ flex: 1, minWidth: 0, padding: "4px 7px", fontSize: 10.5 }} />
+                  <button
+                    type="button"
+                    className="hud-btn active"
+                    style={{ padding: "4px 8px", fontSize: 10 }}
+                    onClick={async () => {
+                      const r = await apiFetch(`/api/pro/cc0-search?q=${encodeURIComponent(cc0Query.trim())}&limit=6`);
+                      setCc0Hits(r.models || []);
+                      setVoxaOut(`PolyHaven CC0 3D: ${r.count || 0} model bulundu`);
+                    }}
+                  >
+                    3D Ara
+                  </button>
+                  <button
+                    type="button"
+                    className="hud-btn"
+                    style={{ padding: "4px 8px", fontSize: 10 }}
+                    onClick={async () => {
+                      const r = await apiFetch("/api/pro/api-health");
+                      setApiHealth(r.checks || []);
+                      setVoxaOut((r.checks || []).map((c) => `• ${c.name}: ${c.ok ? "OK" : "OFF"} (${c.ms}ms)`).join("\n"));
+                    }}
+                  >
+                    API Sağlık
+                  </button>
+                </div>
+                {cc0Hits.length > 0 && (
+                  <div style={{ display: "flex", gap: 4, flexWrap: "wrap" }}>
+                    {cc0Hits.map((m) => (
+                      <button
+                        key={m.id}
+                        type="button"
+                        className="hud-btn emerald"
+                        style={{ padding: "3px 7px", fontSize: 9.5 }}
+                        onClick={async () => {
+                          setVoxaOut(`İndiriliyor: ${m.name}...`);
+                          const r = await apiFetch("/api/pro/cc0-download", { method: "POST", body: JSON.stringify({ asset_id: m.id }) });
+                          setVoxaOut(r.ok ? `CC0 3D İndirildi: ${r.entry_gltf} (${r.files?.length || 0} dosya)` : r.error);
+                        }}
+                      >
+                        ⬇ {m.name}
+                      </button>
+                    ))}
+                  </div>
+                )}
+                <div style={{ display: "flex", gap: 4 }}>
+                  <input className="hud-input" type="password" placeholder="Telegram Bot Token (BotFather)" value={tgToken} onChange={(e) => setTgToken(e.target.value)} style={{ flex: 1, minWidth: 0, padding: "4px 7px", fontSize: 10 }} />
+                  <button
+                    type="button"
+                    className="hud-btn"
+                    style={{ padding: "4px 8px", fontSize: 10 }}
+                    onClick={async () => {
+                      const r = await apiFetch("/api/pro/telegram/start", { method: "POST", body: JSON.stringify({ bot_token: tgToken.trim() }) });
+                      setVoxaOut(r.ok ? `Telegram Bot Aktif: @${r.bot_username}` : r.error);
+                    }}
+                  >
+                    Telegram Bağla
+                  </button>
+                </div>
               </div>
             </details>
             {voxaOut && (

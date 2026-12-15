@@ -49,11 +49,11 @@ if not exist "frontend\dist\index.html" (
   echo [4/4] Frontend HUD hazir (frontend\dist).
 )
 
-powershell -NoProfile -Command "$ws = New-Object -ComObject WScript.Shell; $s = $ws.CreateShortcut([Environment]::GetFolderPath('Desktop') + '\VECTOR-APEX.lnk'); $s.TargetPath = '%~dp0BASLAT.cmd'; $s.WorkingDirectory = '%~dp0'; $s.Description = 'VECTOR-APEX AI Studio'; $s.Save()" >nul 2>&1
+powershell -NoProfile -Command "$ws = New-Object -ComObject WScript.Shell; $s = $ws.CreateShortcut([Environment]::GetFolderPath('Desktop') + '\APEX.lnk'); $s.TargetPath = '%~dp0BASLAT.cmd'; $s.WorkingDirectory = '%~dp0'; $s.Description = 'APEX AI Studio'; $s.Save()" >nul 2>&1
 
 echo.
 echo ============================================================
-echo   KURULUM TAMAMLANDI! Masaustune 'VECTOR-APEX' kisayolu eklendi.
+echo   KURULUM TAMAMLANDI! Masaustune 'APEX' kisayolu eklendi.
 echo   Baslatmak icin BASLAT.cmd veya masaustu kisayoluna cift tikla.
 echo ============================================================
 pause

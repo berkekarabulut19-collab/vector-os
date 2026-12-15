@@ -1,11 +1,11 @@
 {
-  "name": "J.A.R.V.I.S. OS",
-  "short_name": "J.A.R.V.I.S.",
-  "description": "Sesli Yapay Zeka, Canlı PC Ekran Kontrolü ve Uzaktan Sistem Yönetimi",
+  "name": "APEX",
+  "short_name": "APEX",
+  "description": "APEX — Otonom AI, PC Codex, VoxaGame 3D Stüdyo ve Uzaktan Kontrol",
   "start_url": "/?mode=mobile",
   "display": "standalone",
   "background_color": "#030712",
-  "theme_color": "#00e5ff",
+  "theme_color": "#38bdf8",
   "icons": [
     {
       "src": "/icon.svg",

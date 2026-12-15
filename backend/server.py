@@ -2509,6 +2509,64 @@ async def api_platform_templates_create(req: TemplateCreateRequest) -> dict[str,
     return await asyncio.to_thread(create_project_from_template, req.template_id, req.project_name)
 
 
+# ── APEX V31 PRO EXTENSIONS (CC0 3D, API HEALTH, TELEGRAM BOT, TRAILER RECORDER) ─
+class Cc0DownloadRequest(BaseModel):
+    asset_id: str
+    target_dir: str = ""
+
+
+class TelegramStartRequest(BaseModel):
+    bot_token: str = ""
+    allowed_chat_id: str = ""
+
+
+class TrailerRecordRequest(BaseModel):
+    url: str
+    duration_sec: int = 8
+
+
+@app.get("/api/pro/cc0-search", dependencies=[Depends(require_auth)])
+async def api_pro_cc0_search(q: str = "", limit: int = 8) -> dict[str, Any]:
+    from apex_pro_extensions import search_cc0_3d_models
+    return await asyncio.to_thread(search_cc0_3d_models, q, limit)
+
+
+@app.post("/api/pro/cc0-download", dependencies=[Depends(require_auth)])
+async def api_pro_cc0_download(req: Cc0DownloadRequest) -> dict[str, Any]:
+    from apex_pro_extensions import download_cc0_3d_model
+    return await asyncio.to_thread(download_cc0_3d_model, req.asset_id, req.target_dir)
+
+
+@app.get("/api/pro/api-health", dependencies=[Depends(require_auth)])
+async def api_pro_api_health() -> dict[str, Any]:
+    from apex_pro_extensions import probe_live_api_health
+    return await asyncio.to_thread(probe_live_api_health)
+
+
+@app.post("/api/pro/telegram/start", dependencies=[Depends(require_auth)])
+async def api_pro_telegram_start(req: TelegramStartRequest) -> dict[str, Any]:
+    from apex_pro_extensions import start_telegram_bridge
+    return await asyncio.to_thread(start_telegram_bridge, req.bot_token, req.allowed_chat_id)
+
+
+@app.post("/api/pro/telegram/stop", dependencies=[Depends(require_auth)])
+async def api_pro_telegram_stop() -> dict[str, Any]:
+    from apex_pro_extensions import stop_telegram_bridge
+    return stop_telegram_bridge()
+
+
+@app.get("/api/pro/telegram/status", dependencies=[Depends(require_auth)])
+async def api_pro_telegram_status() -> dict[str, Any]:
+    from apex_pro_extensions import get_telegram_status
+    return get_telegram_status()
+
+
+@app.post("/api/pro/record-trailer", dependencies=[Depends(require_auth)])
+async def api_pro_record_trailer(req: TrailerRecordRequest) -> dict[str, Any]:
+    from apex_pro_extensions import record_gameplay_trailer
+    return await asyncio.to_thread(record_gameplay_trailer, req.url, req.duration_sec)
+
+
 @app.get("/api/mega-crew/status/{job_id}", dependencies=[Depends(require_auth)])
 async def api_mega_crew_status(job_id: str) -> dict[str, Any]:
     from apex_mega_crew import get_mega_crew_job

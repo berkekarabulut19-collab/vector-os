@@ -1,6 +1,6 @@
 @echo off
 chcp 65001 >nul
-title VECTOR-APEX AI STUDIO
+title APEX AI STUDIO
 color 0B
 cd /d "%~dp0"
 
@@ -11,7 +11,7 @@ for /f "usebackq tokens=*" %%i in (`powershell -NoProfile -Command "(Get-NetIPAd
 if "%LAN_IP%"=="" set "LAN_IP=127.0.0.1"
 
 echo ============================================================
-echo   VECTOR-APEX AI + CODEX + VOXAGAME BASLATILIYOR
+echo   APEX AI + CODEX + VOXAGAME BASLATILIYOR
 echo   PC Adresi      : http://127.0.0.1:8765
 echo   Telefon Adresi : http://%LAN_IP%:8765
 echo   OpenAI /v1 API : http://127.0.0.1:8765/v1
