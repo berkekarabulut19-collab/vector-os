@@ -320,8 +320,19 @@ export default function WorkspaceAgentPanel({ isMobileLayout = false }) {
   }, [swarmJob?.job_id, swarmJob?.status]);
 
   return (
-    <div style={{ flex: 1, minHeight: 0, minWidth: 0, width: "100%", maxWidth: "100%", display: "flex", flexDirection: "column", gap: 10, overflow: "hidden" }}>
-      <div style={{ display: "grid", gridTemplateColumns: isMobileLayout ? "repeat(3, minmax(0, 1fr))" : "repeat(6, auto)", justifyContent: isMobileLayout ? "stretch" : "start", gap: 4, flexShrink: 0, width: "100%" }}>
+    <div style={{ flex: 1, minHeight: 0, minWidth: 0, width: "100%", maxWidth: "100%", display: "flex", flexDirection: "column", gap: 9, overflow: "hidden" }}>
+      <div className="apex-status-strip mono">
+        <span style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
+          <span style={{ width: 7, height: 7, borderRadius: "50%", background: wsStatus?.attached ? "#4ade80" : "#64748b" }} />
+          {wsStatus?.attached ? `Proje: ${wsStatus.engine}` : "Proje: Bağlı değil"}
+        </span>
+        <span style={{ display: "inline-flex", alignItems: "center", gap: 10 }}>
+          <span style={{ color: voxaStatus?.built ? "#4ade80" : "#94a3b8" }}>VoxaGame: {voxaStatus?.built ? "Hazır" : "Bekliyor"}</span>
+          <span>Skill: {skillsList.length}</span>
+          {watchRunning && <span style={{ color: "#38bdf8" }}>● Watch Aktif</span>}
+        </span>
+      </div>
+      <div className="apex-pill-bar" style={{ display: "grid", gridTemplateColumns: isMobileLayout ? "repeat(3, minmax(0, 1fr))" : "repeat(6, auto)", justifyContent: isMobileLayout ? "stretch" : "start", gap: 4, flexShrink: 0, width: "100%" }}>
         {[
           { id: "workspace", label: isMobileLayout ? "PC Proje" : "PC Proje", Icon: FolderOpen },
           { id: "codex", label: "Codex", Icon: Terminal },
@@ -680,7 +691,9 @@ export default function WorkspaceAgentPanel({ isMobileLayout = false }) {
                 Swarm 3x
               </button>
             </div>
-            <div style={{ display: "flex", gap: 5, flexWrap: "wrap" }}>
+            <details className="apex-drawer">
+              <summary>Gelişmiş Mühendislik Araçları (LSP · Git · Call-Graph · Watch · Damıtma) ▾</summary>
+              <div style={{ display: "flex", gap: 5, flexWrap: "wrap" }}>
               <button
                 type="button"
                 className="hud-btn"
@@ -774,7 +787,8 @@ export default function WorkspaceAgentPanel({ isMobileLayout = false }) {
               >
                 3x Damıt
               </button>
-            </div>
+              </div>
+            </details>
             {devopsOut && (
               <pre className="mono scroll-thin" style={{ maxHeight: 110, overflow: "auto", margin: 0, padding: 6, borderRadius: 6, background: "#020617", border: "1px solid var(--border-hud)", fontSize: 9.5, color: "#7dd3fc", whiteSpace: "pre-wrap" }}>
                 {devopsOut}
@@ -999,8 +1013,41 @@ export default function WorkspaceAgentPanel({ isMobileLayout = false }) {
               >
                 16-Tool MCP Bağla
               </button>
+              <button
+                type="button"
+                className={`hud-btn ${voiceListening ? "danger" : "active"}`}
+                style={{ padding: "7px 10px", fontSize: 11 }}
+                onClick={() => {
+                  const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+                  if (!SR) {
+                    setVoxaOut("Tarayıcı SpeechRecognition desteklemiyor (Chrome/Edge kullan).");
+                    return;
+                  }
+                  const rec = new SR();
+                  rec.lang = "tr-TR";
+                  rec.interimResults = false;
+                  setVoiceListening(true);
+                  rec.onresult = async (ev) => {
+                    const txt = ev.results?.[0]?.[0]?.transcript || "";
+                    setVoiceListening(false);
+                    try {
+                      const r = await apiFetch("/api/voice-cmd/execute", { method: "POST", body: JSON.stringify({ transcript: txt, run_codex: true }) });
+                      setVoxaOut(`Sesli Komut: "${txt}"\nYamalar: ${JSON.stringify(r.matched_patches)}\nCodex Job: ${r.codex_job_id || "-"}`);
+                    } catch (err) {
+                      setVoxaOut(String(err?.message || err));
+                    }
+                  };
+                  rec.onerror = () => setVoiceListening(false);
+                  rec.onend = () => setVoiceListening(false);
+                  rec.start();
+                }}
+              >
+                {voiceListening ? "Dinliyor..." : "Sesli Komut"}
+              </button>
             </div>
-            <div style={{ display: "flex", gap: 5, flexWrap: "wrap" }}>
+            <details className="apex-drawer">
+              <summary>Stüdyo Araçları (GLB · Shader · SFX · HUD · Splat · Multiplayer · Export) ▾</summary>
+              <div style={{ display: "flex", gap: 5, flexWrap: "wrap" }}>
               <button
                 type="button"
                 className="hud-btn"
@@ -1121,38 +1168,8 @@ export default function WorkspaceAgentPanel({ isMobileLayout = false }) {
               >
                 Multiplayer Kit
               </button>
-              <button
-                type="button"
-                className={`hud-btn ${voiceListening ? "danger" : "active"}`}
-                style={{ padding: "5px 8px", fontSize: 10 }}
-                onClick={() => {
-                  const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
-                  if (!SR) {
-                    setVoxaOut("Tarayıcı SpeechRecognition desteklemiyor (Chrome/Edge kullan).");
-                    return;
-                  }
-                  const rec = new SR();
-                  rec.lang = "tr-TR";
-                  rec.interimResults = false;
-                  setVoiceListening(true);
-                  rec.onresult = async (ev) => {
-                    const txt = ev.results?.[0]?.[0]?.transcript || "";
-                    setVoiceListening(false);
-                    try {
-                      const r = await apiFetch("/api/voice-cmd/execute", { method: "POST", body: JSON.stringify({ transcript: txt, run_codex: true }) });
-                      setVoxaOut(`Sesli Komut: "${txt}"\nYamalar: ${JSON.stringify(r.matched_patches)}\nCodex Job: ${r.codex_job_id || "-"}`);
-                    } catch (err) {
-                      setVoxaOut(String(err?.message || err));
-                    }
-                  };
-                  rec.onerror = () => setVoiceListening(false);
-                  rec.onend = () => setVoiceListening(false);
-                  rec.start();
-                }}
-              >
-                {voiceListening ? "Dinliyor..." : "Sesli Komut"}
-              </button>
-            </div>
+              </div>
+            </details>
             {voxaOut && (
               <pre className="mono scroll-thin" style={{ maxHeight: 130, overflow: "auto", margin: 0, padding: 7, borderRadius: 6, background: "#020617", border: "1px solid var(--border-hud)", fontSize: 9.5, color: "#86efac", whiteSpace: "pre-wrap" }}>
                 {voxaOut}
