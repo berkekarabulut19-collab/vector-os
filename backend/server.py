@@ -2443,6 +2443,25 @@ async def api_voice_cmd_execute(req: VoiceCmdRequest) -> dict[str, Any]:
     return parsed
 
 
+# ── V28 WORLD / GAUSSIAN SPLAT / MULTIPLAYER / ECOSYSTEM ROUTES ──────────────
+@app.get("/api/ecosystem/tools", dependencies=[Depends(require_auth)])
+async def api_ecosystem_tools() -> dict[str, Any]:
+    from apex_world_ecosystem import list_ecosystem_tools
+    return await asyncio.to_thread(list_ecosystem_tools)
+
+
+@app.post("/api/ecosystem/inject-splat-tps", dependencies=[Depends(require_auth)])
+async def api_ecosystem_inject_splat_tps(req: VoxaProjectRequest) -> dict[str, Any]:
+    from apex_world_ecosystem import inject_3d_world_splat_loader
+    return await asyncio.to_thread(inject_3d_world_splat_loader, req.project_dir)
+
+
+@app.post("/api/ecosystem/inject-multiplayer", dependencies=[Depends(require_auth)])
+async def api_ecosystem_inject_multiplayer(req: VoxaProjectRequest) -> dict[str, Any]:
+    from apex_world_ecosystem import inject_multiplayer_kit
+    return await asyncio.to_thread(inject_multiplayer_kit, req.project_dir)
+
+
 @app.get("/api/mega-crew/status/{job_id}", dependencies=[Depends(require_auth)])
 async def api_mega_crew_status(job_id: str) -> dict[str, Any]:
     from apex_mega_crew import get_mega_crew_job

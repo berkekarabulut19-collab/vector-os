@@ -1093,6 +1093,36 @@ export default function WorkspaceAgentPanel({ isMobileLayout = false }) {
               </button>
               <button
                 type="button"
+                className="hud-btn"
+                style={{ padding: "5px 8px", fontSize: 10 }}
+                onClick={async () => {
+                  try {
+                    const r = await apiFetch("/api/ecosystem/inject-splat-tps", { method: "POST", body: JSON.stringify({}) });
+                    setVoxaOut(`3D World Splat + TPS Enjekte Edildi: ${r.path}`);
+                  } catch (err) {
+                    setVoxaOut(String(err?.message || err));
+                  }
+                }}
+              >
+                3D Splat + TPS
+              </button>
+              <button
+                type="button"
+                className="hud-btn"
+                style={{ padding: "5px 8px", fontSize: 10 }}
+                onClick={async () => {
+                  try {
+                    const r = await apiFetch("/api/ecosystem/inject-multiplayer", { method: "POST", body: JSON.stringify({}) });
+                    setVoxaOut(`Multiplayer Kit Eklendi:\nClient: ${r.client_path}\nServer: ${r.server_path}\nKomut: ${r.run_cmd}`);
+                  } catch (err) {
+                    setVoxaOut(String(err?.message || err));
+                  }
+                }}
+              >
+                Multiplayer Kit
+              </button>
+              <button
+                type="button"
                 className={`hud-btn ${voiceListening ? "danger" : "active"}`}
                 style={{ padding: "5px 8px", fontSize: 10 }}
                 onClick={() => {
