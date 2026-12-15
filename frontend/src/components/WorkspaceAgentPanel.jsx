@@ -33,11 +33,12 @@ export default function WorkspaceAgentPanel({ isMobileLayout = false }) {
   const [msg, setMsg] = useState("");
 
   // 0 TL Studio Team state
-  const [stPrompt, setStPrompt] = useState("Gece yağmurlu dağ geçidinde şeffaf kokpitli, canlı kadranlı özel spor araba + yürüyen ajan oyunu");
+  const [stPrompt, setStPrompt] = useState("Antik taş tapınakta kılıçlı gölge şövalyesi veya yağmurlu siberpunk açık dünya oyunu");
   const [stNeural3D, setStNeural3D] = useState(true);
   const [stJob, setStJob] = useState(null);
   const [stProjects, setStProjects] = useState([]);
   const [stPlayUrl, setStPlayUrl] = useState("");
+  const [stSyncMsg, setStSyncMsg] = useState("");
 
   // Vault & 0 TL Distill state
   const [vaultMods, setVaultMods] = useState([]);
@@ -55,7 +56,7 @@ export default function WorkspaceAgentPanel({ isMobileLayout = false }) {
   const loadStudioProjectsAndVault = async () => {
     try {
       const [sp, vm] = await Promise.all([
-        apiFetch("/api/studio-team/projects").catch(() => ({ projects: [] })),
+        apiFetch("/api/mega-crew/projects").catch(() => ({ projects: [] })),
         apiFetch("/api/vault/modules").catch(() => ({ modules: [] })),
       ]);
       setStProjects(sp?.projects || []);
@@ -103,13 +104,19 @@ export default function WorkspaceAgentPanel({ isMobileLayout = false }) {
     if (!stJob || stJob.status !== "running") return;
     const id = setInterval(async () => {
       try {
-        const j = await apiFetch(`/api/studio-team/status/${stJob.job_id}`);
+        const j = await apiFetch(`/api/mega-crew/status/${stJob.job_id}`);
         if (j?.job_id) {
           setStJob(j);
-          if (j.status !== "running") loadStudioProjectsAndVault();
+          if (j.status !== "running") {
+            loadStudioProjectsAndVault();
+            if (j.play_url) {
+              const tok = encodeURIComponent(getStoredToken() || "");
+              setStPlayUrl(`${getApiUrl(j.play_url)}?token=${tok}`);
+            }
+          }
         }
       } catch {}
-    }, 2000);
+    }, 1500);
     return () => clearInterval(id);
   }, [stJob?.job_id, stJob?.status]);
 
@@ -201,14 +208,31 @@ export default function WorkspaceAgentPanel({ isMobileLayout = false }) {
   const handleStartStudioTeam = async () => {
     if (!stPrompt.trim()) return;
     setMsg("");
+    setStSyncMsg("");
     try {
-      const res = await apiFetch("/api/studio-team/start", {
+      const res = await apiFetch("/api/mega-crew/start", {
         method: "POST",
-        body: JSON.stringify({ prompt: stPrompt.trim(), max_rounds: 3, generate_neural_3d: stNeural3D }),
+        body: JSON.stringify({ prompt: stPrompt.trim(), max_rounds: 2, generate_neural_3d: stNeural3D, allow_ai_code_refine: false }),
       });
       setStJob(res);
     } catch (err) {
       setMsg(String(err?.message || err));
+    }
+  };
+
+  const handleSyncMegaToWorkspace = async (slug) => {
+    if (!slug) return;
+    setStSyncMsg("");
+    try {
+      const res = await apiFetch(`/api/mega-crew/sync-workspace/${encodeURIComponent(slug)}`, { method: "POST" });
+      if (res?.ok) {
+        setStSyncMsg(`${res.copied_files} dosya PC Workspace'e (${res.target_dir}) kopyalandı!`);
+        loadWorkspaceStatus();
+      } else {
+        setStSyncMsg(res?.error || "Aktarım başarısız.");
+      }
+    } catch (err) {
+      setStSyncMsg(String(err?.message || err));
     }
   };
 
@@ -380,54 +404,96 @@ export default function WorkspaceAgentPanel({ isMobileLayout = false }) {
       {subMode === "studio_team" && (
         <div className="scroll-thin" style={{ flex: 1, minHeight: 0, minWidth: 0, width: "100%", overflowY: "auto", overflowX: "hidden", display: "grid", gridTemplateColumns: isMobileLayout ? "minmax(0, 1fr)" : "minmax(0, 1fr) minmax(0, 1fr)", gap: 12 }}>
           <div style={{ minWidth: 0, maxWidth: "100%", display: "flex", flexDirection: "column", gap: 8, padding: 11, borderRadius: 8, border: "1px solid var(--border-hud)", background: "rgba(6, 15, 25, 0.72)" }}>
-            <div className="hud-title"><Sparkles size={13} /> 0 TL 8-ALT SİSTEM STÜDYO EKİBİ</div>
+            <div className="hud-title"><Sparkles size={13} /> 0 TL 8-AJANLI MEGA OYUN FABRİKASI</div>
             <div style={{ fontSize: 11, color: "#94a3b8", lineHeight: 1.45 }}>
-              Director Blueprint → Sıfırdan Neural 3D (.glb) + Saf FBM Shader/PostFX → Paralel AI Heykel/Çevre → Headless Chrome WebGL + Vision QA (0 Hazır Model).
+              WorldDirector → 9 Tür 5-Kanallı PBR → Neural 3D (.glb) → getTerrainHeight + Rüzgar → Foot-IK Karakter → Süspansiyon/Prop → PostFX → Chrome WebGL QA.
             </div>
-            <textarea className="hud-input" rows={4} value={stPrompt} onChange={(e) => setStPrompt(e.target.value)} style={{ width: "100%", padding: 8, fontSize: 11.5 }} />
+            <textarea className="hud-input" rows={3} value={stPrompt} onChange={(e) => setStPrompt(e.target.value)} style={{ width: "100%", padding: 8, fontSize: 11.5 }} />
             <label style={{ display: "inline-flex", alignItems: "center", gap: 6, fontSize: 10.5, color: "#cbd5e1" }}>
               <input type="checkbox" checked={stNeural3D} onChange={(e) => setStNeural3D(e.target.checked)} />
-              Prompttan Sıfırdan Multi-View Neural 3D (.glb) Üret
+              Prompttan Sıfırdan Paralel Neural 3D (.glb) Üret
             </label>
             <button type="button" className="hud-btn active" style={{ padding: "8px 12px", fontSize: 11.5 }} onClick={handleStartStudioTeam} disabled={stJob?.status === "running"}>
-              <Play size={12} /> {stJob?.status === "running" ? "8-Uzman Ekip Çalışıyor..." : "0 TL Ekip İnşasını Başlat"}
+              <Play size={12} /> {stJob?.status === "running" ? "8 Ajan Üretiyor..." : "8-Ajanlı Mega Üretimi Başlat"}
             </button>
             {stJob && (
-              <div style={{ padding: 8, borderRadius: 6, background: "rgba(0,0,0,0.45)", border: "1px solid var(--border-hud)" }}>
-                <div className="mono" style={{ fontSize: 10.5, color: "var(--cyan)", marginBottom: 4 }}>
-                  Durum: {stJob.status} ({stJob.phase})
+              <div style={{ padding: 8, borderRadius: 6, background: "rgba(0,0,0,0.45)", border: "1px solid var(--border-hud)", display: "flex", flexDirection: "column", gap: 6 }}>
+                <div className="mono" style={{ display: "flex", justifyContent: "space-between", fontSize: 10.5, color: "var(--cyan)", flexWrap: "wrap", gap: 4 }}>
+                  <span>Durum: {stJob.status}</span>
+                  <span>{stJob.phase}</span>
                 </div>
-                <div className="mono scroll-thin" style={{ maxHeight: 130, overflowY: "auto", fontSize: 10, color: "#cbd5e1", lineHeight: 1.45 }}>
-                  {(stJob.logs || []).map((l, idx) => <div key={idx}>{l}</div>)}
+                <div style={{ display: "grid", gridTemplateColumns: isMobileLayout ? "repeat(2, minmax(0, 1fr))" : "repeat(4, minmax(0, 1fr))", gap: 5 }}>
+                  {(stJob.agents || []).map((ag) => {
+                    const col = ag.status === "done" ? "#4ade80" : (ag.status === "running" ? "#38bdf8" : (ag.status === "error" ? "#fb7185" : "#64748b"));
+                    return (
+                      <div key={ag.key} style={{ padding: "5px 6px", borderRadius: 5, border: `1px solid ${col}44`, background: "rgba(2,8,18,0.8)", minWidth: 0 }}>
+                        <div className="mono" style={{ fontSize: 9.5, fontWeight: 700, color: col, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                          {ag.id}. {ag.name}
+                        </div>
+                        <div style={{ fontSize: 9, color: "#cbd5e1", marginTop: 2, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }} title={ag.detail}>
+                          {ag.detail}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+                {stJob.plan?.materials?.length > 0 && (
+                  <div style={{ display: "flex", gap: 4, flexWrap: "wrap" }}>
+                    <span className="mono" style={{ fontSize: 9.5, padding: "2px 6px", borderRadius: 4, background: "rgba(56,189,248,0.14)", color: "#7dd3fc" }}>
+                      {stJob.plan.genre}
+                    </span>
+                    {stJob.plan.materials.map((m) => (
+                      <span key={m} className="mono" style={{ fontSize: 9.5, padding: "2px 6px", borderRadius: 4, background: "rgba(74,222,128,0.12)", color: "#86efac" }}>
+                        {m}
+                      </span>
+                    ))}
+                  </div>
+                )}
+                <div className="mono scroll-thin" style={{ maxHeight: 100, overflowY: "auto", fontSize: 9.5, color: "#94a3b8", lineHeight: 1.4 }}>
+                  {(stJob.logs || []).slice(-14).map((l, idx) => <div key={idx}>{l}</div>)}
                 </div>
                 {stJob.zip_url && (
-                  <a className="hud-btn emerald" style={{ marginTop: 6, textDecoration: "none", justifyContent: "center", padding: "5px 8px", fontSize: 11 }} href={`${getApiUrl(stJob.zip_url)}?token=${encodeURIComponent(getStoredToken() || "")}`}>
-                    <Package size={12} /> Studio Paketini (.ZIP) İndir
-                  </a>
+                  <div style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr) minmax(0, 1fr)", gap: 6 }}>
+                    <a className="hud-btn emerald" style={{ textDecoration: "none", justifyContent: "center", padding: "5px 6px", fontSize: 10.5 }} href={`${getApiUrl(stJob.zip_url)}?token=${encodeURIComponent(getStoredToken() || "")}`}>
+                      <Package size={12} /> ZIP İndir
+                    </a>
+                    <button type="button" className="hud-btn active" style={{ justifyContent: "center", padding: "5px 6px", fontSize: 10.5 }} onClick={() => handleSyncMegaToWorkspace(stJob.slug)}>
+                      <FolderOpen size={12} /> PC&apos;ye Aktar
+                    </button>
+                  </div>
                 )}
+                {stSyncMsg && <div className="mono" style={{ fontSize: 10, color: "#4ade80" }}>{stSyncMsg}</div>}
               </div>
             )}
             {stProjects.slice(0, 5).map((p) => {
               const tok = encodeURIComponent(getStoredToken() || "");
               return (
                 <div key={p.slug} style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 6, padding: "5px 8px", borderRadius: 5, background: "rgba(255,255,255,0.03)", border: "1px solid var(--border-hud)" }}>
-                  <span className="mono" style={{ fontSize: 10, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{p.slug}</span>
-                  <button type="button" className="hud-btn active" style={{ padding: "2px 8px", fontSize: 10 }} onClick={() => setStPlayUrl(`${getApiUrl(p.play_url)}?token=${tok}`)}>
-                    Oyna
-                  </button>
+                  <div style={{ minWidth: 0, overflow: "hidden" }}>
+                    <div className="mono" style={{ fontSize: 10, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{p.slug}</div>
+                    <div className="mono" style={{ fontSize: 9, color: "#64748b", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{p.genre} • {(p.materials || []).slice(0, 3).join(", ")}</div>
+                  </div>
+                  <div style={{ display: "flex", gap: 4, flexShrink: 0 }}>
+                    <button type="button" className="hud-btn active" style={{ padding: "2px 8px", fontSize: 10 }} onClick={() => setStPlayUrl(`${getApiUrl(p.play_url)}?token=${tok}`)}>
+                      Oyna
+                    </button>
+                    <button type="button" className="hud-btn" style={{ padding: "2px 6px", fontSize: 10 }} onClick={() => handleSyncMegaToWorkspace(p.slug)} title="Bağlı PC klasörüne kopyala">
+                      PC
+                    </button>
+                  </div>
                 </div>
               );
             })}
           </div>
-          <div style={{ minWidth: 0, maxWidth: "100%", display: "flex", flexDirection: "column", minHeight: 260, borderRadius: 8, border: "1px solid var(--border-hud)", overflow: "hidden", background: "#020617" }}>
+          <div style={{ minWidth: 0, maxWidth: "100%", display: "flex", flexDirection: "column", minHeight: 280, borderRadius: 8, border: "1px solid var(--border-hud)", overflow: "hidden", background: "#020617" }}>
             <div className="mono" style={{ padding: "6px 10px", fontSize: 10.5, color: "var(--cyan)", background: "rgba(6,15,25,0.9)", borderBottom: "1px solid var(--border-hud)" }}>
-              STUDIO EKİP CANLI WEBGL ÇIKTISI
+              8-AJANLI MEGA OYUN CANLI WEBGL ÇIKTISI
             </div>
             {stPlayUrl ? (
-              <iframe title="Studio Team Live Game" src={stPlayUrl} style={{ flex: 1, width: "100%", border: "none" }} />
+              <iframe title="Mega Crew Live Game" src={stPlayUrl} style={{ flex: 1, width: "100%", border: "none" }} />
             ) : (
               <div style={{ flex: 1, display: "flex", alignItems: "center", justifyContent: "center", color: "#64748b", fontSize: 11.5, padding: 16, textAlign: "center" }}>
-                Soldan 0 TL 8-Uzman Ekip inşasını başlattığında doğrulanmış oyun burada canlı oynanır.
+                Soldan 8-Ajanlı Mega Üretimi başlattığında 9 tür PBR materyal, karakter Foot-IK ve çevre/araç ile canlı oyun burada açılır.
               </div>
             )}
           </div>

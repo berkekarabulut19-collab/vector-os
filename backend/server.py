@@ -13,7 +13,7 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any
 
-from fastapi import Depends, FastAPI, File, Header, HTTPException, Query, UploadFile, WebSocket, WebSocketDisconnect
+from fastapi import Depends, FastAPI, File, Header, HTTPException, Query, Request, UploadFile, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
@@ -1813,16 +1813,100 @@ async def api_studio_team_download(slug: str) -> FileResponse:
 
 
 @app.get("/api/studio-team/file/{slug}/{file_path:path}")
-async def api_studio_team_file(slug: str, file_path: str, token: str | None = Query(default=None), authorization: str | None = Header(default=None)) -> FileResponse:
+async def api_studio_team_file(
+    slug: str,
+    file_path: str,
+    request: Request,
+    response: Response,
+    token: str | None = Query(default=None),
+    authorization: str | None = Header(default=None),
+) -> FileResponse:
     from apex_studio_team import STUDIO_PROJECTS_DIR
-    if not _check_auth_token(token or _extract_bearer(authorization)):
+    tok = token or _extract_bearer(authorization) or request.cookies.get("apex_media_token")
+    if not _check_auth_token(tok):
         raise HTTPException(status_code=401, detail="Unauthorized")
     safe = re.sub(r"[^a-zA-Z0-9_-]", "", slug)
     proj = (STUDIO_PROJECTS_DIR / safe).resolve()
     fp = (proj / file_path).resolve()
     if not fp.exists() or not fp.is_file() or proj not in fp.parents:
         raise HTTPException(status_code=404, detail="Dosya bulunamadi.")
+    if token:
+        response.set_cookie("apex_media_token", token, httponly=True, samesite="lax")
     return FileResponse(fp)
+
+
+# ── VECTOR-APEX 8-AGENT MEGA CREW ────────────────────────────────────────────
+class MegaCrewStartRequest(BaseModel):
+    prompt: str
+    max_rounds: int = 2
+    generate_neural_3d: bool = True
+    allow_ai_code_refine: bool = False
+
+
+@app.post("/api/mega-crew/start", dependencies=[Depends(require_auth)])
+async def api_mega_crew_start(req: MegaCrewStartRequest) -> dict[str, Any]:
+    from apex_mega_crew import start_mega_crew_job
+    return start_mega_crew_job(
+        req.prompt,
+        req.max_rounds,
+        req.generate_neural_3d,
+        req.allow_ai_code_refine,
+    )
+
+
+@app.get("/api/mega-crew/status/{job_id}", dependencies=[Depends(require_auth)])
+async def api_mega_crew_status(job_id: str) -> dict[str, Any]:
+    from apex_mega_crew import get_mega_crew_job
+    j = get_mega_crew_job(job_id)
+    if not j:
+        raise HTTPException(status_code=404, detail="Mega Crew isi bulunamadi.")
+    return j
+
+
+@app.get("/api/mega-crew/projects", dependencies=[Depends(require_auth)])
+async def api_mega_crew_projects() -> dict[str, Any]:
+    from apex_mega_crew import list_mega_crew_projects
+    return {"ok": True, "projects": list_mega_crew_projects()}
+
+
+@app.post("/api/mega-crew/sync-workspace/{slug}", dependencies=[Depends(require_auth)])
+async def api_mega_crew_sync_workspace(slug: str) -> dict[str, Any]:
+    from apex_mega_crew import sync_mega_project_to_workspace
+    return sync_mega_project_to_workspace(slug)
+
+
+@app.get("/api/mega-crew/download/{slug}", dependencies=[Depends(require_auth)])
+async def api_mega_crew_download(slug: str) -> FileResponse:
+    from apex_mega_crew import MEGA_PROJECTS_DIR
+    safe = re.sub(r"[^a-zA-Z0-9_-]", "", slug)
+    zp = (MEGA_PROJECTS_DIR / safe / f"{safe}.zip").resolve()
+    if not zp.exists() or MEGA_PROJECTS_DIR.resolve() not in zp.parents:
+        raise HTTPException(status_code=404, detail="Mega Crew ZIP bulunamadi.")
+    return FileResponse(zp, media_type="application/zip", filename=zp.name)
+
+
+@app.get("/api/mega-crew/file/{slug}/{file_path:path}")
+async def api_mega_crew_file(
+    slug: str,
+    file_path: str,
+    request: Request,
+    response: Response,
+    token: str | None = Query(default=None),
+    authorization: str | None = Header(default=None),
+) -> FileResponse:
+    from apex_mega_crew import MEGA_PROJECTS_DIR
+    tok = token or _extract_bearer(authorization) or request.cookies.get("apex_media_token")
+    if not _check_auth_token(tok):
+        raise HTTPException(status_code=401, detail="Unauthorized")
+    safe = re.sub(r"[^a-zA-Z0-9_-]", "", slug)
+    proj = (MEGA_PROJECTS_DIR / safe).resolve()
+    fp = (proj / file_path).resolve()
+    if not fp.exists() or not fp.is_file() or proj not in fp.parents:
+        raise HTTPException(status_code=404, detail="Dosya bulunamadi.")
+    resp = FileResponse(fp)
+    if token:
+        resp.set_cookie("apex_media_token", token, httponly=True, samesite="lax")
+    return resp
 
 
 # ── Serve Built React Frontend SPA ───────────────────────────────────────────
