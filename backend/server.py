@@ -2174,6 +2174,143 @@ async def api_dpo_export_colab(req: DpoExportRequest) -> dict[str, Any]:
     return await asyncio.to_thread(export_dpo_colab_bundle, req.base_model)
 
 
+# ── OPENAI-COMPATIBLE /v1 GATEWAY (FOR VOXAGAME BYOK, CURSOR, GODOT & CLIENTS) ─
+class OpenAIChatMessage(BaseModel):
+    role: str
+    content: Any
+
+
+class OpenAIChatRequest(BaseModel):
+    model: str = "vector-apex-code"
+    messages: list[OpenAIChatMessage]
+    temperature: float = 0.25
+    max_tokens: int | None = None
+    stream: bool = False
+
+
+def _flatten_openai_content(content: Any) -> str:
+    if isinstance(content, str):
+        return content
+    if isinstance(content, list):
+        parts = []
+        for item in content:
+            if isinstance(item, dict) and item.get("type") == "text":
+                parts.append(str(item.get("text") or ""))
+            elif isinstance(item, str):
+                parts.append(item)
+        return "\n".join(parts)
+    return str(content or "")
+
+
+@app.get("/v1/models")
+async def api_openai_v1_models() -> dict[str, Any]:
+    now = int(time.time())
+    models = ["vector-apex-code", "vector-apex-max", "vector-apex-colab", "vector-apex-fast"]
+    return {
+        "object": "list",
+        "data": [{"id": m, "object": "model", "created": now, "owned_by": "vector-apex"} for m in models],
+    }
+
+
+@app.post("/v1/chat/completions")
+async def api_openai_v1_chat_completions(req: OpenAIChatRequest) -> Any:
+    from apex_omni_agent import _call_super_brain
+
+    msgs = [{"role": m.role, "content": _flatten_openai_content(m.content)} for m in req.messages]
+    model_id = req.model or "vector-apex-code"
+    ok, reply, engine = await asyncio.to_thread(_call_super_brain, msgs, model_id, req.temperature)
+    if not ok or not reply:
+        raise HTTPException(status_code=503, detail=f"VECTOR-APEX motor yanit vermedi ({engine}).")
+
+    cid = f"chatcmpl-apex-{int(time.time() * 1000)}"
+    created = int(time.time())
+
+    if req.stream:
+        async def _sse_gen():
+            chunk1 = {
+                "id": cid,
+                "object": "chat.completion.chunk",
+                "created": created,
+                "model": model_id,
+                "choices": [{"index": 0, "delta": {"role": "assistant", "content": reply}, "finish_reason": None}],
+            }
+            chunk2 = {
+                "id": cid,
+                "object": "chat.completion.chunk",
+                "created": created,
+                "model": model_id,
+                "choices": [{"index": 0, "delta": {}, "finish_reason": "stop"}],
+            }
+            yield f"data: {json.dumps(chunk1, ensure_ascii=False)}\n\n"
+            yield f"data: {json.dumps(chunk2, ensure_ascii=False)}\n\n"
+            yield "data: [DONE]\n\n"
+
+        return StreamingResponse(_sse_gen(), media_type="text/event-stream")
+
+    return {
+        "id": cid,
+        "object": "chat.completion",
+        "created": created,
+        "model": model_id,
+        "choices": [
+            {
+                "index": 0,
+                "message": {"role": "assistant", "content": reply},
+                "finish_reason": "stop",
+            }
+        ],
+        "usage": {"prompt_tokens": 0, "completion_tokens": 0, "total_tokens": 0},
+        "x_vector_apex_engine": engine,
+    }
+
+
+# ── VOXAGAME STUDIO BRIDGE ROUTES ────────────────────────────────────────────
+class VoxaProjectRequest(BaseModel):
+    project_dir: str = ""
+
+
+@app.get("/api/voxagame/status", dependencies=[Depends(require_auth)])
+async def api_voxagame_status() -> dict[str, Any]:
+    from apex_voxagame_bridge import get_voxagame_status
+    return await asyncio.to_thread(get_voxagame_status)
+
+
+@app.post("/api/voxagame/register-mcp", dependencies=[Depends(require_auth)])
+async def api_voxagame_register_mcp(req: VoxaProjectRequest) -> dict[str, Any]:
+    from apex_voxagame_bridge import register_voxagame_mcp
+    return await asyncio.to_thread(register_voxagame_mcp, req.project_dir)
+
+
+@app.post("/api/voxagame/launch", dependencies=[Depends(require_auth)])
+async def api_voxagame_launch() -> dict[str, Any]:
+    from apex_voxagame_bridge import launch_voxagame_desktop
+    return await asyncio.to_thread(launch_voxagame_desktop)
+
+
+@app.post("/api/voxagame/stop", dependencies=[Depends(require_auth)])
+async def api_voxagame_stop() -> dict[str, Any]:
+    from apex_voxagame_bridge import stop_voxagame_desktop
+    return await asyncio.to_thread(stop_voxagame_desktop)
+
+
+@app.post("/api/voxagame/sync-glb", dependencies=[Depends(require_auth)])
+async def api_voxagame_sync_glb(req: VoxaProjectRequest) -> dict[str, Any]:
+    from apex_voxagame_bridge import sync_glb_to_voxagame
+    return await asyncio.to_thread(sync_glb_to_voxagame, req.project_dir)
+
+
+@app.post("/api/voxagame/inject-feel", dependencies=[Depends(require_auth)])
+async def api_voxagame_inject_feel(req: VoxaProjectRequest) -> dict[str, Any]:
+    from apex_voxagame_bridge import inject_photoreal_feel_module
+    return await asyncio.to_thread(inject_photoreal_feel_module, req.project_dir)
+
+
+@app.post("/api/voxagame/harvest-dpo", dependencies=[Depends(require_auth)])
+async def api_voxagame_harvest_dpo(req: VoxaProjectRequest) -> dict[str, Any]:
+    from apex_voxagame_bridge import harvest_voxagame_playtest_dpo
+    return await asyncio.to_thread(harvest_voxagame_playtest_dpo, req.project_dir)
+
+
 @app.get("/api/mega-crew/status/{job_id}", dependencies=[Depends(require_auth)])
 async def api_mega_crew_status(job_id: str) -> dict[str, Any]:
     from apex_mega_crew import get_mega_crew_job

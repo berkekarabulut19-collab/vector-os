@@ -51,6 +51,8 @@ export default function WorkspaceAgentPanel({ isMobileLayout = false }) {
   const [mcpName, setMcpName] = useState("");
   const [mcpTransport, setMcpTransport] = useState("http");
   const [mcpTarget, setMcpTarget] = useState("");
+  const [voxaStatus, setVoxaStatus] = useState(null);
+  const [voxaOut, setVoxaOut] = useState("");
   const wsUploadRef = useRef(null);
   const [taskGoal, setTaskGoal] = useState("Oyuna şeffaf camlı kokpit + ıslak asfalt GLSL yansıma shader'ı ekle ve build/WebGL QA doğrula");
   const [taskMaxRounds, setTaskMaxRounds] = useState(3);
@@ -83,16 +85,18 @@ export default function WorkspaceAgentPanel({ isMobileLayout = false }) {
 
   const loadStudioProjectsAndVault = async () => {
     try {
-      const [sp, vm, sk, mc] = await Promise.all([
+      const [sp, vm, sk, mc, vx] = await Promise.all([
         apiFetch("/api/mega-crew/projects").catch(() => ({ projects: [] })),
         apiFetch("/api/vault/modules").catch(() => ({ modules: [] })),
         apiFetch("/api/skills/list").catch(() => ({ skills: [] })),
         apiFetch("/api/mcp/servers").catch(() => ({ servers: {} })),
+        apiFetch("/api/voxagame/status").catch(() => null),
       ]);
       setStProjects(sp?.projects || []);
       setVaultMods(vm?.modules || []);
       setSkillsList(sk?.skills || []);
       setMcpServers(mc?.servers || {});
+      if (vx) setVoxaStatus(vx);
     } catch {}
   };
 
@@ -315,11 +319,12 @@ export default function WorkspaceAgentPanel({ isMobileLayout = false }) {
 
   return (
     <div style={{ flex: 1, minHeight: 0, minWidth: 0, width: "100%", maxWidth: "100%", display: "flex", flexDirection: "column", gap: 10, overflow: "hidden" }}>
-      <div style={{ display: "grid", gridTemplateColumns: isMobileLayout ? "repeat(5, minmax(0, 1fr))" : "repeat(5, auto)", justifyContent: isMobileLayout ? "stretch" : "start", gap: 4, flexShrink: 0, width: "100%" }}>
+      <div style={{ display: "grid", gridTemplateColumns: isMobileLayout ? "repeat(3, minmax(0, 1fr))" : "repeat(6, auto)", justifyContent: isMobileLayout ? "stretch" : "start", gap: 4, flexShrink: 0, width: "100%" }}>
         {[
-          { id: "workspace", label: isMobileLayout ? "PC" : "PC Proje", Icon: FolderOpen },
+          { id: "workspace", label: isMobileLayout ? "PC Proje" : "PC Proje", Icon: FolderOpen },
           { id: "codex", label: "Codex", Icon: Terminal },
-          { id: "skills_web", label: isMobileLayout ? "Web" : "Skill+Web", Icon: Globe },
+          { id: "voxagame", label: "VoxaGame", Icon: Play },
+          { id: "skills_web", label: "Skill+Web", Icon: Globe },
           { id: "studio_team", label: "8-Ajan", Icon: Sparkles },
           { id: "vault", label: "Vault", Icon: Layers },
         ].map(({ id, label, Icon }) => (
@@ -892,6 +897,127 @@ export default function WorkspaceAgentPanel({ isMobileLayout = false }) {
                     <span style={{ color: "#64748b" }}>{sk.source}</span>
                   </div>
                   <div style={{ fontSize: 10, color: "#cbd5e1", marginTop: 2 }}>{sk.summary}</div>
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {subMode === "voxagame" && (
+        <div className="scroll-thin" style={{ flex: 1, minHeight: 0, minWidth: 0, width: "100%", overflowY: "auto", overflowX: "hidden", display: "grid", gridTemplateColumns: isMobileLayout ? "minmax(0, 1fr)" : "minmax(0, 1fr) minmax(0, 1fr)", gap: 12 }}>
+          <div style={{ minWidth: 0, maxWidth: "100%", display: "flex", flexDirection: "column", gap: 8, padding: 11, borderRadius: 8, border: "1px solid var(--border-hud)", background: "rgba(6, 15, 25, 0.72)" }}>
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
+              <span className="hud-title"><Play size={13} /> VOXAGAME ↔ VECTOR-APEX STÜDYO KÖPRÜSÜ</span>
+              <span className="mono" style={{ fontSize: 10, color: voxaStatus?.built ? "#4ade80" : "#fbbf24" }}>
+                {voxaStatus?.built ? "HAZIR · DERLENDİ" : voxaStatus?.installed ? "KURULU" : "BEKLİYOR"}
+              </span>
+            </div>
+            <div style={{ fontSize: 11, color: "#94a3b8", lineHeight: 1.45 }}>
+              Three.js 3D · Phaser 2D · Godot 4 canlı 60fps stüdyo + bizim 0 TL sansürsüz AI (`/v1/chat/completions`) ve 16 araçlı MCP kontrolü.
+            </div>
+            <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+              <button
+                type="button"
+                className={`hud-btn ${voxaStatus?.running ? "danger" : "active"}`}
+                style={{ flex: 1, padding: "7px 10px", fontSize: 11 }}
+                onClick={async () => {
+                  try {
+                    const r = await apiFetch(voxaStatus?.running ? "/api/voxagame/stop" : "/api/voxagame/launch", { method: "POST" });
+                    setVoxaOut(JSON.stringify(r, null, 2));
+                    loadStudioProjectsAndVault();
+                  } catch (err) {
+                    setVoxaOut(String(err?.message || err));
+                  }
+                }}
+              >
+                {voxaStatus?.running ? "VoxaGame Durdur" : "VoxaGame Stüdyoyu Aç"}
+              </button>
+              <button
+                type="button"
+                className="hud-btn emerald"
+                style={{ padding: "7px 10px", fontSize: 11 }}
+                onClick={async () => {
+                  try {
+                    const r = await apiFetch("/api/voxagame/register-mcp", { method: "POST", body: JSON.stringify({}) });
+                    setVoxaOut(`MCP Bağlandı (${r.mcp_tools_count || 0} araç): ${(r.mcp_tools || []).join(", ")}`);
+                    loadStudioProjectsAndVault();
+                  } catch (err) {
+                    setVoxaOut(String(err?.message || err));
+                  }
+                }}
+              >
+                16-Tool MCP Bağla
+              </button>
+            </div>
+            <div style={{ display: "flex", gap: 5, flexWrap: "wrap" }}>
+              <button
+                type="button"
+                className="hud-btn"
+                style={{ padding: "5px 8px", fontSize: 10 }}
+                onClick={async () => {
+                  try {
+                    const r = await apiFetch("/api/voxagame/sync-glb", { method: "POST", body: JSON.stringify({}) });
+                    setVoxaOut(`0 TL GLB/PBR Aktarıldı: ${r.synced_count} dosya → ${r.dest_dir}`);
+                  } catch (err) {
+                    setVoxaOut(String(err?.message || err));
+                  }
+                }}
+              >
+                0 TL GLB &amp; PBR Aktar
+              </button>
+              <button
+                type="button"
+                className="hud-btn"
+                style={{ padding: "5px 8px", fontSize: 10 }}
+                onClick={async () => {
+                  try {
+                    const r = await apiFetch("/api/voxagame/inject-feel", { method: "POST", body: JSON.stringify({}) });
+                    setVoxaOut(`Photoreal Feel & Shader Enjekte Edildi: ${r.path}`);
+                  } catch (err) {
+                    setVoxaOut(String(err?.message || err));
+                  }
+                }}
+              >
+                Photoreal Feel Enjekte Et
+              </button>
+              <button
+                type="button"
+                className="hud-btn"
+                style={{ padding: "5px 8px", fontSize: 10 }}
+                onClick={async () => {
+                  try {
+                    const r = await apiFetch("/api/voxagame/harvest-dpo", { method: "POST", body: JSON.stringify({}) });
+                    setVoxaOut(`Playtest → Auto-DPO Hasadı: ${r.harvested_pairs} çift yakalandı`);
+                  } catch (err) {
+                    setVoxaOut(String(err?.message || err));
+                  }
+                }}
+              >
+                Playtest → DPO Hasat
+              </button>
+            </div>
+            {voxaOut && (
+              <pre className="mono scroll-thin" style={{ maxHeight: 130, overflow: "auto", margin: 0, padding: 7, borderRadius: 6, background: "#020617", border: "1px solid var(--border-hud)", fontSize: 9.5, color: "#86efac", whiteSpace: "pre-wrap" }}>
+                {voxaOut}
+              </pre>
+            )}
+          </div>
+
+          <div style={{ minWidth: 0, maxWidth: "100%", display: "flex", flexDirection: "column", gap: 8, padding: 11, borderRadius: 8, border: "1px solid var(--border-hud)", background: "rgba(6, 15, 25, 0.72)" }}>
+            <div className="hud-title"><Cpu size={13} /> 0 TL BYOK OPENAI GATEWAY &amp; ŞABLONLAR</div>
+            <div className="mono" style={{ padding: 8, borderRadius: 6, background: "#020617", border: "1px solid rgba(56,189,248,0.35)", fontSize: 10, color: "#bae6fd", lineHeight: 1.55 }}>
+              <div>Base URL: {voxaStatus?.byok?.base_url || "http://127.0.0.1:8765/v1"}</div>
+              <div>Model ID: {voxaStatus?.byok?.default_model || "vector-apex-code"} (veya vector-apex-colab)</div>
+              <div>API Key: {voxaStatus?.byok?.api_key || "vector-apex-local-0tl"}</div>
+              <div>Telefon LAN: {voxaStatus?.phone_hub_url || "http://127.0.0.1:8765"}</div>
+              <div>MCP Durum: {voxaStatus?.mcp_registered ? "BAĞLI (voxagame)" : "Kayıtlı değil"}</div>
+            </div>
+            <div style={{ display: "grid", gridTemplateColumns: "repeat(2, minmax(0, 1fr))", gap: 5 }}>
+              {(voxaStatus?.templates || []).map((t) => (
+                <div key={t.id} style={{ padding: 6, borderRadius: 6, background: "rgba(2,8,18,0.82)", border: "1px solid var(--border-hud)" }}>
+                  <div className="mono" style={{ fontSize: 10, color: "#38bdf8", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{t.name}</div>
+                  <div style={{ fontSize: 9.5, color: "#94a3b8" }}>{t.engine} · {t.genre}</div>
                 </div>
               ))}
             </div>
