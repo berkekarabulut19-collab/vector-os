@@ -30,8 +30,11 @@ if str(BACKEND_DIR) not in sys.path:
     sys.path.insert(0, str(BACKEND_DIR))
 
 from apex_agentic_loop import dual_model_critique
+from apex_callgraph_watch import build_multi_lang_call_graph, run_vision_computer_use
 from apex_dev_ops import git_create_task_branch, git_diff_summary, git_status_summary, run_lsp_diagnostics, verify_live_ui_url
 from apex_distill_forge import record_auto_dpo_pair
+from apex_export_voice import export_project_bundle
+from apex_media_3d_pipeline import generate_game_sfx, generate_hud_skin_pack, optimize_glb_asset
 from apex_omni_agent import _call_super_brain, _strip_think_and_fence
 from apex_semantic_memory import build_rag_context, build_repo_map, index_workspace_code, remember_entry, semantic_search
 from apex_swarm_mcp_dpo import load_mcp_config, mcp_call_tool, mcp_list_tools
@@ -295,6 +298,11 @@ def _run_codex_pipeline(
             '- {"tool":"lsp_check","args":{"path":"rel/path veya bos"}}\n'
             '- {"tool":"git_status","args":{}} | {"tool":"git_branch","args":{"name":"task-adi"}} | {"tool":"git_diff","args":{}}\n'
             '- {"tool":"verify_ui","args":{"url":"http://127.0.0.1:8765"}}\n'
+            '- {"tool":"call_graph","args":{}} | {"tool":"vision_use","args":{"url":"http://...","actions":[]}}\n'
+            '- {"tool":"generate_sfx","args":{"kind":"laser|explosion|engine|rain|sword|synth_bgm|ui_click"}}\n'
+            '- {"tool":"generate_hud_skin","args":{"theme":"cyber|fantasy|emerald"}}\n'
+            '- {"tool":"optimize_glb","args":{"path":"rel/model.glb"}}\n'
+            '- {"tool":"export_bundle","args":{"mode":"itch_zip|portable_win|cloudflare_pages|godot_detect"}}\n'
             '- {"tool":"search_memory","args":{"query":"..."}}\n'
             '- {"tool":"web_search","args":{"query":"...","max_results":6}}\n'
             '- {"tool":"fetch_url","args":{"url":"https://..."}}\n'
@@ -411,6 +419,18 @@ def _run_codex_pipeline(
                     out = git_diff_summary(root)
                 elif t_name == "verify_ui":
                     out = verify_live_ui_url(str(t_args.get("url") or ""))
+                elif t_name == "call_graph":
+                    out = build_multi_lang_call_graph(root)
+                elif t_name == "vision_use":
+                    out = run_vision_computer_use(str(t_args.get("url") or ""), t_args.get("actions") if isinstance(t_args.get("actions"), list) else None)
+                elif t_name == "generate_sfx":
+                    out = generate_game_sfx(str(t_args.get("kind") or "laser"), float(t_args.get("duration_sec") or 0.8), str(root / "public" / "audio"))
+                elif t_name == "generate_hud_skin":
+                    out = generate_hud_skin_pack(str(t_args.get("theme") or "cyber"), str(root / "public" / "ui"))
+                elif t_name == "optimize_glb":
+                    out = optimize_glb_asset(_safe_resolve_in_root(root, str(t_args.get("path") or "")))
+                elif t_name == "export_bundle":
+                    out = export_project_bundle(str(t_args.get("mode") or "itch_zip"), str(root))
                 elif t_name == "web_search":
                     out = web_search(str(t_args.get("query") or ""), int(t_args.get("max_results") or 6))
                 elif t_name == "fetch_url":

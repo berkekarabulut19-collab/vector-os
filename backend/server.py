@@ -2311,6 +2311,138 @@ async def api_voxagame_harvest_dpo(req: VoxaProjectRequest) -> dict[str, Any]:
     return await asyncio.to_thread(harvest_voxagame_playtest_dpo, req.project_dir)
 
 
+# ── V27 PRO ROUTES: MEDIA/SFX/GLB, CALL-GRAPH, VISION-USE, WATCH, DISTILL, EXPORT, VOICE ──
+class SfxRequest(BaseModel):
+    kind: str = "laser"
+    duration_sec: float = 0.8
+
+
+class VoiceTtsRequest(BaseModel):
+    text: str
+
+
+class HudSkinRequest(BaseModel):
+    theme: str = "cyber"
+
+
+class GlbOptRequest(BaseModel):
+    path: str
+
+
+class VisionUseRequest(BaseModel):
+    url: str
+    actions: list[dict[str, Any]] = []
+
+
+class MultiTeacherRequest(BaseModel):
+    prompt: str
+
+
+class ExportBundleRequest(BaseModel):
+    mode: str = "itch_zip"
+    project_dir: str = ""
+
+
+class VoiceCmdRequest(BaseModel):
+    transcript: str
+    run_codex: bool = False
+
+
+@app.post("/api/media/sfx", dependencies=[Depends(require_auth)])
+async def api_media_sfx(req: SfxRequest) -> dict[str, Any]:
+    from apex_media_3d_pipeline import generate_game_sfx
+    return await asyncio.to_thread(generate_game_sfx, req.kind, req.duration_sec)
+
+
+@app.post("/api/media/npc-voice", dependencies=[Depends(require_auth)])
+async def api_media_npc_voice(req: VoiceTtsRequest) -> dict[str, Any]:
+    from apex_media_3d_pipeline import tts_npc_voice_offline
+    return await asyncio.to_thread(tts_npc_voice_offline, req.text)
+
+
+@app.post("/api/media/hud-skin", dependencies=[Depends(require_auth)])
+async def api_media_hud_skin(req: HudSkinRequest) -> dict[str, Any]:
+    from apex_media_3d_pipeline import generate_hud_skin_pack
+    return await asyncio.to_thread(generate_hud_skin_pack, req.theme)
+
+
+@app.post("/api/media/optimize-glb", dependencies=[Depends(require_auth)])
+async def api_media_optimize_glb(req: GlbOptRequest) -> dict[str, Any]:
+    from apex_media_3d_pipeline import optimize_glb_asset
+    return await asyncio.to_thread(optimize_glb_asset, req.path)
+
+
+@app.get("/api/media/comfyui-status", dependencies=[Depends(require_auth)])
+async def api_media_comfyui_status(url: str = "http://127.0.0.1:8188") -> dict[str, Any]:
+    from apex_media_3d_pipeline import comfyui_bridge_status
+    return await asyncio.to_thread(comfyui_bridge_status, url)
+
+
+@app.get("/api/callgraph/analyze", dependencies=[Depends(require_auth)])
+async def api_callgraph_analyze() -> dict[str, Any]:
+    from apex_callgraph_watch import build_multi_lang_call_graph
+    return await asyncio.to_thread(build_multi_lang_call_graph)
+
+
+@app.post("/api/vision-use/run", dependencies=[Depends(require_auth)])
+async def api_vision_use_run(req: VisionUseRequest) -> dict[str, Any]:
+    from apex_callgraph_watch import run_vision_computer_use
+    return await asyncio.to_thread(run_vision_computer_use, req.url, req.actions)
+
+
+@app.post("/api/watch/start", dependencies=[Depends(require_auth)])
+async def api_watch_start() -> dict[str, Any]:
+    from apex_callgraph_watch import start_watch_daemon
+    return start_watch_daemon()
+
+
+@app.post("/api/watch/stop", dependencies=[Depends(require_auth)])
+async def api_watch_stop() -> dict[str, Any]:
+    from apex_callgraph_watch import stop_watch_daemon
+    return stop_watch_daemon()
+
+
+@app.get("/api/watch/status", dependencies=[Depends(require_auth)])
+async def api_watch_status() -> dict[str, Any]:
+    from apex_callgraph_watch import get_watch_status
+    return get_watch_status()
+
+
+@app.post("/api/distill/multi-teacher", dependencies=[Depends(require_auth)])
+async def api_distill_multi_teacher(req: MultiTeacherRequest) -> dict[str, Any]:
+    from apex_distill_teacher import run_multi_teacher_distill
+    return await asyncio.to_thread(run_multi_teacher_distill, req.prompt)
+
+
+@app.post("/api/distill/speculative-route", dependencies=[Depends(require_auth)])
+async def api_distill_speculative_route(req: MultiTeacherRequest) -> dict[str, Any]:
+    from apex_distill_teacher import speculative_route_prompt
+    return speculative_route_prompt(req.prompt)
+
+
+@app.post("/api/distill/full-training-package", dependencies=[Depends(require_auth)])
+async def api_distill_full_training_package(req: DpoExportRequest) -> dict[str, Any]:
+    from apex_distill_teacher import build_full_training_package
+    return await asyncio.to_thread(build_full_training_package, req.base_model)
+
+
+@app.post("/api/export/bundle", dependencies=[Depends(require_auth)])
+async def api_export_bundle(req: ExportBundleRequest) -> dict[str, Any]:
+    from apex_export_voice import export_project_bundle
+    return await asyncio.to_thread(export_project_bundle, req.mode, req.project_dir)
+
+
+@app.post("/api/voice-cmd/execute", dependencies=[Depends(require_auth)])
+async def api_voice_cmd_execute(req: VoiceCmdRequest) -> dict[str, Any]:
+    from apex_codex_operator import start_codex_job
+    from apex_export_voice import parse_voice_game_command
+    parsed = parse_voice_game_command(req.transcript)
+    if req.run_codex and parsed.get("ok"):
+        job = start_codex_job(parsed["codex_goal"], max_turns=4, allow_commands=True)
+        parsed["codex_job_id"] = job.get("job_id")
+    return parsed
+
+
 @app.get("/api/mega-crew/status/{job_id}", dependencies=[Depends(require_auth)])
 async def api_mega_crew_status(job_id: str) -> dict[str, Any]:
     from apex_mega_crew import get_mega_crew_job

@@ -53,6 +53,8 @@ export default function WorkspaceAgentPanel({ isMobileLayout = false }) {
   const [mcpTarget, setMcpTarget] = useState("");
   const [voxaStatus, setVoxaStatus] = useState(null);
   const [voxaOut, setVoxaOut] = useState("");
+  const [watchRunning, setWatchRunning] = useState(false);
+  const [voiceListening, setVoiceListening] = useState(false);
   const wsUploadRef = useRef(null);
   const [taskGoal, setTaskGoal] = useState("Oyuna şeffaf camlı kokpit + ıslak asfalt GLSL yansıma shader'ı ekle ve build/WebGL QA doğrula");
   const [taskMaxRounds, setTaskMaxRounds] = useState(3);
@@ -724,6 +726,54 @@ export default function WorkspaceAgentPanel({ isMobileLayout = false }) {
               >
                 Auto-DPO → Colab
               </button>
+              <button
+                type="button"
+                className="hud-btn"
+                style={{ padding: "4px 7px", fontSize: 10 }}
+                onClick={async () => {
+                  try {
+                    const r = await apiFetch("/api/callgraph/analyze");
+                    setDevopsOut(`Call-Graph: ${r.file_count} dosya, ${r.edge_count} çağrı bağı\nHublar: ${(r.god_nodes || []).slice(0, 5).map((g) => `${g.file}(${g.inbound_calls})`).join(", ")}`);
+                  } catch (err) {
+                    setDevopsOut(String(err?.message || err));
+                  }
+                }}
+              >
+                Call-Graph
+              </button>
+              <button
+                type="button"
+                className={`hud-btn ${watchRunning ? "danger" : "emerald"}`}
+                style={{ padding: "4px 7px", fontSize: 10 }}
+                onClick={async () => {
+                  try {
+                    const r = await apiFetch(watchRunning ? "/api/watch/stop" : "/api/watch/start", { method: "POST" });
+                    setWatchRunning(Boolean(r.running));
+                    setDevopsOut(`Auto-Heal Watch: ${r.running ? `AKTİF (${r.workspace})` : "DURDURULDU"}`);
+                  } catch (err) {
+                    setDevopsOut(String(err?.message || err));
+                  }
+                }}
+              >
+                {watchRunning ? "Watch Durdur" : "Watch Kalkanı"}
+              </button>
+              <button
+                type="button"
+                className="hud-btn active"
+                style={{ padding: "4px 7px", fontSize: 10 }}
+                onClick={async () => {
+                  if (!codexGoal.trim()) return;
+                  setDevopsOut("3-Öğretmen Damıtma çalışıyor...");
+                  try {
+                    const r = await apiFetch("/api/distill/multi-teacher", { method: "POST", body: JSON.stringify({ prompt: codexGoal.trim() }) });
+                    setDevopsOut(`3-Öğretmen Kazanan: ${r.winner?.engine || "?"} (skor ${r.winner?.score}, DPO:${r.dpo_saved ? "EVET" : "HAYIR"})\n` + (r.candidates || []).map((c) => `• ${c.model_id}: ${c.verified ? "PASS" : "FAIL"} (${c.score})`).join("\n"));
+                  } catch (err) {
+                    setDevopsOut(String(err?.message || err));
+                  }
+                }}
+              >
+                3x Damıt
+              </button>
             </div>
             {devopsOut && (
               <pre className="mono scroll-thin" style={{ maxHeight: 110, overflow: "auto", margin: 0, padding: 6, borderRadius: 6, background: "#020617", border: "1px solid var(--border-hud)", fontSize: 9.5, color: "#7dd3fc", whiteSpace: "pre-wrap" }}>
@@ -995,6 +1045,82 @@ export default function WorkspaceAgentPanel({ isMobileLayout = false }) {
                 }}
               >
                 Playtest → DPO Hasat
+              </button>
+              <button
+                type="button"
+                className="hud-btn"
+                style={{ padding: "5px 8px", fontSize: 10 }}
+                onClick={async () => {
+                  try {
+                    const r = await apiFetch("/api/media/sfx", { method: "POST", body: JSON.stringify({ kind: "synth_bgm", duration_sec: 2.5 }) });
+                    setVoxaOut(`0 TL Synth BGM/SFX Üretildi: ${r.path} (${r.bytes}B)`);
+                  } catch (err) {
+                    setVoxaOut(String(err?.message || err));
+                  }
+                }}
+              >
+                0 TL SFX/BGM
+              </button>
+              <button
+                type="button"
+                className="hud-btn"
+                style={{ padding: "5px 8px", fontSize: 10 }}
+                onClick={async () => {
+                  try {
+                    const r = await apiFetch("/api/media/hud-skin", { method: "POST", body: JSON.stringify({ theme: "cyber" }) });
+                    setVoxaOut(`9-Slice HUD Üretildi: ${r.path}`);
+                  } catch (err) {
+                    setVoxaOut(String(err?.message || err));
+                  }
+                }}
+              >
+                9-Slice HUD
+              </button>
+              <button
+                type="button"
+                className="hud-btn emerald"
+                style={{ padding: "5px 8px", fontSize: 10 }}
+                onClick={async () => {
+                  try {
+                    const r = await apiFetch("/api/export/bundle", { method: "POST", body: JSON.stringify({ mode: "itch_zip" }) });
+                    setVoxaOut(`itch.io / HTML5 ZIP Hazır: ${r.zip_path} (${r.files} dosya)`);
+                  } catch (err) {
+                    setVoxaOut(String(err?.message || err));
+                  }
+                }}
+              >
+                itch.io ZIP
+              </button>
+              <button
+                type="button"
+                className={`hud-btn ${voiceListening ? "danger" : "active"}`}
+                style={{ padding: "5px 8px", fontSize: 10 }}
+                onClick={() => {
+                  const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+                  if (!SR) {
+                    setVoxaOut("Tarayıcı SpeechRecognition desteklemiyor (Chrome/Edge kullan).");
+                    return;
+                  }
+                  const rec = new SR();
+                  rec.lang = "tr-TR";
+                  rec.interimResults = false;
+                  setVoiceListening(true);
+                  rec.onresult = async (ev) => {
+                    const txt = ev.results?.[0]?.[0]?.transcript || "";
+                    setVoiceListening(false);
+                    try {
+                      const r = await apiFetch("/api/voice-cmd/execute", { method: "POST", body: JSON.stringify({ transcript: txt, run_codex: true }) });
+                      setVoxaOut(`Sesli Komut: "${txt}"\nYamalar: ${JSON.stringify(r.matched_patches)}\nCodex Job: ${r.codex_job_id || "-"}`);
+                    } catch (err) {
+                      setVoxaOut(String(err?.message || err));
+                    }
+                  };
+                  rec.onerror = () => setVoiceListening(false);
+                  rec.onend = () => setVoiceListening(false);
+                  rec.start();
+                }}
+              >
+                {voiceListening ? "Dinliyor..." : "Sesli Komut"}
               </button>
             </div>
             {voxaOut && (
