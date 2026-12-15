@@ -1892,6 +1892,7 @@ class MegaCrewStartRequest(BaseModel):
     max_rounds: int = 2
     generate_neural_3d: bool = True
     allow_ai_code_refine: bool = False
+    run_vision: bool = True
 
 
 @app.post("/api/mega-crew/start", dependencies=[Depends(require_auth)])
@@ -1902,7 +1903,49 @@ async def api_mega_crew_start(req: MegaCrewStartRequest) -> dict[str, Any]:
         req.max_rounds,
         req.generate_neural_3d,
         req.allow_ai_code_refine,
+        req.run_vision,
     )
+
+
+# ── VECTOR-APEX AUTONOMOUS REACT LOOP + FTS5 SEMANTIC MEMORY ─────────────────
+class AgentLoopRequest(BaseModel):
+    goal: str
+    max_steps: int = 4
+    dual_critique: bool = True
+
+
+class MemoryRememberRequest(BaseModel):
+    content: str
+    kind: str = "decision"
+    title: str = ""
+
+
+@app.post("/api/agent/run", dependencies=[Depends(require_auth)])
+async def api_agent_run(req: AgentLoopRequest) -> dict[str, Any]:
+    from apex_agentic_loop import run_agentic_chat_loop
+    return await asyncio.to_thread(run_agentic_chat_loop, req.goal, req.max_steps, req.dual_critique)
+
+
+@app.get("/api/memory/semantic-search", dependencies=[Depends(require_auth)])
+async def api_memory_semantic_search(q: str = "", limit: int = 8, scope: str = "all") -> dict[str, Any]:
+    from apex_semantic_memory import semantic_search
+    return await asyncio.to_thread(semantic_search, q, limit, scope)
+
+
+@app.post("/api/memory/index-workspace", dependencies=[Depends(require_auth)])
+async def api_memory_index_workspace() -> dict[str, Any]:
+    from apex_semantic_memory import index_workspace_code
+    from apex_workspace_agent import get_attached_workspace
+    ws = get_attached_workspace()
+    if not ws.get("attached") or not ws.get("workspace_root"):
+        raise HTTPException(status_code=400, detail="PC Workspace bagli degil.")
+    return await asyncio.to_thread(index_workspace_code, ws["workspace_root"])
+
+
+@app.post("/api/memory/remember", dependencies=[Depends(require_auth)])
+async def api_memory_remember(req: MemoryRememberRequest) -> dict[str, Any]:
+    from apex_semantic_memory import remember_entry
+    return await asyncio.to_thread(remember_entry, req.content, req.kind, "api", req.title)
 
 
 @app.get("/api/mega-crew/status/{job_id}", dependencies=[Depends(require_auth)])

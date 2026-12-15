@@ -30,6 +30,10 @@ export default function WorkspaceAgentPanel({ isMobileLayout = false }) {
   const [wsFiles, setWsFiles] = useState([]);
   const [selectedFile, setSelectedFile] = useState(null);
   const [fileAudit, setFileAudit] = useState(null);
+  const [semQuery, setSemQuery] = useState("");
+  const [semHits, setSemHits] = useState(null);
+  const [reactRes, setReactRes] = useState(null);
+  const [reactBusy, setReactBusy] = useState(false);
   const wsUploadRef = useRef(null);
   const [taskGoal, setTaskGoal] = useState("Oyuna şeffaf camlı kokpit + ıslak asfalt GLSL yansıma shader'ı ekle ve build/WebGL QA doğrula");
   const [taskMaxRounds, setTaskMaxRounds] = useState(3);
@@ -402,6 +406,21 @@ export default function WorkspaceAgentPanel({ isMobileLayout = false }) {
                 <button type="button" className="hud-btn active" style={{ padding: "3px 7px", fontSize: 10 }} onClick={() => wsUploadRef.current?.click()}>
                   + Dosya/ZIP Yükle
                 </button>
+                <button
+                  type="button"
+                  className="hud-btn emerald"
+                  style={{ padding: "3px 7px", fontSize: 10 }}
+                  onClick={async () => {
+                    try {
+                      const r = await apiFetch("/api/memory/index-workspace", { method: "POST" });
+                      setMsg(`FTS5 İndekslendi: ${r.indexed_files || 0} kod dosyası`);
+                    } catch (err) {
+                      setMsg(String(err?.message || err));
+                    }
+                  }}
+                >
+                  FTS5 İndeksle
+                </button>
                 <a className="hud-btn emerald" style={{ padding: "3px 7px", fontSize: 10, textDecoration: "none" }} href={`${getApiUrl("/api/workspace/download")}?token=${encodeURIComponent(getStoredToken() || "")}`}>
                   ZIP İndir
                 </a>
@@ -464,6 +483,68 @@ export default function WorkspaceAgentPanel({ isMobileLayout = false }) {
             {selectedFile && (
               <pre className="mono scroll-thin" style={{ maxHeight: 190, overflow: "auto", margin: 0, padding: 8, borderRadius: 6, background: "#020617", border: "1px solid var(--border-hud)", fontSize: 10, color: "#cbd5e1", whiteSpace: "pre-wrap" }}>
                 {selectedFile.content}
+              </pre>
+            )}
+            <div style={{ display: "flex", gap: 5, marginTop: 4 }}>
+              <input
+                className="hud-input"
+                style={{ flex: 1, minWidth: 0, padding: "5px 8px", fontSize: 10.5 }}
+                placeholder="Semantik FTS5 kod/hafıza ara veya ReAct hedefi yaz..."
+                value={semQuery}
+                onChange={(e) => setSemQuery(e.target.value)}
+              />
+              <button
+                type="button"
+                className="hud-btn"
+                style={{ padding: "5px 7px", fontSize: 10, flexShrink: 0 }}
+                onClick={async () => {
+                  if (!semQuery.trim()) return;
+                  try {
+                    const r = await apiFetch(`/api/memory/semantic-search?q=${encodeURIComponent(semQuery.trim())}&limit=5`);
+                    setSemHits(r);
+                  } catch (err) {
+                    setMsg(String(err?.message || err));
+                  }
+                }}
+              >
+                Ara
+              </button>
+              <button
+                type="button"
+                className="hud-btn active"
+                style={{ padding: "5px 7px", fontSize: 10, flexShrink: 0 }}
+                disabled={reactBusy}
+                onClick={async () => {
+                  const g = (semQuery || taskGoal).trim();
+                  if (!g) return;
+                  setReactBusy(true);
+                  setReactRes(null);
+                  try {
+                    const r = await apiFetch("/api/agent/run", {
+                      method: "POST",
+                      body: JSON.stringify({ goal: g, max_steps: 4, dual_critique: true }),
+                    });
+                    setReactRes(r);
+                  } catch (err) {
+                    setReactRes({ ok: false, reply: String(err?.message || err) });
+                  } finally {
+                    setReactBusy(false);
+                  }
+                }}
+              >
+                {reactBusy ? "..." : "ReAct"}
+              </button>
+            </div>
+            {semHits && (
+              <div className="mono scroll-thin" style={{ maxHeight: 110, overflowY: "auto", padding: 6, borderRadius: 6, background: "rgba(2,8,18,0.85)", border: "1px solid var(--border-hud)", fontSize: 9.5, color: "#cbd5e1" }}>
+                {(semHits.code || []).map((c, i) => <div key={`c${i}`} style={{ color: "#7dd3fc" }}>• {c.path}: {c.snip}</div>)}
+                {(semHits.memories || []).map((m, i) => <div key={`m${i}`} style={{ color: "#86efac" }}>• [{m.kind}] {m.snip}</div>)}
+                {!(semHits.code?.length || semHits.memories?.length) && <div>Eşleşme bulunamadı (önce FTS5 İndeksle).</div>}
+              </div>
+            )}
+            {reactRes && (
+              <pre className="mono scroll-thin" style={{ maxHeight: 150, overflow: "auto", margin: 0, padding: 7, borderRadius: 6, background: "#020617", border: "1px solid rgba(56,189,248,0.35)", fontSize: 10, color: "#e2e8f0", whiteSpace: "pre-wrap" }}>
+                {`[ReAct • ${reactRes.steps?.length || 0} adım • Critic: ${reactRes.critique?.critiqued ? "ON" : "OFF"}]\n${reactRes.reply || ""}`}
               </pre>
             )}
           </div>

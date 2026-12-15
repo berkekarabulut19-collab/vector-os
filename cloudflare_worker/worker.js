@@ -324,6 +324,7 @@ function buildAgentRoster(role, env, isVip = false, dynamicOrFreeModels = []) {
   const msKeys = splitKeys(env.MISTRAL_API_KEY);
   const chKeys = splitKeys(env.COHERE_API_KEY);
   const sandKeys = splitKeys(env.SANDBASE_API_KEY);
+  const xplKeys = splitKeys(env.EXPERIENTIAL_API_KEY);
 
   const CT_URL = "https://api.cantrustai.xyz/v1/chat/completions";
   const UNO_URL = "https://api.unorouter.com/v1/chat/completions";
@@ -348,6 +349,7 @@ function buildAgentRoster(role, env, isVip = false, dynamicOrFreeModels = []) {
   const MS_URL = "https://api.mistral.ai/v1/chat/completions";
   const CH_URL = "https://api.cohere.com/compatibility/v1/chat/completions";
   const SANDBASE_URL = "https://api.sandbase.ai/v1/chat/completions";
+  const XPL_URL = "https://api.experientiallabs.ai/v1/chat/completions";
 
   const roster = [];
   const pushPool = (prefix, keys, name, url, model, timeoutMs, extraBody = null, perModelCooldown = false) => {
@@ -392,6 +394,8 @@ function buildAgentRoster(role, env, isVip = false, dynamicOrFreeModels = []) {
     const freeNvKeys = isVip ? nvKeys : guestNvKeys;
     if (isVip) {
       pushPool("bf16", bf16Keys, "bf16-qwen4-uncensored", BF16_URL, "qwen/qwen4-35b-a3b-uncensored", 8500, null, true);
+      pushPool("xpl", xplKeys, "xpl-dsv4.1-uncensored", XPL_URL, "deepseek-v4.1-flash-1214-uncensored", 9500, null, true);
+      pushPool("xpl", xplKeys, "xpl-glm-5.3-uncensored", XPL_URL, "glm-5.3-flash-uncensored", 9500, null, true);
     }
     pushPool("rw", rwKeys, "rw-gemma4-26b-darksoul", RW_URL, "gemma-4-26b-a4b-it-darksoul:free", 7500);
     pushPool("gq", gqKeys, "groq-qwen38-27b", GQ_URL, "qwen/qwen3.8-27b", 6500);
@@ -495,6 +499,8 @@ function buildAgentRoster(role, env, isVip = false, dynamicOrFreeModels = []) {
     pushPool("or", orKeys, "or-glm-5.3-free", OR_URL, "z-ai/glm-5.3:free", 9500, null, true);
     pushPool("or", orKeys, "or-nemotron-550b", OR_URL, "nvidia/nemotron-3-ultra-550b-a55b:free", 10500, null, true);
     pushPool("or", orKeys, "or-nemotron-lightning", OR_URL, "nvidia/nemotron-3.5-lightning:free", 8500, null, true);
+    pushPool("xpl", xplKeys, "xpl-dsv4.1-uncensored", XPL_URL, "deepseek-v4.1-flash-1214-uncensored", 9500, null, true);
+    pushPool("xpl", xplKeys, "xpl-glm-5.3-uncensored", XPL_URL, "glm-5.3-flash-uncensored", 9500, null, true);
     pushPool("nv", nvKeys, "nv-kimi-k3.1-pro", NV_URL, "moonshotai/kimi-k3.1-pro", 12000, { reasoning_effort: "low" }, true);
     pushPool("gq", gqKeys, "groq-qwen38-27b", GQ_URL, "qwen/qwen3.8-27b", 8500);
     pushPool("sandbase", sandKeys, "sandbase-dsv4.1-free", SANDBASE_URL, "deepseek/deepseek-v4.1-flash:free", 10500, null, true);
@@ -648,8 +654,8 @@ async function callAgentOnce(agent, messages, temperature = 0.7, maxTokens = 819
       signal: ctrl.signal,
     });
     if (!r.ok) {
-      if ((r.status === 400 || r.status === 402 || r.status === 429) && agent.vault) {
-        const coolMs = r.status === 402 || agent.vault.startsWith("oc_") ? 300000 : 60000;
+      if ((r.status === 400 || r.status === 402 || r.status === 403 || r.status === 429) && agent.vault) {
+        const coolMs = r.status === 402 || r.status === 403 || agent.vault.startsWith("oc_") ? 300000 : 60000;
         tripVaultCooldown(agent.vault, coolMs);
       }
       return null;
@@ -929,6 +935,7 @@ export default {
       const msKeys = splitKeys(env.MISTRAL_API_KEY);
       const chKeys = splitKeys(env.COHERE_API_KEY);
       const sandKeys = splitKeys(env.SANDBASE_API_KEY);
+  const xplKeys = splitKeys(env.EXPERIENTIAL_API_KEY);
       const clawModels = await getClawLabsFreeModels(request.url);
       const now = Date.now();
       const coolingVaults = [];

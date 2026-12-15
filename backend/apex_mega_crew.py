@@ -1212,7 +1212,7 @@ def _ai_refine_module(prompt: str, module_name: str, exports_contract: str, curr
 # MAIN 8-AGENT PIPELINE ORCHESTRATOR
 # ─────────────────────────────────────────────────────────────────────────────
 
-def _run_mega_crew_pipeline(job_id: str, prompt: str, max_rounds: int, generate_neural_3d: bool, allow_ai_code_refine: bool) -> None:
+def _run_mega_crew_pipeline(job_id: str, prompt: str, max_rounds: int, generate_neural_3d: bool, allow_ai_code_refine: bool, run_vision: bool = True) -> None:
     slug = f"mega_{time.strftime('%Y%m%d_%H%M%S')}_{job_id[-8:]}"
     proj_dir = MEGA_PROJECTS_DIR / slug
     src_dir = proj_dir / "src"
@@ -1322,7 +1322,7 @@ def _run_mega_crew_pipeline(job_id: str, prompt: str, max_rounds: int, generate_
 
     combined = "\n".join((src_dir / n).read_text(encoding="utf-8") for n in ("env.js", "character.js", "props.js", "main.js"))
     craft_ok, craft_warns = audit_procedural_craft(combined)
-    qa_report = run_webgl_runtime_audit(proj_dir, entry_rel="index.html", out_dir=qa_dir, goal_prompt=prompt, run_vision=False)
+    qa_report = run_webgl_runtime_audit(proj_dir, entry_rel="index.html", out_dir=qa_dir, goal_prompt=prompt, run_vision=run_vision)
 
     # Auto-repair loop if any syntax/runtime error slipped through
     rejected_snapshot = ""
@@ -1350,12 +1350,14 @@ def _run_mega_crew_pipeline(job_id: str, prompt: str, max_rounds: int, generate_
 
     zip_path = export_project_zip(proj_dir)
     motion_d = float(qa_report.get("motion_delta") or 0.0)
+    vis = qa_report.get("vision") or {}
+    vis_tag = f" • vision={vis.get('score')}/10" if vis.get("score") is not None else ""
     passed = (len(syntax_errs) == 0) and bool(qa_report.get("ok"))
     _set_agent(
         job_id,
         "studio_qa",
         "done" if passed else "error",
-        f"WebGL={'PASS' if qa_report.get('ok') else 'WARN'} • motion={motion_d:.1f} • craft={'OK' if craft_ok else len(craft_warns)}",
+        f"WebGL={'PASS' if qa_report.get('ok') else 'WARN'} • motion={motion_d:.1f}{vis_tag} • craft={'OK' if craft_ok else len(craft_warns)}",
     )
     _update_job(
         job_id,
@@ -1376,6 +1378,7 @@ def start_mega_crew_job(
     max_rounds: int = 2,
     generate_neural_3d: bool = True,
     allow_ai_code_refine: bool = False,
+    run_vision: bool = True,
 ) -> dict[str, Any]:
     job_id = f"mega_{uuid.uuid4().hex[:10]}"
     job: dict[str, Any] = {
@@ -1394,7 +1397,7 @@ def start_mega_crew_job(
         _MEGA_JOBS[job_id] = job
     t = threading.Thread(
         target=_run_mega_crew_pipeline,
-        args=(job_id, prompt, max_rounds, generate_neural_3d, allow_ai_code_refine),
+        args=(job_id, prompt, max_rounds, generate_neural_3d, allow_ai_code_refine, run_vision),
         daemon=True,
     )
     t.start()
