@@ -484,32 +484,40 @@ function buildAgentRoster(role, env, isVip = false, dynamicOrFreeModels = []) {
     return healthy;
   }
 
-  // VIP Tier: 0-Credit-Burn Lock enabled — CanTrust (Opus/Sonnet/Haiku) NEVER burned unless explicitly requested!
-  const ctPaidKeys = ctKeys.slice(0, 3);
+  // High-Limit 0-TL Priority Router: highest daily quota & lowest latency free APIs ALWAYS first!
   if (role === "CLAUDE_EXPLICIT") {
     pushPool("nv", nvKeys, "nv-kimi-k3.1-pro", NV_URL, "moonshotai/kimi-k3.1-pro", 14000, { reasoning_effort: "low" }, true);
-    pushPool("sandbase", sandKeys, "sandbase-dsv4.1-free", SANDBASE_URL, "deepseek/deepseek-v4.1-flash:free", 10500, null, true);
-    pushPool("ct_paid", ctPaidKeys, "claude-opus-5.5", CT_URL, "anthropic/claude-opus-5.5", 14000, null, true);
-    pushPool("ct_paid", ctPaidKeys, "claude-sonnet-5.5", CT_URL, "anthropic/claude-sonnet-5.5", 12000, null, true);
-    pushPool("ct_paid", ctPaidKeys, "gpt-6.1-sol", CT_URL, "openai/gpt-6.1-sol", 11000, null, true);
     pushPool("gq", gqKeys, "groq-120b", GQ_URL, "openai/gpt-oss-120b", 9500);
+    pushPool("xpl", xplKeys, "xpl-dsv4.1-uncensored", XPL_URL, "deepseek-v4.1-flash-1214-uncensored", 10500, null, true);
+    pushPool("or", orKeys, "or-glm-5.3-free", OR_URL, "z-ai/glm-5.3:free", 10500, null, true);
     pushPool("or", orKeys, "or-nemotron-550b", OR_URL, "nvidia/nemotron-3-ultra-550b-a55b:free", 11000, null, true);
+    pushPool("sandbase", sandKeys, "sandbase-dsv4.1-free", SANDBASE_URL, "deepseek/deepseek-v4.1-flash:free", 10500, null, true);
+    pushPool("gm", gmKeys, "gemini-3.6-flash", GM_URL, "gemini-3.6-flash", 9500, null, true);
+    pushPool("gq", gqKeys, "groq-qwen38-27b", GQ_URL, "qwen/qwen3.8-27b", 9000);
+    pushPool("sb", sbKeys, "samba-gemma-4-31b", SB_URL, "gemma-4-31B-it", 9500);
+    pushPool("xpl", xplKeys, "xpl-glm-5.3-uncensored", XPL_URL, "glm-5.3-flash-uncensored", 9500, null, true);
+    pushPool("or", orKeys, "or-nemotron-lightning", OR_URL, "nvidia/nemotron-3.5-lightning:free", 9000, null, true);
+    pushPool("tr", trKeys, "tr-deepseek-v4.1-flash", TR_URL, "deepseek-v4.1-flash-free", 10000, null, true);
+    pushPool("tr", trKeys, "tr-glm-5.3-flash", TR_URL, "glm-5.3-flash-free", 10000, null, true);
+    pushPool("nv", nvKeys, "nemotron-550b", NV_URL, "nvidia/nemotron-3-ultra-550b-a55b", 10500);
+    pushNewZeroCostPools(true);
+    appendClawLabsFreePool();
   } else if (role === "CODE_ARCHITECT") {
     pushPool("gq", gqKeys, "groq-120b", GQ_URL, "openai/gpt-oss-120b", 8500);
+    pushPool("nv", nvKeys, "nv-kimi-k3.1-pro", NV_URL, "moonshotai/kimi-k3.1-pro", 12000, { reasoning_effort: "low" }, true);
+    pushPool("xpl", xplKeys, "xpl-dsv4.1-uncensored", XPL_URL, "deepseek-v4.1-flash-1214-uncensored", 9500, null, true);
     pushPool("or", orKeys, "or-glm-5.3-free", OR_URL, "z-ai/glm-5.3:free", 9500, null, true);
     pushPool("or", orKeys, "or-nemotron-550b", OR_URL, "nvidia/nemotron-3-ultra-550b-a55b:free", 10500, null, true);
-    pushPool("or", orKeys, "or-nemotron-lightning", OR_URL, "nvidia/nemotron-3.5-lightning:free", 8500, null, true);
-    pushPool("xpl", xplKeys, "xpl-dsv4.1-uncensored", XPL_URL, "deepseek-v4.1-flash-1214-uncensored", 9500, null, true);
-    pushPool("xpl", xplKeys, "xpl-glm-5.3-uncensored", XPL_URL, "glm-5.3-flash-uncensored", 9500, null, true);
-    pushPool("nv", nvKeys, "nv-kimi-k3.1-pro", NV_URL, "moonshotai/kimi-k3.1-pro", 12000, { reasoning_effort: "low" }, true);
     pushPool("gq", gqKeys, "groq-qwen38-27b", GQ_URL, "qwen/qwen3.8-27b", 8500);
+    pushPool("gm", gmKeys, "gemini-3.6-flash", GM_URL, "gemini-3.6-flash", 9000, null, true);
+    pushPool("or", orKeys, "or-nemotron-lightning", OR_URL, "nvidia/nemotron-3.5-lightning:free", 8500, null, true);
+    pushPool("xpl", xplKeys, "xpl-glm-5.3-uncensored", XPL_URL, "glm-5.3-flash-uncensored", 9500, null, true);
     pushPool("sandbase", sandKeys, "sandbase-dsv4.1-free", SANDBASE_URL, "deepseek/deepseek-v4.1-flash:free", 10500, null, true);
+    pushPool("sb", sbKeys, "samba-gemma-4-31b", SB_URL, "gemma-4-31B-it", 9000);
     pushPool("tr", trKeys, "tr-deepseek-v4.1-flash", TR_URL, "deepseek-v4.1-flash-free", 10000, null, true);
     pushPool("tr", trKeys, "tr-glm-5.3-flash", TR_URL, "glm-5.3-flash-free", 10000, null, true);
     pushPool("tr", trKeys, "tr-glm-5.2", TR_URL, "glm-5.2-free", 10500, null, true);
-    pushPool("gm", gmKeys, "gemini-3.6-flash", GM_URL, "gemini-3.6-flash", 9000, null, true);
     pushPool("gm", gmKeys, "gemini-3.5-flash", GM_URL, "gemini-3.5-flash", 9000, null, true);
-    pushPool("sb", sbKeys, "samba-gemma-4-31b", SB_URL, "gemma-4-31B-it", 9000);
     pushPool("nv", nvKeys, "nemotron-550b", NV_URL, "nvidia/nemotron-3-ultra-550b-a55b", 9500);
     pushPool("nv", nvKeys, "mistral-large-4-1t", NV_URL, "mistralai/mistral-large-4-1t-a52b", 8000);
     pushPool("eh", ehKeys, "eh-gpt-4.1", EH_URL, "gpt-4.1", 7500);
