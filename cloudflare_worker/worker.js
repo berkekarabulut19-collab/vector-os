@@ -1099,13 +1099,11 @@ export default {
     if (request.method === "GET" && url.pathname === "/v1/models") {
       const created = 1797200000;
       const unifiedModels = [
-        { id: "vector-apex-max", object: "model", created, owned_by: "vector-apex-motor", description: "VECTOR-APEX MAX — En buyuk kapasiteli derin dusunme, mimari, 3D ve sohbet motoru (16K cikti)" },
-        { id: "vector-apex", object: "model", created, owned_by: "vector-apex-motor", description: "VECTOR-APEX MOTOR — Istege gore otomatik akilli yonlendirme + [max]/[derin]/[3d]/[kod]/[hizli]" },
-        { id: "vector-apex-3d", object: "model", created, owned_by: "vector-apex-motor", description: "VECTOR-APEX 3D — Blender 5.2, PBR, Three.js, Godot ve fotogercekci oyun motoru" },
-        { id: "vector-apex-code", object: "model", created, owned_by: "vector-apex-motor", description: "VECTOR-APEX KOD — Sifir TODO, tam calisan yuksek kapasiteli kod ve sistem motoru" },
-        { id: "vector-apex-omni", object: "model", created, owned_by: "vector-apex-motor", description: "VECTOR-APEX OMNI — Cok turlu otonom Blender ve oyun insa motoru" },
-        { id: "vector-apex-fast", object: "model", created, owned_by: "vector-apex-motor", description: "VECTOR-APEX TURBO — Ultra hizli 0.2s sohbet ve sesli yanit motoru" },
-        { id: "vector-apex-free", object: "model", created, owned_by: "vector-apex-motor", description: "VECTOR-APEX SERBEST — Sifir kredi, acik agirlik serbest sohbet motoru" },
+        { id: "vector-apex-max", object: "model", created, owned_by: "apex", description: "Apex Pro — En guclu genel zeka ve derin analiz" },
+        { id: "vector-apex-code", object: "model", created, owned_by: "apex", description: "Apex Code — Yazilim, PC Codex ve tam calisan kod" },
+        { id: "vector-apex-3d", object: "model", created, owned_by: "apex", description: "Apex 3D — Oyun, VoxaGame, Blender ve 3D sahne" },
+        { id: "vector-apex-fast", object: "model", created, owned_by: "apex", description: "Apex Fast — Anlik hizli sohbet ve sesli yanit" },
+        { id: "vector-apex-free", object: "model", created, owned_by: "apex", description: "Apex Free — Tam sansursuz serbest mod" },
       ];
       return new Response(
         JSON.stringify({ object: "list", data: unifiedModels }),

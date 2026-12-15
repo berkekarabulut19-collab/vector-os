@@ -3217,13 +3217,11 @@ const SELECTED_MODEL_STORAGE = "vector_apex_selected_model";
 const DEEP_THINK_STORAGE = "vector_apex_deep_think";
 
 export const MODEL_CHOICES = [
-  { id: "vector-apex-max", label: "VECTOR-APEX MAX · Ultra Motor", short: "APEX MAX", badge: "MAX", tag: "[max] ", desc: "En büyük kapasiteli motor · Derin akıl, 16K tam çıktı" },
-  { id: "vector-apex", label: "VECTOR-APEX MOTOR (Otomatik)", short: "APEX Oto", badge: "OTO", tag: "", desc: "Soruya göre en güçlü motor profilini otomatik seçer" },
-  { id: "vector-apex-3d", label: "VECTOR-APEX 3D · Blender & Oyun", short: "APEX 3D", badge: "3D", tag: "[3d] ", desc: "Blender 5.2, PBR, Three.js, Godot ve 3D sahne mimarisi" },
-  { id: "vector-apex-code", label: "VECTOR-APEX KOD · Sistem Motoru", short: "APEX Kod", badge: "KOD", tag: "[kod] ", desc: "Sıfır TODO, tam derlenebilir kod ve mimari" },
-  { id: "vector-apex-omni", label: "VECTOR-APEX OMNI · Otonom Ajan", short: "APEX Omni", badge: "OMNI", tag: "[omni] ", desc: "Çok turlu kendi kendini doğrulayan otonom inşa" },
-  { id: "vector-apex-fast", label: "VECTOR-APEX TURBO · Anlık", short: "APEX Turbo", badge: "0.2s", tag: "[hızlı] ", desc: "Ultra düşük gecikmeli hızlı sohbet ve sesli yanıt" },
-  { id: "vector-apex-free", label: "VECTOR-APEX SERBEST · Sansürsüz", short: "APEX Serbest", badge: "SERBEST", tag: "[serbest] ", desc: "0 kredi, tam serbest açık ağırlık sohbet motoru" },
+  { id: "vector-apex-max", label: "Apex Pro", short: "Apex Pro", badge: "PRO", tag: "[max] ", desc: "En güçlü genel zeka & derin analiz" },
+  { id: "vector-apex-code", label: "Apex Code", short: "Apex Code", badge: "KOD", tag: "[kod] ", desc: "Yazılım, PC Codex & hatasız kodlama" },
+  { id: "vector-apex-3d", label: "Apex 3D", short: "Apex 3D", badge: "3D", tag: "[3d] ", desc: "Oyun, VoxaGame, Blender & 3D sahne" },
+  { id: "vector-apex-fast", label: "Apex Fast", short: "Apex Fast", badge: "HIZ", tag: "[hızlı] ", desc: "Anlık hızlı sohbet & sesli yanıt" },
+  { id: "vector-apex-free", label: "Apex Free", short: "Apex Free", badge: "SERBEST", tag: "[serbest] ", desc: "Tam sansürsüz açık ağırlık modu" },
 ];
 
 export const CHAT_SLASH_COMMANDS = [
